@@ -91,13 +91,14 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     }
     val active = sessions.firstOrNull { it.optString("state") in listOf("RUNNING", "PAUSED") }
     val completed = sessions.firstOrNull { it.optString("state") == "COMPLETED" }
-    LaunchedEffect(active?.optString("state")) {
+    val runningSinceMs = if (active?.optString("state") == "RUNNING") runCatching { Instant.parse(active.getString("runningSince")).toEpochMilli() }.getOrNull() else null
+    LaunchedEffect(active?.optString("state"), runningSinceMs) {
         while (true) {
             now = System.currentTimeMillis()
             val network = r.context.getSystemService(ConnectivityManager::class.java)
             online = network.getNetworkCapabilities(network.activeNetwork)
                 ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-            delay(1000)
+            delay(1000L - Math.floorMod(now - (runningSinceMs ?: 0L), 1000L))
         }
     }
     fun request(path: String, body: JSONObject = JSONObject()) {
@@ -151,8 +152,9 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             }
             if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
             val running = active?.optString("state") == "RUNNING"
-            val timer = focusTimer(active?.optLong("durationSeconds") ?: minutes * 60L, active?.optLong("activeDurationSeconds") ?: 0L, if (running) runCatching { Instant.parse(active!!.getString("runningSince")).toEpochMilli() }.getOrNull() else null, now)
-            val display = timer.remaining
+            val timer = focusTimer(active?.optLong("durationSeconds") ?: minutes * 60L, active?.optLong("activeDurationSeconds") ?: 0L, runningSinceMs, now)
+            val normal = (active?.optString("mode") ?: mode) == "NORMAL"
+            val display = if (normal) timer.elapsed else timer.remaining
             val progress by animateFloatAsState(timer.progress.coerceIn(0f, 1f), label = "focus progress")
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val diameter = minOf(maxWidth, maxHeight, 280.dp)

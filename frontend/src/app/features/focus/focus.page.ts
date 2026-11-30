@@ -81,7 +81,8 @@ export class FocusPage implements OnDestroy {
  setDuration(key:'focusMinutes'|'shortBreakMinutes'|'longBreakMinutes',value:unknown){this[key]=/^\d+$/.test(String(value))?Number(value):NaN}
  validDurations(){return [this.focusMinutes,this.shortBreakMinutes,this.longBreakMinutes].every(n=>Number.isInteger(n)&&n>=1&&n<=1440)}
  private deadlineAttempt:string|null=null;
- private timer=setInterval(()=>this.now.set(Date.now()),250);
+ private timer:ReturnType<typeof setTimeout>|undefined;
+ private tick(){const now=Date.now(),s=this.session(),start=s?.state==='RUNNING'&&s.runningSince?Date.parse(s.runningSince):now;this.now.set(now);this.timer=setTimeout(()=>this.tick(),1000-((now-start)%1000+1000)%1000)}
  private readonly destroyRef=inject(DestroyRef);
  private destroyed=false;
  private opened=false;
@@ -111,6 +112,7 @@ export class FocusPage implements OnDestroy {
  }
  private finishAction(){this.busy.set(false);if(this.recoveryPending&&!this.destroyed){this.recoveryPending=false;this.recover();}}
  constructor(public api:Api, private store:TaskStore, realtime:RealtimeService, public settings:SettingsService, public workspace:WorkspaceService){
+     effect(()=>{this.session();untracked(()=>{clearTimeout(this.timer);this.tick()});});
      this.account=this.workspace.accountId();
      effect(()=>{this.workspace.selectedId();untracked(()=>{if(!this.opened)return;this.taskId='';this.taskQuery='';this.taskGeneration++;this.loadTasks();this.loadHistory();});});
      effect(()=>{const s=settings.settings();if(s&&!this.active()&&!this.settingsOpen){this.soundEnabled=s.sound.enabled;this.tickingEnabled=s.sound.breakTicking;this.focusMinutes=s.pomodoro.focusMinutes;this.shortBreakMinutes=s.pomodoro.shortBreakMinutes;this.longBreakMinutes=s.pomodoro.longBreakMinutes;this.cyclesBeforeLongBreak=s.pomodoro.cyclesBeforeLongBreak??4;this.mode.set(s.pomodoro.mode as 'NORMAL'|'POMODORO')}});
@@ -222,5 +224,5 @@ export class FocusPage implements OnDestroy {
    if(this.pip?.active?.()||s?.state!=='RUNNING'||this.remaining()>0||this.busy()||this.loading()||!this.recovered()||!this.api.online()||this.deadlineAttempt===s.id)return;
    this.deadlineAttempt=s.id;this.action('complete',true);
  }
- ngOnDestroy(){this.destroyed=true;clearInterval(this.timer);if(this.recoveryPoll)clearInterval(this.recoveryPoll);this.stopTicks();this.taskRequest?.unsubscribe();}
+ ngOnDestroy(){this.destroyed=true;clearTimeout(this.timer);if(this.recoveryPoll)clearInterval(this.recoveryPoll);this.stopTicks();this.taskRequest?.unsubscribe();}
 }

@@ -12,13 +12,33 @@ import android.widget.Toast
 import android.os.Handler
 import android.os.Looper
 
-private const val CHANNEL="focus"
+const val FOCUS_NOTIFICATION_CHANNEL="focus"
 private const val NOTIFICATION=42
 private const val PHASE_NOTIFICATION=43
 private fun focusPrefs(c:Context)=c.getSharedPreferences("focus",Context.MODE_PRIVATE)
+
+@Suppress("DEPRECATION") // Own-app services remain queryable on Android O+.
+fun focusNotificationStatus(c:Context):String {
+ val manager=c.getSystemService(NotificationManager::class.java)
+ val channel=if(Build.VERSION.SDK_INT>=26) manager.getNotificationChannel(FOCUS_NOTIFICATION_CHANNEL) else null
+ val permission=Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED
+ val active=c.getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE).any{it.service.className==FocusForegroundService::class.java.name&&it.foreground}
+ val importance=when(channel?.importance){NotificationManager.IMPORTANCE_NONE->"Blocked";NotificationManager.IMPORTANCE_MIN->"Minimum";NotificationManager.IMPORTANCE_LOW->"Low (silent)";NotificationManager.IMPORTANCE_DEFAULT->"Default";NotificationManager.IMPORTANCE_HIGH->"High";else->"Not created"}
+ val visibility=when(channel?.lockscreenVisibility){NotificationCompat.VISIBILITY_PUBLIC->"Public";NotificationCompat.VISIBILITY_PRIVATE->"Content hidden";NotificationCompat.VISIBILITY_SECRET->"Hidden";else->"System default / unknown"}
+ return "Notification permission: ${if(permission)"Granted / not required" else "Denied"}\nApp notifications: ${if(manager.areNotificationsEnabled())"Enabled" else "Disabled"}\nFocus channel: $importance\nChannel lock-screen visibility: $visibility\nForeground service: ${if(active)"Active" else "Inactive"}"
+}
+fun focusNotificationSettingsIntent(c:Context)=if(Build.VERSION.SDK_INT>=26) Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,c.packageName).putExtra(Settings.EXTRA_CHANNEL_ID,FOCUS_NOTIFICATION_CHANNEL) else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:${c.packageName}"))
+private const val CHANNEL=FOCUS_NOTIFICATION_CHANNEL
+fun ensureFocusNotificationChannel(c:Context){
+ if(Build.VERSION.SDK_INT>=26){
+  val manager=c.getSystemService(NotificationManager::class.java)
+  // Existing channels belong to the user; never recreate to evade their settings.
+  if(manager.getNotificationChannel(CHANNEL)==null)manager.createNotificationChannel(NotificationChannel(CHANNEL,"Focus timer",NotificationManager.IMPORTANCE_LOW).apply{description="Ongoing focus countdown";lockscreenVisibility=Notification.VISIBILITY_PUBLIC})
+ }
+}
 fun activeFocus(c:Context)=focusPrefs(c).getBoolean("blockedEnabled",false)&&focusPrefs(c).getLong("blockedUntil",0)>System.currentTimeMillis()
 fun focusRemaining(c:Context)=(focusPrefs(c).getLong("blockedUntil",0)-System.currentTimeMillis()).coerceAtLeast(0)
-fun setFocusBlock(c:Context,enabled:Boolean,until:Long=0){focusPrefs(c).edit().putBoolean("blockedEnabled",enabled).putLong("blockedUntil",if(enabled)until else 0).commit()}
+fun setFocusBlock(c:Context,enabled:Boolean,until:Long=0){focusPrefs(c).edit().putBoolean("blockedEnabled",enabled).putLong("blockedUntil",if(enabled)until else 0).commit();if(!enabled)DeviceOwnerFocus.release(c,"focus disabled")}
 fun notifyFocusPhase(c:Context,sessionId:String,phase:String,count:Int){
  val prefs=focusPrefs(c);val key="$sessionId:$phase";if(prefs.getString("lastPhaseNotification",null)==key)return
  val title=when(phase){"FOCUS"->"Focus started";"SHORT_BREAK"->"Short break started";"LONG_BREAK"->"Long break started";else->return}
@@ -30,7 +50,7 @@ fun notifyFocusPhase(c:Context,sessionId:String,phase:String,count:Int){
 class FocusForegroundService:Service(){
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-  when(intent?.action){"STOP"->{android.util.Log.i("DayoraFocus","Block state stop");setFocusBlock(this,false)};"START"->{val end=intent.getLongExtra("endsAt",0);val active=end>System.currentTimeMillis();android.util.Log.i("DayoraFocus","Block state start active=$active");setFocusBlock(this,active,end)}}
+  when(intent?.action){"STOP"->{android.util.Log.i("DayoraFocus","Block state stop");setFocusBlock(this,false);DeviceOwnerFocus.release(this,"focus stop")};"START"->{val end=intent.getLongExtra("endsAt",0);val active=end>System.currentTimeMillis();android.util.Log.i("DayoraFocus","Block state start active=$active");setFocusBlock(this,active,end);if(active)DeviceOwnerFocus.apply(this,focusPrefs(this).getStringSet("blocked",emptySet()).orEmpty(),end) else DeviceOwnerFocus.release(this,"invalid start")}}
   if(keepBackgroundService(activeFocus(this),focusPrefs(this).getBoolean("alwaysBackground",false))){startForeground(NOTIFICATION,notification());return START_STICKY}
   stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY
  }
@@ -39,10 +59,14 @@ class FocusForegroundService:Service(){
   val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).putExtra("openFocus",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(0xFF7561D8.toInt()).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true).setShowWhen(focusing)
    .setContentTitle(if(focusing)"Focus in progress" else "Dayora running in background")
-   .setContentText(if(focusing)"Stay with this moment" else "Change background mode in Settings")
+   .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setCategory(NotificationCompat.CATEGORY_STATUS)
+   .setContentText(if(focusing)"Time remaining · Tap to open Dayora" else "Change background mode in Settings")
+   .setStyle(NotificationCompat.BigTextStyle().bigText(if(focusing)"Stay with this moment. Distracting apps stay paused until focus ends. Tap to open Dayora." else "Change background mode in Settings"))
+   // ponytail: native chronometer owns countdown; indeterminate progress avoids a stale timed bar.
+   .setProgress(0,0,focusing)
    .apply{if(focusing){setWhen(end).setUsesChronometer(true);if(Build.VERSION.SDK_INT>=24)setChronometerCountDown(true)}}.build()
  }
- override fun onCreate(){super.onCreate();getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Focus timer",NotificationManager.IMPORTANCE_LOW))}
+ override fun onCreate(){super.onCreate();ensureFocusNotificationChannel(this)}
  companion object {
   fun configureBackground(c:Context,enabled:Boolean){
    val prefs=focusPrefs(c);val previous=prefs.getBoolean("alwaysBackground",false)
@@ -55,8 +79,8 @@ class FocusForegroundService:Service(){
    catch(e:IllegalStateException){android.util.Log.w("DayoraFocus","Background service start restricted",e)}
    catch(e:SecurityException){android.util.Log.w("DayoraFocus","Foreground service unavailable",e)}
   }
-  fun start(c:Context,end:Long){setFocusBlock(c,end>System.currentTimeMillis(),end);refresh(c)}
-  fun stop(c:Context){setFocusBlock(c,false);refresh(c)}
+  fun start(c:Context,end:Long){setFocusBlock(c,end>System.currentTimeMillis(),end);if(end>System.currentTimeMillis())DeviceOwnerFocus.apply(c,focusPrefs(c).getStringSet("blocked",emptySet()).orEmpty(),end);refresh(c)}
+  fun stop(c:Context){setFocusBlock(c,false);DeviceOwnerFocus.release(c,"focus stop");refresh(c)}
  }
 }
 class FocusBlockerService:AccessibilityService(){
