@@ -63,8 +63,8 @@ class FocusForegroundService:Service(){
    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setCategory(NotificationCompat.CATEGORY_STATUS)
    .setContentText(if(focusing)"Time remaining · Tap to open Dayora" else "Change background mode in Settings")
    .setStyle(NotificationCompat.BigTextStyle().bigText(if(focusing)"Stay with this moment. Distracting apps stay paused until focus ends. Tap to open Dayora." else "Change background mode in Settings"))
-   // ponytail: native chronometer owns countdown; indeterminate progress avoids a stale timed bar.
-   .setProgress(0,0,focusing)
+   // ponytail: service refresh provides determinate progress; use app UI for per-second precision.
+   .setProgress(focusDuration(this).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), focusRemaining(this).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), false)
    .apply{if(focusing){setWhen(end).setUsesChronometer(true);if(Build.VERSION.SDK_INT>=24)setChronometerCountDown(true)}}.build()
  }
  override fun onCreate(){super.onCreate();ensureFocusNotificationChannel(this)}

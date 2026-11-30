@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -56,6 +57,7 @@ import java.time.*
  var busy by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf("")}
  var showApps by remember{mutableStateOf(false)}
+ var showPomodoro by remember{mutableStateOf(false)}
  var query by remember{mutableStateOf("")}
  var enabled by remember{mutableStateOf(FocusBlockerService.enabled(r.context))}
  var keepScreenOn by remember{mutableStateOf(r.context.getSharedPreferences("visual-accessibility",0).getBoolean("keepScreenOn",false))}
@@ -80,7 +82,7 @@ import java.time.*
    val pomodoro=settings.optJSONObject("pomodoro")?:JSONObject()
    settings.put("pomodoro",pomodoro.put("focusMinutes",focusMinutes.toInt()).put("shortBreakMinutes",shortBreakMinutes.toInt()).put("longBreakMinutes",longBreakMinutes.toInt()))
    r.edit("settings",current)
-   pomodoroDirty=false;state=r.list("settings").firstOrNull()
+   pomodoroDirty=false;state=r.list("settings").firstOrNull();showPomodoro=false
   }catch(e:Exception){if(e is kotlinx.coroutines.CancellationException)throw e;error=e.message?:"Could not save Pomodoro"}finally{busy=false}}
  }
  fun saveAppearance(nextTheme:String=theme,nextAccent:String=accent){
@@ -97,15 +99,18 @@ import java.time.*
  }
  LazyColumn(contentPadding=PaddingValues(20.dp,24.dp,20.dp,44.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
   item{Text("Settings",style=MaterialTheme.typography.headlineLarge)}
-  item{GlassCard{
-   Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.Timer,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(10.dp));Text("Pomodoro",style=MaterialTheme.typography.titleLarge)}
-   Spacer(Modifier.height(12.dp))
-   listOf(Triple("Focus",focusMinutes,{value:String->focusMinutes=value}),Triple("Short break",shortBreakMinutes,{value:String->shortBreakMinutes=value}),Triple("Long break",longBreakMinutes,{value:String->longBreakMinutes=value})).forEach{(label,value,update)->
-    OutlinedTextField(value,{update(it);pomodoroDirty=true},Modifier.fillMaxWidth(),enabled=editable,label={Text(label)},suffix={Text("min")},singleLine=true,keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),isError=(value.toIntOrNull()?:0) !in 1..1440)
+  item{
+   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+    Icon(Icons.Filled.Timer,null,tint=MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f)){
+     Text("Pomodoro",style=MaterialTheme.typography.titleMedium)
+     Text("$focusMinutes / $shortBreakMinutes / $longBreakMinutes min",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    FilledTonalIconButton({showPomodoro=true},modifier=Modifier.size(48.dp)){Icon(Icons.Filled.Tune,"Configure Pomodoro")}
    }
-   Button({savePomodoro()},Modifier.fillMaxWidth(),enabled=editable&&pomodoroDirty&&validDurations){Text(if(busy)"Saving…" else "Save")}
-   if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
-  }}
+   if(error.isNotBlank()&&!showPomodoro)Text(error,color=MaterialTheme.colorScheme.error)
+  }
   item{if(pushStatus.isNotBlank())Text(pushStatus,color=if(pushStatus.startsWith("Push enabled"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)}
   item{WearSettings(r)}
   item{GlassCard{
@@ -142,6 +147,17 @@ import java.time.*
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button({query="";showApps=true},Modifier.weight(1f)){Text("Choose apps")};if(!enabled)OutlinedButton({r.context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}){Text("Enable")}}
   }}
   item{OutlinedButton({scope.launch{try{FocusForegroundService.stop(r.context);r.logout()}catch(e:Exception){error=e.message?:"Could not sign out"}}},Modifier.fillMaxWidth(),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Sign out")}}
+ }
+ if(showPomodoro)GlassDialog({if(!busy)showPomodoro=false}){
+  Text("Pomodoro",style=MaterialTheme.typography.titleLarge)
+  listOf(Triple("Focus",focusMinutes,{value:String->focusMinutes=value}),Triple("Short break",shortBreakMinutes,{value:String->shortBreakMinutes=value}),Triple("Long break",longBreakMinutes,{value:String->longBreakMinutes=value})).forEach{(label,value,update)->
+   OutlinedTextField(value,{update(it);pomodoroDirty=true},Modifier.fillMaxWidth(),enabled=editable,label={Text(label)},suffix={Text("min")},singleLine=true,keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),isError=(value.toIntOrNull()?:0) !in 1..1440)
+  }
+  if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+   TextButton({showPomodoro=false},enabled=!busy){Text("Close")}
+   Button({savePomodoro()},enabled=editable&&pomodoroDirty&&validDurations){Text(if(busy)"Saving…" else "Save")}
+  }
  }
  if(showApps)ModalBottomSheet(onDismissRequest={showApps=false}){
   Column(Modifier.fillMaxWidth().padding(horizontal=20.dp)){
