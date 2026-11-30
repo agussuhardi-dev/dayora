@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 
 const val FOCUS_NOTIFICATION_CHANNEL="focus"
+private const val PHASE_NOTIFICATION_CHANNEL="focus_phase"
 private const val NOTIFICATION=42
 private const val PHASE_NOTIFICATION=43
 private fun focusPrefs(c:Context)=c.getSharedPreferences("focus",Context.MODE_PRIVATE)
@@ -33,6 +34,7 @@ fun ensureFocusNotificationChannel(c:Context){
  if(Build.VERSION.SDK_INT>=26){
   val manager=c.getSystemService(NotificationManager::class.java)
   // Existing channels belong to the user; never recreate to evade their settings.
+  if(manager.getNotificationChannel(PHASE_NOTIFICATION_CHANNEL)==null)manager.createNotificationChannel(NotificationChannel(PHASE_NOTIFICATION_CHANNEL,"Focus phase changes",NotificationManager.IMPORTANCE_DEFAULT).apply{description="Sound when focus or break phases change";lockscreenVisibility=Notification.VISIBILITY_PUBLIC})
   if(manager.getNotificationChannel(CHANNEL)==null)manager.createNotificationChannel(NotificationChannel(CHANNEL,"Focus timer",NotificationManager.IMPORTANCE_LOW).apply{description="Ongoing focus countdown";lockscreenVisibility=Notification.VISIBILITY_PUBLIC})
  }
 }
@@ -41,10 +43,11 @@ fun focusRemaining(c:Context)=(focusPrefs(c).getLong("blockedUntil",0)-System.cu
 fun focusDuration(c:Context)=focusPrefs(c).getLong("blockedDuration",0)
 fun setFocusBlock(c:Context,enabled:Boolean,until:Long=0,duration:Long=0){focusPrefs(c).edit().putBoolean("blockedEnabled",enabled).putLong("blockedUntil",if(enabled)until else 0).putLong("blockedDuration",if(enabled)duration.coerceAtLeast(0) else 0).commit();if(!enabled)DeviceOwnerFocus.release(c,"focus disabled")}
 fun notifyFocusPhase(c:Context,sessionId:String,phase:String,count:Int){
- val prefs=focusPrefs(c);val key="$sessionId:$phase";if(prefs.getString("lastPhaseNotification",null)==key)return
+ val prefs=focusPrefs(c);val key="$sessionId:$phase:$count";if(prefs.getString("lastPhaseNotification",null)==key)return
  val title=when(phase){"FOCUS"->"Focus started";"SHORT_BREAK"->"Short break started";"LONG_BREAK"->"Long break started";else->return}
  val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).putExtra("openToday",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
- val notification=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(0xFF7561D8.toInt()).setContentIntent(open).setAutoCancel(true).setContentTitle(title).setContentText(if(phase=="FOCUS")"Focus session $count" else "Time to take a break").build()
+ ensureFocusNotificationChannel(c)
+ val notification=NotificationCompat.Builder(c,PHASE_NOTIFICATION_CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(0xFF7561D8.toInt()).setContentIntent(open).setAutoCancel(true).setContentTitle(title).setContentText(if(phase=="FOCUS")"Focus session $count" else "Time to take a break").build()
  c.getSystemService(NotificationManager::class.java).notify(PHASE_NOTIFICATION,notification);prefs.edit().putString("lastPhaseNotification",key).apply()
 }
 
@@ -90,7 +93,7 @@ class FocusBlockerService:AccessibilityService(){
  private var foregroundPackage=""
  private val handler=Handler(Looper.getMainLooper())
  private val preferenceListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
-  if(key=="blockedEnabled"||key=="blockedUntil"||key=="blocked")handler.post{checkForeground()}
+  if(key=="blockedEnabled"||key=="blockedUntil"||key=="blocked")handler.post{checkForeground();handler.postDelayed({checkForeground()},150)}
  }
  override fun onServiceConnected(){
   super.onServiceConnected()
@@ -117,7 +120,7 @@ class FocusBlockerService:AccessibilityService(){
   }
   android.util.Log.d("DayoraFocus","Foreground package selected package=$pkg")
   val now=System.currentTimeMillis()
-  if(pkg==lastBlockedPackage&&now-lastBlockAt<1000)return
+  if(pkg==lastBlockedPackage&&now-lastBlockAt<300)return
   lastBlockedPackage=pkg;lastBlockAt=now
   showBlockPage(pkg)
  }

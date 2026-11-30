@@ -3,14 +3,22 @@ package app.dayora.android
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -23,7 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +55,7 @@ private val DayoraPeach=Color(0xFFFFE7DA)
 private val GlassBorder=Color.White.copy(alpha=.42f)
 private val DefaultBackend=BuildConfig.DAYORA_API_URL
 
-class MainActivity:ComponentActivity(){private val repository by lazy{Repository.get(applicationContext)};private var foregroundToken by mutableIntStateOf(0);private var focusEvent by mutableIntStateOf(0);private fun consumeFocusIntent(i:Intent){if(i.getBooleanExtra("openToday",false))focusEvent++};override fun onCreate(b:Bundle?){super.onCreate(b);DeviceOwnerFocus.recover(this);consumeFocusIntent(intent);setContent{DayoraTheme{App(repository,foregroundToken,focusEvent)}}};override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);consumeFocusIntent(i)};override fun onResume(){super.onResume();applyKeepScreenOn()};override fun onStart(){super.onStart();foregroundToken++;repository.setForeground(true)};override fun onStop(){repository.setForeground(false);super.onStop()};fun applyKeepScreenOn(){if(getSharedPreferences("visual-accessibility",0).getBoolean("keepScreenOn",false))window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}}
+class MainActivity:ComponentActivity(){private val repository by lazy{Repository.get(applicationContext)};private var foregroundToken by mutableIntStateOf(0);private var focusEvent by mutableIntStateOf(0);private var blockerEnabled by mutableStateOf(false);private fun consumeFocusIntent(i:Intent){if(i.getBooleanExtra("openToday",false))focusEvent++};override fun onCreate(b:Bundle?){super.onCreate(b);DeviceOwnerFocus.recover(this);blockerEnabled=FocusBlockerService.enabled(this);consumeFocusIntent(intent);setContent{DayoraTheme{App(repository,foregroundToken,focusEvent,blockerEnabled)}}};override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);consumeFocusIntent(i)};override fun onResume(){super.onResume();blockerEnabled=FocusBlockerService.enabled(this);applyKeepScreenOn()};override fun onStart(){super.onStart();foregroundToken++;repository.setForeground(true)};override fun onStop(){repository.setForeground(false);super.onStop()};fun applyKeepScreenOn(){if(getSharedPreferences("visual-accessibility",0).getBoolean("keepScreenOn",false))window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}}
 
 @Composable fun DayoraTheme(content: @Composable () -> Unit){
  val r=Repository.get(LocalContext.current);val appearance by r.appearance.collectAsState();val dark=appearance.first=="dark"||(appearance.first=="system"&&androidx.compose.foundation.isSystemInDarkTheme());val accent=runCatching{Color(android.graphics.Color.parseColor(appearance.second))}.getOrDefault(DayoraPurple)
@@ -54,7 +66,7 @@ data class Destination(val label:String,val icon:ImageVector)
 private val destinations=listOf(Destination("Today",Icons.Filled.SpaceDashboard),Destination("Tasks",Icons.Filled.Checklist),Destination("Planner",Icons.Filled.CalendarToday),Destination("Settings",Icons.Filled.Settings))
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun App(r:Repository, foregroundToken:Int, focusEvent:Int=0){
+@Composable fun App(r:Repository, foregroundToken:Int, focusEvent:Int=0, blockerEnabled:Boolean=true){
  val tick by r.changed.collectAsState()
  var workspaces by remember { mutableStateOf(emptyList<JSONObject>()) }
  var workspaceId by remember { mutableStateOf(r.context.getSharedPreferences("workspace",0).getString("selectedId", "").orEmpty()) }
@@ -94,13 +106,72 @@ private val destinations=listOf(Destination("Today",Icons.Filled.SpaceDashboard)
  LaunchedEffect(auth,focusEvent){if(auth&&focusEvent>0)page="Today"}
   LaunchedEffect(auth){if(!auth)FocusForegroundService.configureBackground(r.context,false) else if(r.context.getSharedPreferences("focus",0).getBoolean("alwaysBackground",false))try{FocusForegroundService.configureBackground(r.context,true)}catch(e:Exception){android.util.Log.w("Dayora","Could not restore background service",e)}}
   LaunchedEffect(auth,foregroundToken){if(auth&&foregroundToken>lastForegroundToken){lastForegroundToken=foregroundToken;try{if(r.list("focus").any{it.optString("state")=="RUNNING"&&it.optString("phase")=="FOCUS"&&it.optString("runningSince").isNotBlank()&&it.optLong("durationSeconds")>it.optLong("activeDurationSeconds")})page="Today"}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){android.util.Log.w("Dayora","Could not check running session",e)}}}
- if(!auth)Login(r) else Scaffold(containerColor=MaterialTheme.colorScheme.background,topBar={
+ if(!auth)Login(r) else if(!blockerEnabled) AppBlockRequired() else Scaffold(containerColor=MaterialTheme.colorScheme.background,topBar={
   val title = if(page == "Sessions") "Focus history" else page
   CenterAlignedTopAppBar(title={ Text(title, style=MaterialTheme.typography.titleLarge) }, navigationIcon={ Icon(painterResource(R.drawable.ic_notification), "Dayora", Modifier.padding(start=16.dp).size(28.dp), tint=MaterialTheme.colorScheme.primary) }, actions={
    val name = workspaces.firstOrNull { it.optString("id") == workspaceId }?.optString("name") ?: "Workspace"
    TextButton(onClick={ switching=true }, enabled=workspaces.isNotEmpty()) { Icon(Icons.Filled.Workspaces,null,Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(name, maxLines=1); Icon(Icons.Filled.ExpandMore,null) }
   })
- },bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=2.dp){destinations.forEach{d->NavigationBarItem(page==d.label,{page=d.label},{Icon(d.icon,null)},label={Text(d.label)})}}}){padding->Crossfade(page,label="page"){selected->Box(Modifier.fillMaxSize().padding(padding)){when(selected){"Today"->Today(r){page=it};"Tasks"->Tasks(r);"Sessions"->FocusSessionsScreen(r){page="Today"};"Planner"->PlannerScreen(r);else->SettingsScreen(r)}}}}
+ },bottomBar={DayoraBottomBar(page,onSelect={page=it})}){padding->Crossfade(page,label="page"){selected->Box(Modifier.fillMaxSize().padding(padding)){when(selected){"Today"->Today(r){page=it};"Tasks"->Tasks(r);"Sessions"->FocusSessionsScreen(r){page="Today"};"Planner"->PlannerScreen(r);else->SettingsScreen(r)}}}}
+}
+
+@Composable
+private fun DayoraBottomBar(selected: String, onSelect: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = Color.Transparent,
+        shadowElevation = 10.dp,
+        tonalElevation = 3.dp
+    ) {
+        Row(
+            Modifier.fillMaxWidth().selectableGroup().background(
+                Brush.linearGradient(listOf(colors.surface.copy(.98f), colors.primaryContainer.copy(.72f))),
+                RoundedCornerShape(28.dp)
+            ).padding(6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            destinations.forEach { destination ->
+                val active = selected == destination.label
+                val pillWidth by animateDpAsState(if (active) 104.dp else 52.dp, tween(360, easing = FastOutSlowInEasing), label = "nav-width")
+                val lift by animateDpAsState(if (active) (-2).dp else 0.dp, tween(300, easing = FastOutSlowInEasing), label = "nav-lift")
+                val scale by animateFloatAsState(if (active) 1.04f else 1f, tween(300, easing = FastOutSlowInEasing), label = "nav-scale")
+                val tint by animateColorAsState(if (active) colors.onPrimary else colors.onSurfaceVariant, tween(280, easing = FastOutSlowInEasing), label = "nav-tint")
+                Box(
+                    Modifier.offset(y = lift).width(pillWidth).height(50.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (active) colors.primary else Color.Transparent)
+                        .selectable(selected = active, onClick = { onSelect(destination.label) }, role = Role.Tab)
+                        .semantics { contentDescription = destination.label },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        Icon(destination.icon, null, Modifier.size(22.dp).graphicsLayer(scaleX = scale, scaleY = scale), tint = tint)
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = active,
+                            enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.expandHorizontally(tween(260)),
+                            exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.shrinkHorizontally(tween(180))
+                        ) {
+                            Text(destination.label, Modifier.padding(start = 6.dp), color = tint, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun AppBlockRequired(){
+ val context=LocalContext.current
+ androidx.activity.compose.BackHandler(enabled=true) {}
+ Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(28.dp),contentAlignment=Alignment.Center){
+  GlassCard(Modifier.fillMaxWidth()) {
+   Icon(Icons.Filled.Block,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(40.dp))
+   Text("Enable app blocking",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+   Text("Turn on Dayora in Android Accessibility settings to continue. This permission lets Dayora block selected apps during focus sessions.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+   Button(onClick={context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))},modifier=Modifier.fillMaxWidth()) { Text("Open Accessibility settings") }
+  }
+ }
 }
 
 @Composable fun Login(r:Repository){

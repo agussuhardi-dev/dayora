@@ -12,7 +12,7 @@ export class FocusHistoryPage {
   history=signal<Focus[]>([]); loading=signal(true); error=signal(''); private request=0; private subscription?:Subscription;
   constructor(private api:Api, public workspace:WorkspaceService, private store:LocalStore, destroy:DestroyRef){
     destroy.onDestroy(()=>this.subscription?.unsubscribe());
-    void workspace.open().finally(()=>effect(onCleanup=>{const id=workspace.selectedId(),owner=store.owner();const request=++this.request;onCleanup(()=>{this.request++;this.subscription?.unsubscribe()});this.load(id,request,owner)}));
+    effect(onCleanup=>{const id=workspace.selectedId(),owner=store.owner();const request=++this.request;onCleanup(()=>{this.request++;this.subscription?.unsubscribe()});this.load(id,request,owner)});
   }
   load(id=this.workspace.selectedId(),request=++this.request,owner=this.store.owner()){
     this.subscription?.unsubscribe();this.loading.set(true);this.error.set('');this.history.set([]);

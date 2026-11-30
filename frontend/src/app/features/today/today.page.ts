@@ -16,17 +16,14 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
   imports: [RouterLink, MatIconModule, FocusPage],
   template: `<main class="today-page">
     <header class="welcome">
-      <div>
-        <div class="welcome-meta">
-          <span class="today-date">{{today}}</span>
-          <span class="workspace-badge">{{workspaceName()}}</span>
-        </div>
+      <div class="welcome-copy">
+        <span class="today-date">{{today}}</span>
         <h1>{{greeting()}}</h1>
       </div>
-      <div class="day-summary glass-surface">
-        <span><strong>{{activeTasks().length}}</strong> tasks</span>
-        <i></i>
-        <span><strong>{{events().length}}</strong> events</span>
+      <div class="day-summary glass-surface" aria-label="Today's overview">
+        <div><strong>{{activeTasks().length}}</strong><span>Tasks</span></div>
+        <i aria-hidden="true"></i>
+        <div><strong>{{events().length}}</strong><span>Schedule</span></div>
       </div>
     </header>
     <app-focus />
@@ -36,7 +33,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
       <div class="dashboard-grid">
         <section class="card glass-surface" aria-labelledby="tasks-title">
           <div class="card-head">
-            <h3 id="tasks-title"><mat-icon>checklist</mat-icon> Tasks</h3>
+            <h2 id="tasks-title"><mat-icon>checklist</mat-icon> Tasks</h2>
             <a routerLink="/tasks">View all <mat-icon>arrow_forward</mat-icon></a>
           </div>
           @if(activeTasks().length){
@@ -51,7 +48,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
         </section>
         <section class="card glass-surface" aria-labelledby="events-title">
           <div class="card-head">
-            <h3 id="events-title"><mat-icon>calendar_month</mat-icon> Schedule</h3>
+            <h2 id="events-title"><mat-icon>calendar_month</mat-icon> Schedule</h2>
             <a routerLink="/calendar">View all <mat-icon>arrow_forward</mat-icon></a>
           </div>
           @if(events().length){
@@ -69,35 +66,29 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
   </main>`,
   styles: [`
     :host { display: block; }
-    .today-page { max-width: 1040px; margin: auto; padding: 36px 8px 60px; }
-    .welcome { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; margin: 0 4px 24px; }
-    .welcome-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-    .today-date { color: var(--dayora-primary); font-size: .8rem; font-weight: 700; }
-    .workspace-badge { display: inline-block; padding: 2px 9px; border-radius: 99px; background: var(--dayora-surface); color: var(--dayora-muted); font-size: .75rem; font-weight: 600; }
-    .welcome h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.6rem); letter-spacing: -.04em; line-height: 1.1; }
-    .day-summary { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 16px; color: var(--dayora-muted); font-size: .82rem; white-space: nowrap; }
-    .day-summary strong { color: var(--dayora-text); font-size: 1.05rem; }
-    .day-summary i { width: 4px; height: 4px; border-radius: 50%; background: var(--dayora-primary); }
+    .today-page { max-width: 1080px; margin: auto; padding: 32px 20px 56px; color: var(--dayora-text); }
+    .welcome { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin: 0 0 24px; }
+    .welcome-copy { min-width: 0; }
+    .today-date { color: var(--dayora-primary-dark); font-size: .75rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+    .welcome h1 { margin: 7px 0 0; font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.055em; line-height: 1.05; font-weight: 750; }
+    .welcome-copy p { margin: 9px 0 0; color: var(--dayora-muted); font-size: .9rem; }
+    .day-summary { display: flex; align-items: center; gap: 18px; padding: 13px 18px; border: 1px solid var(--dayora-glass-border); border-radius: 16px; color: var(--dayora-muted); white-space: nowrap; }
+    .day-summary div { display: grid; gap: 1px; }
+    .day-summary strong { color: var(--dayora-text); font-size: 1.25rem; line-height: 1; }
+    .day-summary span { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+    .day-summary i { width: 1px; height: 30px; background: var(--dayora-glass-border); }
 
-    .hero { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 24px; border-radius: 20px; background: linear-gradient(125deg, color-mix(in srgb, var(--dayora-primary) 12%, transparent), var(--dayora-glass)); box-shadow: var(--dayora-glass-shadow); margin-bottom: 24px; }
-    .hero-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-    .status-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dayora-muted); flex-shrink: 0; }
-    .status-dot.active { background: #57b582; box-shadow: 0 0 0 4px #57b58225; }
-    .hero h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; }
-    .hero p { margin: 2px 0 0; color: var(--dayora-muted); font-size: .82rem; }
-    .primary-cta { display: inline-flex; align-items: center; gap: 6px; padding: 9px 18px; border-radius: 12px; background: var(--dayora-primary); color: white; text-decoration: none; font-size: .85rem; font-weight: 700; flex-shrink: 0; }
-    .primary-cta mat-icon { font-size: 18px; width: 18px; height: 18px; }
-
-    .dashboard-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-    .card { padding: 22px 24px; border-radius: 20px; box-shadow: var(--dayora-glass-shadow); min-height: 240px; }
-    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-    .card-head h3 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; display: inline-flex; align-items: center; gap: 8px; }
-    .card-head h3 mat-icon { font-size: 20px; width: 20px; height: 20px; color: var(--dayora-primary); }
-    .card-head a { display: inline-flex; align-items: center; gap: 4px; color: var(--dayora-primary); font-size: .78rem; font-weight: 700; text-decoration: none; }
+    .dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .card { padding: 20px; border: 1px solid var(--dayora-glass-border); border-radius: 18px; box-shadow: 0 12px 30px rgba(64,57,95,.08); min-height: 190px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+    .card-head h2 { margin: 0; font-size: 1rem; letter-spacing: -.015em; display: inline-flex; align-items: center; gap: 8px; }
+    .card-head h2 mat-icon { font-size: 19px; width: 19px; height: 19px; color: var(--dayora-primary); }
+    .card-head a { display: inline-flex; align-items: center; gap: 3px; color: var(--dayora-link); font-size: .75rem; font-weight: 750; text-decoration: none; }
+    .card-head a:hover { text-decoration: underline; }
     .card-head a mat-icon { font-size: 15px; width: 15px; height: 15px; }
 
-    .task-list, .event-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-    .task-list li, .event-list li { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: .88rem; }
+    .task-list, .event-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+    .task-list li, .event-list li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 10px; border-radius: 10px; background: color-mix(in srgb, var(--dayora-primary) 4%, transparent); font-size: .84rem; }
     .task-list li span:last-child, .event-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .check { width: 14px; height: 14px; flex-shrink: 0; border: 1.5px solid var(--dayora-primary); border-radius: 50%; }
     .event-list time { min-width: 60px; color: var(--dayora-primary); font-size: .78rem; font-weight: 700; }
@@ -110,8 +101,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
     .state button { margin-left: auto; padding: 6px 12px; border: 0; border-radius: 8px; }
 
     @media (max-width: 720px) {
-      .welcome { flex-direction: column; align-items: flex-start; }
-      .day-summary { align-self: stretch; justify-content: center; }
+      .today-page { padding: 24px 16px 44px; }
+      .welcome { flex-direction: column; align-items: stretch; gap: 16px; }
+      .day-summary { justify-content: space-around; }
       .hero { flex-direction: column; align-items: flex-start; }
       .primary-cta { align-self: stretch; justify-content: center; }
       .dashboard-grid { grid-template-columns: 1fr; }

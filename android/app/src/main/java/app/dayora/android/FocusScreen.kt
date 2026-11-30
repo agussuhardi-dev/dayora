@@ -98,7 +98,14 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     LaunchedEffect(active?.optString("state"), runningSinceMs) {
         var lastClockSync = 0L
         while (true) {
-            if (System.currentTimeMillis() - lastClockSync >= 60_000) runCatching { r.refreshFocusClock(); lastClockSync = System.currentTimeMillis() }
+            val expired = runningSinceMs != null && r.focusNowMs() >= runningSinceMs + ((active?.optLong("durationSeconds") ?: 0L) - (active?.optLong("activeDurationSeconds") ?: 0L)) * 1000
+            val refreshInterval = if (expired) 1_000L else 15_000L
+            if (System.currentTimeMillis() - lastClockSync >= refreshInterval) {
+                lastClockSync = System.currentTimeMillis()
+                try { r.refreshFocus() }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { android.util.Log.w("DayoraFocus", "Session refresh failed", e) }
+            }
             now = r.focusNowMs()
             val network = r.context.getSystemService(ConnectivityManager::class.java)
             online = network.getNetworkCapabilities(network.activeNetwork)
@@ -140,7 +147,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         if (!finish.isAfter(now)) finish = finish.plusDays(1)
         return (ChronoUnit.MILLIS.between(now, finish) + 999) / 1000
     }
-    BoxWithConstraints(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val accent = MaterialTheme.colorScheme.primary
         // ponytail: blur decorative layers only; native Compose has no cross-version backdrop blur.
         Box(Modifier.align(Alignment.TopEnd).size(260.dp).blur(64.dp).background(Brush.radialGradient(listOf(accent.copy(.22f), Color.Transparent)), CircleShape))
@@ -192,28 +199,27 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             val enabled = online && loaded && !busy && error.isEmpty()
             Surface(
                 Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .86f),
-                tonalElevation = 4.dp
+                shape = RoundedCornerShape(28.dp),
+                color = Color.White.copy(alpha = .26f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = .42f)),
+                tonalElevation = 2.dp
             ) {
                 FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Button(onClick = { if (active != null) { if (running) confirmAction = FocusConfirmation(active.getString("id"), "RUNNING", "pause") else request("/api/focus/${active.getString("id")}/resume") } else if (mode == "NORMAL") { countUpTarget = LocalTime.now().plusHours(1).format(DateTimeFormatter.ofPattern("HH:mm")); choosingEndTime = true } else request("/api/focus", JSONObject().put("mode", mode).put("focusDurationMinutes", minutes).put("shortBreakDurationMinutes", shortBreakMinutes).put("longBreakDurationMinutes", longBreakMinutes).put("taskId", selectedTask!!.getString("id")).put("workspaceId", selectedTask!!.getString("workspaceId"))) }, enabled = enabled && (active != null || selectedTask != null), modifier = Modifier.heightIn(min = 64.dp), shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
-                            Icon(if (active == null || !running) Icons.Filled.PlayArrow else Icons.Filled.Pause, null, Modifier.size(28.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (active == null) "Start focus" else if (running) "Pause" else "Resume", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Button(onClick = { if (active != null) { if (running) confirmAction = FocusConfirmation(active.getString("id"), "RUNNING", "pause") else request("/api/focus/${active.getString("id")}/resume") } else if (mode == "NORMAL") { countUpTarget = LocalTime.now().plusHours(1).format(DateTimeFormatter.ofPattern("HH:mm")); choosingEndTime = true } else request("/api/focus", JSONObject().put("mode", mode).put("focusDurationMinutes", minutes).put("shortBreakDurationMinutes", shortBreakMinutes).put("longBreakDurationMinutes", longBreakMinutes).put("taskId", selectedTask!!.getString("id")).put("workspaceId", selectedTask!!.getString("workspaceId"))) }, enabled = enabled && (active != null || selectedTask != null), modifier = Modifier.size(68.dp), shape = RoundedCornerShape(22.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary), elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp, pressedElevation = 1.dp), contentPadding = PaddingValues(0.dp)) {
+                            Icon(if (active == null || !running) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (active == null) "Start focus" else if (running) "Pause" else "Resume", Modifier.size(30.dp))
                         }
                     }
                     if (active != null) FilledTonalButton(
                         onClick = { confirmAction = FocusConfirmation(active.getString("id"), active.optString("state"), "complete") },
                         enabled = enabled,
-                        modifier = Modifier.heightIn(min = 64.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
+                        modifier = Modifier.size(68.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .82f), contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 0.dp),
+                        contentPadding = PaddingValues(0.dp)
                     ) {
-                        Icon(Icons.Filled.Check, null, Modifier.size(24.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Finish", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Filled.Check, "Finish", Modifier.size(30.dp))
                     }
                 }
             }

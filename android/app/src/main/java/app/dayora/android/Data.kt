@@ -200,7 +200,14 @@ class Repository private constructor(val context:Context) {
  }
  suspend fun issues()=db.store().queue(owner).filter{it.state!="pending"}
  suspend fun discard(op:Operation){require(op.owner==owner);db.withTransaction{db.store().delete(owner,op.kind,op.recordId);db.store().remove(op.id)};sync()}
- suspend fun focusAction(path:String,body:JSONObject=JSONObject()){csrf();val response=JSONObject(request("POST",path,body.toString()));db.store().put(Record(owner,"focus",response.getString("id"),response.toString()));changed.value++;updateFocusService(response);schedule()}
+ suspend fun focusAction(path:String,body:JSONObject=JSONObject()){
+  val starting=path=="/api/focus"
+  val requestedUntil=if(starting)body.optLong("durationSeconds",0).takeIf{it>0}?.let{System.currentTimeMillis()+it*1000} else null
+  if(requestedUntil!=null)FocusForegroundService.start(context,requestedUntil,requestedUntil-System.currentTimeMillis())
+  try{csrf();val response=JSONObject(request("POST",path,body.toString()));db.store().put(Record(owner,"focus",response.getString("id"),response.toString()));changed.value++;updateFocusService(response);schedule()}
+  catch(e:kotlinx.coroutines.CancellationException){if(starting)FocusForegroundService.stop(context);throw e}
+  catch(e:Exception){if(starting)FocusForegroundService.stop(context);throw e}
+ }
  private fun updateFocusService(value:JSONObject){val state=value.optString("state");val phase=value.optString("phase");if(state=="RUNNING"&&phase=="FOCUS"){val remaining=value.optLong("durationSeconds")-value.optLong("activeDurationSeconds");val since=java.time.Instant.parse(value.getString("runningSince")).toEpochMilli();FocusForegroundService.start(context,since+remaining*1000,value.optLong("durationSeconds")*1000);notifyFocusPhase(context,value.optString("id"),phase,value.optInt("completedFocusCount",0)+1)}else{FocusForegroundService.stop(context);if(state=="RUNNING"&&(phase=="SHORT_BREAK"||phase=="LONG_BREAK"))notifyFocusPhase(context,value.optString("id"),phase,value.optInt("completedFocusCount",0))}}
 }
 class SyncWorker(context:Context,params:WorkerParameters):CoroutineWorker(context,params){override suspend fun doWork():Result=try{Repository.get(applicationContext).sync();Result.success()}catch(e:HttpFailure){if(e.status==401)Result.success() else Result.retry()}catch(_:Exception){Result.retry()}}
