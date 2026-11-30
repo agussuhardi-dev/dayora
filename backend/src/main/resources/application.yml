@@ -1,4 +1,9 @@
 spring:
+  session:
+    store-type: jdbc
+    jdbc:
+      initialize-schema: never
+      cleanup-cron: "0 * * * * *"
   application:
     name: dayora-backend
   datasource:

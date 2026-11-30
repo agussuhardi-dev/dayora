@@ -38,7 +38,8 @@ fun ensureFocusNotificationChannel(c:Context){
 }
 fun activeFocus(c:Context)=focusPrefs(c).getBoolean("blockedEnabled",false)&&focusPrefs(c).getLong("blockedUntil",0)>System.currentTimeMillis()
 fun focusRemaining(c:Context)=(focusPrefs(c).getLong("blockedUntil",0)-System.currentTimeMillis()).coerceAtLeast(0)
-fun setFocusBlock(c:Context,enabled:Boolean,until:Long=0){focusPrefs(c).edit().putBoolean("blockedEnabled",enabled).putLong("blockedUntil",if(enabled)until else 0).commit();if(!enabled)DeviceOwnerFocus.release(c,"focus disabled")}
+fun focusDuration(c:Context)=focusPrefs(c).getLong("blockedDuration",0)
+fun setFocusBlock(c:Context,enabled:Boolean,until:Long=0,duration:Long=0){focusPrefs(c).edit().putBoolean("blockedEnabled",enabled).putLong("blockedUntil",if(enabled)until else 0).putLong("blockedDuration",if(enabled)duration.coerceAtLeast(0) else 0).commit();if(!enabled)DeviceOwnerFocus.release(c,"focus disabled")}
 fun notifyFocusPhase(c:Context,sessionId:String,phase:String,count:Int){
  val prefs=focusPrefs(c);val key="$sessionId:$phase";if(prefs.getString("lastPhaseNotification",null)==key)return
  val title=when(phase){"FOCUS"->"Focus started";"SHORT_BREAK"->"Short break started";"LONG_BREAK"->"Long break started";else->return}
@@ -50,7 +51,7 @@ fun notifyFocusPhase(c:Context,sessionId:String,phase:String,count:Int){
 class FocusForegroundService:Service(){
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-  when(intent?.action){"STOP"->{android.util.Log.i("DayoraFocus","Block state stop");setFocusBlock(this,false);DeviceOwnerFocus.release(this,"focus stop")};"START"->{val end=intent.getLongExtra("endsAt",0);val active=end>System.currentTimeMillis();android.util.Log.i("DayoraFocus","Block state start active=$active");setFocusBlock(this,active,end);if(active)DeviceOwnerFocus.apply(this,focusPrefs(this).getStringSet("blocked",emptySet()).orEmpty(),end) else DeviceOwnerFocus.release(this,"invalid start")}}
+  when(intent?.action){"STOP"->{android.util.Log.i("DayoraFocus","Block state stop");setFocusBlock(this,false);DeviceOwnerFocus.release(this,"focus stop")};"START"->{val end=intent.getLongExtra("endsAt",0);val active=end>System.currentTimeMillis();android.util.Log.i("DayoraFocus","Block state start active=$active");setFocusBlock(this,active,end,(end-System.currentTimeMillis()).coerceAtLeast(0));if(active)DeviceOwnerFocus.apply(this,focusPrefs(this).getStringSet("blocked",emptySet()).orEmpty(),end) else DeviceOwnerFocus.release(this,"invalid start")}}
   if(keepBackgroundService(activeFocus(this),focusPrefs(this).getBoolean("alwaysBackground",false))){startForeground(NOTIFICATION,notification());return START_STICKY}
   stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY
  }
@@ -79,7 +80,7 @@ class FocusForegroundService:Service(){
    catch(e:IllegalStateException){android.util.Log.w("DayoraFocus","Background service start restricted",e)}
    catch(e:SecurityException){android.util.Log.w("DayoraFocus","Foreground service unavailable",e)}
   }
-  fun start(c:Context,end:Long){setFocusBlock(c,end>System.currentTimeMillis(),end);if(end>System.currentTimeMillis())DeviceOwnerFocus.apply(c,focusPrefs(c).getStringSet("blocked",emptySet()).orEmpty(),end);refresh(c)}
+  fun start(c:Context,end:Long,duration:Long=(end-System.currentTimeMillis()).coerceAtLeast(0)){setFocusBlock(c,end>System.currentTimeMillis(),end,duration);if(end>System.currentTimeMillis())DeviceOwnerFocus.apply(c,focusPrefs(c).getStringSet("blocked",emptySet()).orEmpty(),end);refresh(c)}
   fun stop(c:Context){setFocusBlock(c,false);DeviceOwnerFocus.release(c,"focus stop");refresh(c)}
  }
 }

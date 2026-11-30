@@ -45,3 +45,5 @@ databaseChangeLog:
       file: db/changelog/changes/022-task-status-default-colors.sql
   - include:
       file: db/changelog/changes/023-push-token-platform.yaml
+  - include:
+      file: db/changelog/changes/024-spring-session.sql

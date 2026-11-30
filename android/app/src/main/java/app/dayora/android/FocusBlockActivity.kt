@@ -35,14 +35,14 @@ class FocusBlockActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) { super.onCreate(state); window.clearFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED); blockedPackage=intent.getStringExtra("blockedPackage").orEmpty(); setContent { DayoraTheme { BlockedScreen() } } }
     @Composable private fun BlockedScreen() {
         var remaining by remember { mutableLongStateOf(focusRemaining(this)) }
-        val initialRemaining=remember { remaining.coerceAtLeast(1) }
+        val totalDuration=remember { focusDuration(this@FocusBlockActivity).takeIf { it > 0 } ?: remaining.coerceAtLeast(1) }
         LaunchedEffect(Unit) { while (activeFocus(this@FocusBlockActivity)) { remaining=focusRemaining(this@FocusBlockActivity); delay(1000) }; finish() }
         val app=remember(blockedPackage){runCatching{packageManager.getApplicationInfo(blockedPackage,0)}.getOrNull()}; val name=remember(app){app?.let{packageManager.getApplicationLabel(it).toString()}?:"This app"}; val icon=remember(app){app?.loadIcon(packageManager)}; val seconds=(remaining+999)/1000; BackHandler{goHome()}
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF21164D),Color(0xFF7561D8)))).safeDrawingPadding().padding(24.dp),contentAlignment=Alignment.Center) {
             Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(32.dp),colors=CardDefaults.cardColors(containerColor=Color.White.copy(alpha=.12f))) { Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                 Text("Stay focused",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=Color.White,modifier=Modifier.semantics{heading()}); Spacer(Modifier.height(22.dp))
                 Card(shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=Color.White.copy(alpha=.14f))) { Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){AppIcon(icon);Spacer(Modifier.width(14.dp));Column{Text(name,fontWeight=FontWeight.Bold,color=Color.White);Text("Blocked during focus",color=Color.White.copy(alpha=.75f))}} }
-                Spacer(Modifier.height(28.dp)); CountdownRing(remaining,initialRemaining); Text("${seconds/60}:${(seconds%60).toString().padStart(2,'0')}",style=MaterialTheme.typography.displayMedium,fontWeight=FontWeight.Bold,color=Color.White); Text("remaining",color=Color.White.copy(alpha=.75f)); Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(28.dp)); CountdownRing(remaining,totalDuration); Text("${seconds/60}:${(seconds%60).toString().padStart(2,'0')}",style=MaterialTheme.typography.displayMedium,fontWeight=FontWeight.Bold,color=Color.White); Text("remaining",color=Color.White.copy(alpha=.75f)); Spacer(Modifier.height(24.dp))
                 Button(onClick={startActivity(Intent(this@FocusBlockActivity,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP));finish()},Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp)){Text("Back to Dayora")}; TextButton(onClick={goHome()}){Text("Home screen",color=Color.White)}
             }}
         }
