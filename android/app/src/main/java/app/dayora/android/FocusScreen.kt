@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -140,11 +143,13 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     BoxWithConstraints(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
         val accent = MaterialTheme.colorScheme.primary
         // ponytail: blur decorative layers only; native Compose has no cross-version backdrop blur.
-        Box(Modifier.align(Alignment.TopEnd).size(260.dp).blur(64.dp).background(accent.copy(.18f), CircleShape))
-        Box(Modifier.align(Alignment.BottomStart).size(220.dp).blur(56.dp).background(MaterialTheme.colorScheme.secondary.copy(.16f), CircleShape))
-        val compact = maxHeight < 620.dp
+        Box(Modifier.align(Alignment.TopEnd).size(260.dp).blur(64.dp).background(Brush.radialGradient(listOf(accent.copy(.22f), Color.Transparent)), CircleShape))
+        Box(Modifier.align(Alignment.BottomStart).size(220.dp).blur(56.dp).background(Brush.radialGradient(listOf(MaterialTheme.colorScheme.secondary.copy(.18f), Color.Transparent)), CircleShape))
+        val compact = maxHeight < 620.dp || maxWidth < 360.dp
         Column(
-            Modifier.widthIn(max = 540.dp).fillMaxWidth().imePadding().padding(if (compact) 16.dp else 24.dp),
+            Modifier.widthIn(max = 540.dp).fillMaxWidth().imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = if (compact) 4.dp else 12.dp, vertical = if (compact) 8.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp, Alignment.CenterVertically)
         ) {
             if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
@@ -154,8 +159,10 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             val display = if (normal) timer.elapsed else timer.remaining
             val progress by animateFloatAsState(timer.progress.coerceIn(0f, 1f), label = "focus progress")
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val diameter = minOf(maxWidth, 280.dp)
-                Surface(Modifier.size(diameter), shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .58f), border = BorderStroke(1.dp, Color.White.copy(alpha = .5f)), shadowElevation = 10.dp) {
+                val diameter = minOf(maxWidth, if (compact) 224.dp else 280.dp)
+                val timerScale by animateFloatAsState(if (running) 1f else .97f, tween(280), label = "timer scale")
+                val timerElevation by animateDpAsState(if (running) 18.dp else 10.dp, tween(280), label = "timer elevation")
+                Surface(Modifier.size(diameter).graphicsLayer { scaleX = timerScale; scaleY = timerScale }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(2.dp, accent.copy(alpha = if (running) .38f else .22f)), shadowElevation = timerElevation) {
                     Box(contentAlignment = Alignment.Center) {
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(accent.copy(alpha = .12f), Color.Transparent))))
                         CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize().padding(10.dp).semantics { contentDescription = "${(progress * 100).toInt()} percent complete" }, color = accent, trackColor = accent.copy(alpha = .12f), strokeWidth = 9.dp, strokeCap = StrokeCap.Round)
@@ -183,9 +190,32 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                 }
             }
             val enabled = online && loaded && !busy && error.isEmpty()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-                FilledIconButton(onClick = { if (active != null) { if (running) confirmAction = FocusConfirmation(active.getString("id"), "RUNNING", "pause") else request("/api/focus/${active.getString("id")}/resume") } else if (mode == "NORMAL") { countUpTarget = LocalTime.now().plusHours(1).format(DateTimeFormatter.ofPattern("HH:mm")); choosingEndTime = true } else request("/api/focus", JSONObject().put("mode", mode).put("focusDurationMinutes", minutes).put("shortBreakDurationMinutes", shortBreakMinutes).put("longBreakDurationMinutes", longBreakMinutes).put("taskId", selectedTask!!.getString("id")).put("workspaceId", selectedTask!!.getString("workspaceId"))) }, enabled = enabled && (active != null || selectedTask != null), modifier = Modifier.size(64.dp)) { Icon(if (active == null || !running) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (active == null) "Start focus" else if (running) "Pause focus" else "Resume focus", Modifier.size(30.dp)) }
-                if (active != null) OutlinedIconButton({ confirmAction = FocusConfirmation(active.getString("id"), active.optString("state"), "complete") }, enabled = enabled, modifier = Modifier.size(52.dp)) { Icon(Icons.Filled.Check, "Finish session") }
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .86f),
+                tonalElevation = 4.dp
+            ) {
+                FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Button(onClick = { if (active != null) { if (running) confirmAction = FocusConfirmation(active.getString("id"), "RUNNING", "pause") else request("/api/focus/${active.getString("id")}/resume") } else if (mode == "NORMAL") { countUpTarget = LocalTime.now().plusHours(1).format(DateTimeFormatter.ofPattern("HH:mm")); choosingEndTime = true } else request("/api/focus", JSONObject().put("mode", mode).put("focusDurationMinutes", minutes).put("shortBreakDurationMinutes", shortBreakMinutes).put("longBreakDurationMinutes", longBreakMinutes).put("taskId", selectedTask!!.getString("id")).put("workspaceId", selectedTask!!.getString("workspaceId"))) }, enabled = enabled && (active != null || selectedTask != null), modifier = Modifier.heightIn(min = 64.dp), shape = RoundedCornerShape(20.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+                            Icon(if (active == null || !running) Icons.Filled.PlayArrow else Icons.Filled.Pause, null, Modifier.size(28.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (active == null) "Start focus" else if (running) "Pause" else "Resume", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (active != null) FilledTonalButton(
+                        onClick = { confirmAction = FocusConfirmation(active.getString("id"), active.optString("state"), "complete") },
+                        enabled = enabled,
+                        modifier = Modifier.heightIn(min = 64.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
+                    ) {
+                        Icon(Icons.Filled.Check, null, Modifier.size(24.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Finish", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
         }
     }

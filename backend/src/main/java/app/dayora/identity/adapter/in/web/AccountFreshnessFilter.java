@@ -9,6 +9,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
+import java.util.NoSuchElementException;
 import java.util.UUID;
 
 @RequiredArgsConstructor
@@ -22,7 +23,7 @@ public class AccountFreshnessFilter extends OncePerRequestFilter {
                 if (!current.enabled() || !AccountPrincipal.version(current.passwordHash()).equals(principal.credentialVersion())) {
                     SecurityContextHolder.clearContext(); var session = req.getSession(false); if (session != null) session.invalidate(); res.sendError(401); return;
                 }
-            } catch (RuntimeException e) { SecurityContextHolder.clearContext(); var session = req.getSession(false); if (session != null) session.invalidate(); res.sendError(401); return; }
+            } catch (NoSuchElementException e) { SecurityContextHolder.clearContext(); var session = req.getSession(false); if (session != null) session.invalidate(); res.sendError(401); return; }
         }
         chain.doFilter(req,res);
     }

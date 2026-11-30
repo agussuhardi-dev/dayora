@@ -10,6 +10,7 @@ import java.util.HexFormat;
 import java.util.List;
 
 public final class AccountPrincipal extends User {
+    private static final long serialVersionUID = 1L;
     private final String credentialVersion;
     public AccountPrincipal(Account account) {
         super(account.id().toString(), account.passwordHash(), account.enabled(), true, true, true,

@@ -6,13 +6,8 @@
   <component name="ChangeListManager">
     <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/Data.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/Data.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusServices.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusServices.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusTimer.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusTimer.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/MainActivity.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/MainActivity.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/TodayScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/TodayScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/test/FocusTimerCheck.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/FocusTimerCheck.kt" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

@@ -15,4 +15,11 @@ class ConfigurationTest {
     assertEquals("classpath:db/changelog/db.changelog-master.yaml",
         properties.getProperty("spring.liquibase.change-log"));
   }
+
+  @Test
+  void sessionUsesJdbcPersistence() throws Exception {
+    var properties = new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml")).getFirst();
+    assertEquals("jdbc", properties.getProperty("spring.session.store-type"));
+    assertEquals("never", properties.getProperty("spring.session.jdbc.initialize-schema"));
+  }
 }
