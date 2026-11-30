@@ -1,7 +1,8 @@
-FROM node:24-alpine AS build
+# ponytail: static Angular output is platform-independent; build natively, not under amd64 emulation.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
 COPY . .
 RUN npm run build
 

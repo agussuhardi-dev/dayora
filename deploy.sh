@@ -64,6 +64,8 @@ tag="$2"
 archive="$3"
 cloudflared_archive="$4"
 cd "$remote_dir"
+cleanup() { rm -f "$archive" "$cloudflared_archive"; }
+trap cleanup EXIT
 chmod 600 .env
 if [[ -f secrets/dayora-firebase.json ]]; then chmod 600 secrets/dayora-firebase.json; fi
 docker load < "$archive"
@@ -75,10 +77,18 @@ awk '!/^DEPLOY_TAG=/' .env > .env.next
 printf 'DEPLOY_TAG=%s\n' "$tag" >> .env.next
 chmod 600 .env.next
 mv .env.next .env
-docker compose down --remove-orphans
-docker compose up -d --no-build --pull never
-rm -f "$archive" "$cloudflared_archive"
+docker compose up -d --no-build --pull never --remove-orphans --wait --wait-timeout 180
+
+# Simpan image aktif dan satu rilis sebelumnya untuk rollback; hapus tag Dayora lebih lama.
+for repository in dayora-backend dayora-frontend; do
+  docker image ls "$repository" --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' |
+    sort -r |
+    sed -n '3,$s/^[^|]*|//p' |
+    xargs -r docker image rm
+done
 docker image prune -f
+docker compose ps
+docker system df
 echo "Deploy selesai: $tag"
 REMOTE
 
