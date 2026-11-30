@@ -28,6 +28,7 @@ public class FocusController {
   @GetMapping("/current") ResponseEntity<FocusSession> current(Principal principal) {
     return service.current(owner(principal)).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
   }
+  @GetMapping("/time") ResponseEntity<java.util.Map<String, Long>> time() { return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(java.util.Map.of("epochMillis", System.currentTimeMillis())); }
   @GetMapping("/history") List<FocusSession> history(@RequestParam(required=false) UUID workspaceId, @RequestParam(required=false) java.time.Instant since, Principal principal) {
     if (since != null && (since.isBefore(java.time.Instant.now().minusSeconds(172800)) || since.isAfter(java.time.Instant.now()))) throw new IllegalArgumentException("Invalid history start");
     return since == null ? service.history(owner(principal),workspaceId) : service.historySince(owner(principal),workspaceId,since);

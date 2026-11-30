@@ -46,6 +46,12 @@ describe('Focus ring progress', () => {
     page.session.update(s=>({...s!,state:'RUNNING',runningSince:new Date(0).toISOString()}));
     expect(page.progress()).toBe(0);
   });
+  it('applies server clock offset to countdown', () => {
+    const page=Object.create(FocusPage.prototype) as FocusPage;
+    page.mode=signal<'NORMAL'|'POMODORO'>('POMODORO');page.now=signal(11000);
+    page.session=signal<Focus|null>({id:'clock',mode:'POMODORO',state:'RUNNING',durationSeconds:20,activeDurationSeconds:0,runningSince:new Date(0).toISOString()});
+    expect(page.remaining()).toBe(9);expect(page.display()).toBe('00:09');
+  });
   it('fills normal stopwatch against its 24 hour limit', () => {
     const page = Object.create(FocusPage.prototype) as FocusPage;
     page.mode = signal<'NORMAL'|'POMODORO'>('POMODORO');

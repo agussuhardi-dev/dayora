@@ -52,6 +52,7 @@ export interface Focus { id:string; workspaceId?:string; state:string; durationS
   nextFocus(id:string){ return this.http.post<Focus>(`/api/focus/${id}/next`,{}); }
   focus(id:string){ return this.http.get<Focus>(`/api/focus/${id}`); }
   currentFocus(){ return this.http.get<Focus|null>('/api/focus/current'); }
+  focusTime(){ return this.http.get<{epochMillis:number}>('/api/focus/time'); }
   focusHistory(workspaceId?:string){ return this.http.get<Focus[]>(`/api/focus/history${workspaceId?'?workspaceId='+encodeURIComponent(workspaceId):''}`); }
 }
 

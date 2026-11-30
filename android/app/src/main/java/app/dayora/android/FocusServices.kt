@@ -43,7 +43,7 @@ fun setFocusBlock(c:Context,enabled:Boolean,until:Long=0,duration:Long=0){focusP
 fun notifyFocusPhase(c:Context,sessionId:String,phase:String,count:Int){
  val prefs=focusPrefs(c);val key="$sessionId:$phase";if(prefs.getString("lastPhaseNotification",null)==key)return
  val title=when(phase){"FOCUS"->"Focus started";"SHORT_BREAK"->"Short break started";"LONG_BREAK"->"Long break started";else->return}
- val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).putExtra("openFocus",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+ val open=PendingIntent.getActivity(c,0,Intent(c,MainActivity::class.java).putExtra("openToday",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
  val notification=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(0xFF7561D8.toInt()).setContentIntent(open).setAutoCancel(true).setContentTitle(title).setContentText(if(phase=="FOCUS")"Focus session $count" else "Time to take a break").build()
  c.getSystemService(NotificationManager::class.java).notify(PHASE_NOTIFICATION,notification);prefs.edit().putString("lastPhaseNotification",key).apply()
 }
@@ -57,7 +57,7 @@ class FocusForegroundService:Service(){
  }
  private fun notification():Notification {
   val end=focusPrefs(this).getLong("blockedUntil",0);val focusing=activeFocus(this)
-  val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).putExtra("openFocus",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).putExtra("openToday",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(0xFF7561D8.toInt()).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true).setShowWhen(focusing)
    .setContentTitle(if(focusing)"Focus in progress" else "Dayora running in background")
    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setCategory(NotificationCompat.CATEGORY_STATUS)

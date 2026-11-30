@@ -43,7 +43,7 @@ private val DayoraPeach=Color(0xFFFFE7DA)
 private val GlassBorder=Color.White.copy(alpha=.42f)
 private val DefaultBackend=BuildConfig.DAYORA_API_URL
 
-class MainActivity:ComponentActivity(){private val repository by lazy{Repository.get(applicationContext)};private var foregroundToken by mutableIntStateOf(0);private var focusEvent by mutableIntStateOf(0);private fun consumeFocusIntent(i:Intent){if(i.getBooleanExtra("openFocus",false))focusEvent++};override fun onCreate(b:Bundle?){super.onCreate(b);DeviceOwnerFocus.recover(this);consumeFocusIntent(intent);setContent{DayoraTheme{App(repository,foregroundToken,focusEvent)}}};override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);consumeFocusIntent(i)};override fun onResume(){super.onResume();applyKeepScreenOn()};override fun onStart(){super.onStart();foregroundToken++;repository.setForeground(true)};override fun onStop(){repository.setForeground(false);super.onStop()};fun applyKeepScreenOn(){if(getSharedPreferences("visual-accessibility",0).getBoolean("keepScreenOn",false))window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}}
+class MainActivity:ComponentActivity(){private val repository by lazy{Repository.get(applicationContext)};private var foregroundToken by mutableIntStateOf(0);private var focusEvent by mutableIntStateOf(0);private fun consumeFocusIntent(i:Intent){if(i.getBooleanExtra("openToday",false))focusEvent++};override fun onCreate(b:Bundle?){super.onCreate(b);DeviceOwnerFocus.recover(this);consumeFocusIntent(intent);setContent{DayoraTheme{App(repository,foregroundToken,focusEvent)}}};override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);consumeFocusIntent(i)};override fun onResume(){super.onResume();applyKeepScreenOn()};override fun onStart(){super.onStart();foregroundToken++;repository.setForeground(true)};override fun onStop(){repository.setForeground(false);super.onStop()};fun applyKeepScreenOn(){if(getSharedPreferences("visual-accessibility",0).getBoolean("keepScreenOn",false))window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}}
 
 @Composable fun DayoraTheme(content: @Composable () -> Unit){
  val r=Repository.get(LocalContext.current);val appearance by r.appearance.collectAsState();val dark=appearance.first=="dark"||(appearance.first=="system"&&androidx.compose.foundation.isSystemInDarkTheme());val accent=runCatching{Color(android.graphics.Color.parseColor(appearance.second))}.getOrDefault(DayoraPurple)
@@ -51,7 +51,7 @@ class MainActivity:ComponentActivity(){private val repository by lazy{Repository
 }
 
 data class Destination(val label:String,val icon:ImageVector)
-private val destinations=listOf(Destination("Today",Icons.Filled.SpaceDashboard),Destination("Focus",Icons.Filled.Timer),Destination("Tasks",Icons.Filled.Checklist),Destination("Planner",Icons.Filled.CalendarToday),Destination("Settings",Icons.Filled.Settings))
+private val destinations=listOf(Destination("Today",Icons.Filled.SpaceDashboard),Destination("Tasks",Icons.Filled.Checklist),Destination("Planner",Icons.Filled.CalendarToday),Destination("Settings",Icons.Filled.Settings))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun App(r:Repository, foregroundToken:Int, focusEvent:Int=0){
@@ -91,16 +91,16 @@ private val destinations=listOf(Destination("Today",Icons.Filled.SpaceDashboard)
  }
 
  val auth by r.authenticated.collectAsState();var page by rememberSaveable{mutableStateOf("Today")};var lastForegroundToken by remember{mutableIntStateOf(0)}
- LaunchedEffect(auth,focusEvent){if(auth&&focusEvent>0)page="Focus"}
+ LaunchedEffect(auth,focusEvent){if(auth&&focusEvent>0)page="Today"}
   LaunchedEffect(auth){if(!auth)FocusForegroundService.configureBackground(r.context,false) else if(r.context.getSharedPreferences("focus",0).getBoolean("alwaysBackground",false))try{FocusForegroundService.configureBackground(r.context,true)}catch(e:Exception){android.util.Log.w("Dayora","Could not restore background service",e)}}
-  LaunchedEffect(auth,foregroundToken){if(auth&&foregroundToken>lastForegroundToken){lastForegroundToken=foregroundToken;try{if(r.list("focus").any{it.optString("state")=="RUNNING"&&it.optString("phase")=="FOCUS"&&it.optString("runningSince").isNotBlank()&&it.optLong("durationSeconds")>it.optLong("activeDurationSeconds")})page="Focus"}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){android.util.Log.w("Dayora","Could not check running session",e)}}}
+  LaunchedEffect(auth,foregroundToken){if(auth&&foregroundToken>lastForegroundToken){lastForegroundToken=foregroundToken;try{if(r.list("focus").any{it.optString("state")=="RUNNING"&&it.optString("phase")=="FOCUS"&&it.optString("runningSince").isNotBlank()&&it.optLong("durationSeconds")>it.optLong("activeDurationSeconds")})page="Today"}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){android.util.Log.w("Dayora","Could not check running session",e)}}}
  if(!auth)Login(r) else Scaffold(containerColor=MaterialTheme.colorScheme.background,topBar={
   val title = if(page == "Sessions") "Focus history" else page
   CenterAlignedTopAppBar(title={ Text(title, style=MaterialTheme.typography.titleLarge) }, navigationIcon={ Icon(painterResource(R.drawable.ic_notification), "Dayora", Modifier.padding(start=16.dp).size(28.dp), tint=MaterialTheme.colorScheme.primary) }, actions={
    val name = workspaces.firstOrNull { it.optString("id") == workspaceId }?.optString("name") ?: "Workspace"
    TextButton(onClick={ switching=true }, enabled=workspaces.isNotEmpty()) { Icon(Icons.Filled.Workspaces,null,Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(name, maxLines=1); Icon(Icons.Filled.ExpandMore,null) }
   })
- },bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=2.dp){destinations.forEach{d->NavigationBarItem(page==d.label,{page=d.label},{Icon(d.icon,null)},label={Text(d.label)})}}}){padding->Crossfade(page,label="page"){selected->Box(Modifier.fillMaxSize().padding(padding)){when(selected){"Today"->Today(r){page=it};"Tasks"->Tasks(r);"Focus"->FocusScreen(r){page="Sessions"};"Sessions"->FocusSessionsScreen(r){page="Focus"};"Planner"->PlannerScreen(r);else->SettingsScreen(r)}}}}
+ },bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface,tonalElevation=2.dp){destinations.forEach{d->NavigationBarItem(page==d.label,{page=d.label},{Icon(d.icon,null)},label={Text(d.label)})}}}){padding->Crossfade(page,label="page"){selected->Box(Modifier.fillMaxSize().padding(padding)){when(selected){"Today"->Today(r){page=it};"Tasks"->Tasks(r);"Sessions"->FocusSessionsScreen(r){page="Today"};"Planner"->PlannerScreen(r);else->SettingsScreen(r)}}}}
 }
 
 @Composable fun Login(r:Repository){

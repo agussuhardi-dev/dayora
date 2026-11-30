@@ -2,6 +2,7 @@ import { Component, effect, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { WorkspaceService } from '../../workspace.service';
+import { FocusPage } from '../focus/focus.page';
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { Api, Event, Focus, Task } from '../../api';
@@ -12,7 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   standalone: true,
-  imports: [RouterLink, MatIconModule],
+  imports: [RouterLink, MatIconModule, FocusPage],
   template: `<main class="today-page">
     <header class="welcome">
       <div>
@@ -28,22 +29,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
         <span><strong>{{events().length}}</strong> events</span>
       </div>
     </header>
+    <app-focus />
     @if (loading()) { <p class="state glass-surface" role="status"><mat-icon>hourglass_top</mat-icon> Loading…</p> }
     @if (error()) { <p class="state error glass-surface" role="alert">{{error()}} <button (click)="load()">Try again</button></p> }
     @if (!loading() && !error()) {
-      <section class="hero glass-surface" aria-labelledby="focus-title">
-        <div class="hero-left">
-          <span class="status-dot" [class.active]="focus()"></span>
-          <div>
-            <h2 id="focus-title">{{focus() ? 'Focus active' : 'Focus session'}}</h2>
-            <p>{{focus() ? (focusLabel() + (focusOutsideWorkspace() ? ' · ' + focusWorkspaceName() : '')) : 'Ready when you are'}}</p>
-          </div>
-        </div>
-        <a class="primary-cta" routerLink="/focus">
-          <mat-icon>{{focus() ? 'play_arrow' : 'timer'}}</mat-icon>
-          {{focus() ? 'Continue' : 'Start'}}
-        </a>
-      </section>
       <div class="dashboard-grid">
         <section class="card glass-surface" aria-labelledby="tasks-title">
           <div class="card-head">

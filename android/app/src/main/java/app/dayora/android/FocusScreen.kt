@@ -42,7 +42,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     !task.isNull("completedAt") && task.optString("completedAt").isNotEmpty(), task.optBoolean("_pending"))
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-@Composable fun FocusScreen(r: Repository, openSessions: () -> Unit) {
+@Composable fun FocusScreen(r: Repository, openSessions: () -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val tick by r.changed.collectAsState()
     var sessions by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -93,8 +93,10 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     val completed = sessions.firstOrNull { it.optString("state") == "COMPLETED" }
     val runningSinceMs = if (active?.optString("state") == "RUNNING") runCatching { Instant.parse(active.getString("runningSince")).toEpochMilli() }.getOrNull() else null
     LaunchedEffect(active?.optString("state"), runningSinceMs) {
+        var lastClockSync = 0L
         while (true) {
-            now = System.currentTimeMillis()
+            if (System.currentTimeMillis() - lastClockSync >= 60_000) runCatching { r.refreshFocusClock(); lastClockSync = System.currentTimeMillis() }
+            now = r.focusNowMs()
             val network = r.context.getSystemService(ConnectivityManager::class.java)
             online = network.getNetworkCapabilities(network.activeNetwork)
                 ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
@@ -135,29 +137,24 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         if (!finish.isAfter(now)) finish = finish.plusDays(1)
         return (ChronoUnit.MILLIS.between(now, finish) + 999) / 1000
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
         val accent = MaterialTheme.colorScheme.primary
         // ponytail: blur decorative layers only; native Compose has no cross-version backdrop blur.
         Box(Modifier.align(Alignment.TopEnd).size(260.dp).blur(64.dp).background(accent.copy(.18f), CircleShape))
         Box(Modifier.align(Alignment.BottomStart).size(220.dp).blur(56.dp).background(MaterialTheme.colorScheme.secondary.copy(.16f), CircleShape))
         val compact = maxHeight < 620.dp
         Column(
-            Modifier.widthIn(max = 540.dp).fillMaxWidth().fillMaxHeight().imePadding().padding(if (compact) 16.dp else 24.dp),
+            Modifier.widthIn(max = 540.dp).fillMaxWidth().imePadding().padding(if (compact) 16.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp, Alignment.CenterVertically)
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Surface(onClick = openSessions, shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .55f), border = BorderStroke(1.dp, Color.White.copy(alpha = .45f)), shadowElevation = 8.dp) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.History, "Open session history", tint = accent) }
-                }
-            }
             if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
             val running = active?.optString("state") == "RUNNING"
             val timer = focusTimer(active?.optLong("durationSeconds") ?: minutes * 60L, active?.optLong("activeDurationSeconds") ?: 0L, runningSinceMs, now)
             val normal = (active?.optString("mode") ?: mode) == "NORMAL"
             val display = if (normal) timer.elapsed else timer.remaining
             val progress by animateFloatAsState(timer.progress.coerceIn(0f, 1f), label = "focus progress")
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val diameter = minOf(maxWidth, maxHeight, 280.dp)
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val diameter = minOf(maxWidth, 280.dp)
                 Surface(Modifier.size(diameter), shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .58f), border = BorderStroke(1.dp, Color.White.copy(alpha = .5f)), shadowElevation = 10.dp) {
                     Box(contentAlignment = Alignment.Center) {
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(accent.copy(alpha = .12f), Color.Transparent))))

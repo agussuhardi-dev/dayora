@@ -72,6 +72,17 @@ class Repository private constructor(val context:Context) {
  private var socket:WebSocket?=null
  private var realtimeJob:Job?=null
  @Volatile private var foreground=false
+ @Volatile var focusClockOffsetMs=0L
+  private set
+ fun focusNowMs()=System.currentTimeMillis()+focusClockOffsetMs
+ suspend fun refreshFocusClock(){
+  try {
+   val sent=System.currentTimeMillis()
+   val server=JSONObject(request("GET","/api/focus/time",focused=true)).getLong("epochMillis")
+   focusClockOffsetMs=focusClockOffset(server,sent,System.currentTimeMillis())
+  }catch(e:kotlinx.coroutines.CancellationException){throw e}
+  catch(e:Exception){focusClockOffsetMs=0L;android.util.Log.w("DayoraFocus","Clock sync failed; using local clock",e)}
+ }
  fun setForeground(value:Boolean){foreground=value;if(value)startRealtime()}
  private fun persist(){vault.save(session.toString())}
  fun startRealtime(){
@@ -138,7 +149,8 @@ class Repository private constructor(val context:Context) {
  }
  suspend fun refreshFocus()=syncMutex.withLock{
   if(!authenticated.value)return@withLock
-  val raw=request("GET","/api/focus/current",focused=true)
+  refreshFocusClock()
+   val raw=request("GET","/api/focus/current",focused=true)
   if(raw.isBlank()){FocusForegroundService.stop(context);changed.value++;return@withLock}
   val focus=JSONObject(raw);db.store().put(Record(owner,"focus",focus.getString("id"),focus.toString()));updateFocusService(focus);changed.value++
  }
@@ -165,7 +177,8 @@ class Repository private constructor(val context:Context) {
     db.withTransaction{db.store().delete(account,op.kind,op.recordId);if(response.isNotBlank()){val value=JSONObject(response);db.store().put(Record(account,op.kind,value.optString("id",op.recordId),value.toString()))};db.store().remove(op.id)}
    }catch(e:HttpFailure){if(e.status==401){if(unsafe)db.store().state(op.id,"pending");throw e};db.store().state(op.id,if(e.status==409)"conflict" else "error");message.value="${op.kind}: ${e.message}. Local edit retained; review Sync issues."}catch(e:Exception){if(unsafe)message.value="Uncertain ${op.kind} request retained. Review server before retrying.";throw e}
   }
-  val currentFocus=request("GET","/api/focus/current")
+  refreshFocusClock()
+   val currentFocus=request("GET","/api/focus/current")
   if(currentFocus.isNotBlank()){
    val focus=JSONObject(currentFocus)
    db.store().put(Record(account,"focus",focus.getString("id"),focus.toString()))
