@@ -4,7 +4,7 @@ import { TodayPage } from './today.page';
 import { Api } from '../../api';
 import { WorkspaceService } from '../../workspace.service';
 import { TaskStore } from '../../task-store.service';
-import { RealtimeService } from '../../realtime.service';
+import { InvalidationService } from '../../invalidation.service';
 import { DestroyRef } from '@angular/core';
 import { of, Subject } from 'rxjs';
 
@@ -34,7 +34,7 @@ describe('TodayPage', () => {
 
     const realtime = {
       invalidated: new Subject<void>(),
-    } as unknown as RealtimeService;
+    } as unknown as InvalidationService;
 
     const destroy = { onDestroy: vi.fn() } as unknown as DestroyRef;
 

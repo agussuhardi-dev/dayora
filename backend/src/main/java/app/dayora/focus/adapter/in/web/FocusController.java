@@ -26,7 +26,12 @@ public class FocusController {
     return service.start(owner(principal),input.workspaceId(),input.taskId(),input.mode(),input.durationSeconds(),input.focusDurationMinutes(),input.shortBreakDurationMinutes(),input.longBreakDurationMinutes(),input.cyclesBeforeLongBreak());
   }
   @GetMapping("/current") ResponseEntity<FocusSession> current(Principal principal) {
-    return service.current(owner(principal)).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    var session = service.current(owner(principal));
+    return session.isPresent() ? ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(session.get())
+        : ResponseEntity.noContent().cacheControl(org.springframework.http.CacheControl.noStore()).build();
+  }
+  @GetMapping("/status") ResponseEntity<FocusService.Status> status(Principal principal) {
+    return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(service.status(owner(principal)));
   }
   @GetMapping("/time") ResponseEntity<java.util.Map<String, Long>> time() { return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(java.util.Map.of("epochMillis", System.currentTimeMillis())); }
   @GetMapping("/history") List<FocusSession> history(@RequestParam(required=false) UUID workspaceId, @RequestParam(required=false) java.time.Instant since, Principal principal) {

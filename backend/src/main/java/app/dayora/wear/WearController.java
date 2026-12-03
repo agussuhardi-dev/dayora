@@ -2,7 +2,7 @@ package app.dayora.wear;
 
 import app.dayora.focus.application.FocusService;
 import app.dayora.focus.domain.FocusSession;
-import app.dayora.realtime.AccountEvents;
+import app.dayora.push.AccountEvents;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.nio.charset.StandardCharsets;

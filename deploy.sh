@@ -67,13 +67,24 @@ cd "$remote_dir"
 cleanup() { rm -f "$archive" "$cloudflared_archive"; }
 trap cleanup EXIT
 chmod 600 .env
-if [[ -f secrets/dayora-firebase.json ]]; then chmod 600 secrets/dayora-firebase.json; fi
+firebase_gid=""
+if [[ -f secrets/dayora-firebase.json ]]; then
+  # The non-root backend gets group read access through its file bind mount.
+  chmod 700 secrets
+  chmod 640 secrets/dayora-firebase.json
+  firebase_gid="$(stat -c '%g' secrets/dayora-firebase.json)"
+fi
 docker load < "$archive"
 cloudflared_image="$(docker load -i "$cloudflared_archive" | sed -n 's/^Loaded image ID: //p; s/^Loaded image: //p' | tail -1)"
 [[ -n "$cloudflared_image" ]] || { echo 'Cloudflared image gagal dimuat.' >&2; exit 1; }
 docker tag "$cloudflared_image" cloudflare/cloudflared:latest
 # Simpan tag agar `docker compose up -d` manual memakai image yang sudah dikirim.
-awk '!/^DEPLOY_TAG=/' .env > .env.next
+if [[ -n "$firebase_gid" ]]; then
+  awk '!/^(DEPLOY_TAG|FIREBASE_CREDENTIALS_FILE|FIREBASE_CREDENTIALS_GID)=/' .env > .env.next
+  printf 'FIREBASE_CREDENTIALS_FILE=./secrets/dayora-firebase.json\nFIREBASE_CREDENTIALS_GID=%s\n' "$firebase_gid" >> .env.next
+else
+  awk '!/^DEPLOY_TAG=/' .env > .env.next
+fi
 printf 'DEPLOY_TAG=%s\n' "$tag" >> .env.next
 chmod 600 .env.next
 mv .env.next .env

@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { RealtimeService } from './realtime.service';
+import { InvalidationService } from './invalidation.service';
 
 interface PushConfig { apiKey:string; authDomain:string; projectId:string; messagingSenderId:string; appId:string; vapidKey:string }
 interface PushStatus { enabled:boolean; reason:string; tokenCount:number }
@@ -10,17 +10,38 @@ interface PushStatus { enabled:boolean; reason:string; tokenCount:number }
 export class PushService {
   readonly message = signal('Push notifications have not been checked.');
   readonly busy = signal(false);
+  private readonly focusDelivery = signal(false);
+  readonly focusReady = this.focusDelivery.asReadonly();
   private token = this.savedToken();
   private unsubscribe?: () => void;
   private pending?: Promise<void>;
   private active = false;
   private readonly clientInfo=`browser=${navigator.userAgent}, platform=${navigator.platform}`;
-  constructor(private http:HttpClient, private realtime:RealtimeService) {}
+  private readonly onOnline = () => { void this.refresh(); };
+  private readonly onWorkerMessage = (event:MessageEvent) => {
+    if(!this.active || event.data?.type!=='DAYORA_FOCUS_INVALIDATED' || !event.source || !('scriptURL' in event.source))return;
+    const script = new URL(event.source.scriptURL);
+    if(script.origin===location.origin && script.pathname==='/firebase-messaging-sw.js')this.invalidation.invalidate();
+  };
+  constructor(private http:HttpClient, private invalidation:InvalidationService) {}
 
   private savedToken() { try { return localStorage.getItem('dayora-web-push-token') || ''; } catch { return ''; } }
   private remember(token:string) { this.token=token; try { if(token)localStorage.setItem('dayora-web-push-token',token);else localStorage.removeItem('dayora-web-push-token'); } catch { /* Memory retains the token when storage is unavailable. */ } }
-  start() { this.active=true; console.info('[DayoraPush] FCM client start',this.clientInfo); return this.refresh(); }
-  stop() { this.active=false; this.unsubscribe?.(); this.unsubscribe=undefined; }
+  start() {
+    this.active=true;
+    navigator.serviceWorker?.addEventListener('message',this.onWorkerMessage);
+    window.addEventListener('online',this.onOnline);
+    console.info('[DayoraPush] FCM client start',this.clientInfo);
+    return this.refresh();
+  }
+  stop() {
+    this.active=false;
+    this.focusDelivery.set(false);
+    navigator.serviceWorker?.removeEventListener('message',this.onWorkerMessage);
+    window.removeEventListener('online',this.onOnline);
+    this.unsubscribe?.();
+    this.unsubscribe=undefined;
+  }
   async enable() {
     if(typeof Notification==='undefined') { this.message.set('Browser notifications are unsupported.'); return; }
     try {
@@ -36,6 +57,7 @@ export class PushService {
   }
   private async register() {
     this.busy.set(true);
+    this.focusDelivery.set(false);
     try {
       const [config,status]=await Promise.all([
         firstValueFrom(this.http.get<PushConfig>('/api/push/config')),
@@ -64,8 +86,18 @@ export class PushService {
       await firstValueFrom(this.http.put('/api/push/token',{token,platform:'WEB'}));
       console.info('[DayoraPush] FCM token registered with backend');
       if(previous && previous!==token)await firstValueFrom(this.http.delete('/api/push/token',{body:{token:previous}}));
+      if(!this.active)return;
       this.unsubscribe?.();
-      if(this.active)this.unsubscribe=sdk.onMessage(messaging,payload=>{console.info('[DayoraPush] FCM foreground message received', {messageId:payload.messageId});this.realtime.invalidate();});
+      this.unsubscribe=sdk.onMessage(messaging,payload=>{
+        console.info('[DayoraPush] FCM foreground message received', {messageId:payload.messageId});
+        if(payload.data?.['type']==='habit_reminder'){
+          void registration.showNotification('Dayora',{
+            body:"It's time to check in on your habit.",
+            tag:`habit-${payload.data['habitId'] ?? 'reminder'}`,
+          }).catch(()=>this.message.set('A habit reminder could not be displayed.'));
+        }else this.invalidation.invalidate();
+      });
+      this.focusDelivery.set(true);
       this.message.set('Web push enabled. Background sync alerts are available; completion alerts still require Dayora to stay open.');
     } catch(error) { console.warn('[DayoraPush] FCM setup failed',error instanceof Error?error.message:'unknown error'); this.message.set(`Web push failed: ${error instanceof Error?error.message:'check connection and server configuration'}`); }
   }

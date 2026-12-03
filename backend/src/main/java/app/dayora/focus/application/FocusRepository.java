@@ -8,8 +8,9 @@ import java.util.UUID;
 public interface FocusRepository {
   Optional<FocusSession> find(UUID owner, UUID id);
   Optional<FocusSession> findActive(UUID owner);
-  List<FocusSession> findRunningPomodoros();
+  List<FocusSession> findRunningPomodoros(java.time.Instant now, int limit);
   List<FocusSession> findHistory(UUID owner);
+  List<FocusSession> findHistory(UUID owner, int limit);
   List<FocusSession> findHistorySince(UUID owner, java.time.Instant since);
   Optional<FocusSession> lock(UUID owner, UUID id);
   FocusSession save(FocusSession session);

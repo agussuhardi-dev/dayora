@@ -5,10 +5,15 @@ import java.util.UUID;
 
 public record CalendarEvent(UUID id, UUID ownerId, UUID taskId, String title, Instant startsAt,
                             Instant endsAt, String timezone, String category, String color,
-                            long revision, Instant createdAt, Instant updatedAt, Instant deletedAt, UUID workspaceId) {
+                            long revision, Instant createdAt, Instant updatedAt, Instant deletedAt, UUID workspaceId,
+                            Kind kind, UUID projectId) {
+  public enum Kind { EVENT, TIME_BLOCK }
+  public record Planning(Kind kind, UUID projectId) {}
+
   public CalendarEvent(UUID id,UUID ownerId,UUID taskId,String title,Instant startsAt,Instant endsAt,String timezone,String category,String color,long revision,Instant createdAt,Instant updatedAt,Instant deletedAt){this(id,ownerId,taskId,title,startsAt,endsAt,timezone,category,color,revision,createdAt,updatedAt,deletedAt,null);}
+  public CalendarEvent(UUID id,UUID ownerId,UUID taskId,String title,Instant startsAt,Instant endsAt,String timezone,String category,String color,long revision,Instant createdAt,Instant updatedAt,Instant deletedAt,UUID workspaceId){this(id,ownerId,taskId,title,startsAt,endsAt,timezone,category,color,revision,createdAt,updatedAt,deletedAt,workspaceId,Kind.EVENT,null);}
   public CalendarEvent {
-    if (id == null || ownerId == null) throw new IllegalArgumentException("id and owner required");
+    if (id == null || ownerId == null || kind == null) throw new IllegalArgumentException("id, owner and kind required");
     if (title == null || title.isBlank() || title.length() > 240) throw new IllegalArgumentException("title must be 1-240 characters");
     if (startsAt == null || endsAt == null || !endsAt.isAfter(startsAt)) throw new IllegalArgumentException("endsAt must be after startsAt");
     if (timezone == null || !ZoneId.getAvailableZoneIds().contains(timezone)) throw new IllegalArgumentException("IANA timezone required");

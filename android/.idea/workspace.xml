@@ -5,14 +5,119 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/../.env" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../.env.example" beforeDir="false" afterPath="$PROJECT_DIR$/../.env.example" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../.gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/../.gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/deploymentTargetSelector.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/deploymentTargetSelector.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/misc.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/Data.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/Data.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/DayoraMessagingService.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/DayoraMessagingService.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ExtraScreens.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ExtraScreens.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusScreen.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusServices.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusServices.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusSessionsScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusSessionsScreen.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusTimer.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusTimer.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/MainActivity.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/MainActivity.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/PlannerScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/PlannerScreen.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/TasksScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/TasksScreen.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/TodayScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/TodayScreen.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/WearBridge.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/WearBridge.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/wear/src/main/java/app/dayora/wear/WatchStore.kt" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/java/app/dayora/wear/WatchStore.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/pom.xml" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/pom.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/adapter/in/web/CalendarController.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/adapter/in/web/CalendarController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/adapter/out/persistence/CalendarJpaEntity.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/adapter/out/persistence/CalendarJpaEntity.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/adapter/out/persistence/SpringCalendarRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/adapter/out/persistence/SpringCalendarRepository.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/application/CalendarRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/application/CalendarRepository.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/application/CalendarService.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/application/CalendarService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/domain/CalendarEvent.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/calendar/domain/CalendarEvent.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/focus/adapter/in/web/FocusController.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/focus/adapter/in/web/FocusController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/focus/adapter/out/persistence/SpringFocusRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/focus/adapter/out/persistence/SpringFocusRepository.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/focus/application/FocusRepository.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/focus/application/FocusRepository.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/focus/application/FocusService.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/focus/application/FocusService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/identity/adapter/in/web/SecurityConfiguration.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/identity/adapter/in/web/SecurityConfiguration.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/identity/adapter/in/web/SettingsController.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/identity/adapter/in/web/SettingsController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/label/LabelService.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/label/LabelService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/push/FcmPushListener.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/push/FcmPushListener.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/realtime/AccountEvents.java" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/realtime/CookieHandshakeInterceptor.java" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/realtime/RealtimeConfiguration.java" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/realtime/RealtimeHandler.java" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/sync/SyncController.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/sync/SyncController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/TaskStatusController.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/TaskStatusController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/adapter/in/web/TaskController.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/adapter/in/web/TaskController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/adapter/out/persistence/TaskJpaEntity.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/adapter/out/persistence/TaskJpaEntity.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/application/TaskService.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/application/TaskService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/domain/Task.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/task/domain/Task.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/wear/WearController.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/wear/WearController.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/001-initial-schema.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/002-sync-schema.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/003-focus-schema.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/004-calendar-schema.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/005-device-sync-hardening.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/006-owner-scoped-sync-keys.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/007-focus-modes.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/008-pomodoro-durations.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/009-realtime-identity.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/010-account-settings.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/011-workspaces.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/012-workspace-name-constraint.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/013-focus-workspaces.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/014-remove-offline-sync.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/015-local-first-sync.sql" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/016-wear-pairing.sql" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/017-task-labels.sql" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/018-task-statuses.sql" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/019-task-status-invariants.sql" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/020-push-tokens.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/021-focus-cycles.sql" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/022-task-status-default-colors.sql" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/023-push-token-platform.yaml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/changes/024-spring-session.sql" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/db.changelog-master.yaml" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/db.changelog-master.yaml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/focus/application/FocusServiceTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/focus/application/FocusServiceTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/identity/adapter/in/web/SettingsServiceTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/identity/adapter/in/web/SettingsServiceTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/infrastructure/FocusWorkspaceIntegrationTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/infrastructure/FocusWorkspaceIntegrationTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/infrastructure/LiquibaseChangelogTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/infrastructure/LiquibaseChangelogTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/infrastructure/PostgresIntegrationTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/infrastructure/PostgresIntegrationTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/infrastructure/TaskCalendarIntegrationTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/infrastructure/TaskCalendarIntegrationTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/realtime/RealtimeHandlerTest.java" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/sync/SyncIntegrationTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/sync/SyncIntegrationTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/wear/WearControllerTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/wear/WearControllerTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../docs/api-and-mobile-architecture.md" beforeDir="false" afterPath="$PROJECT_DIR$/../docs/api-and-mobile-architecture.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/nginx.conf" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/nginx.conf" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/package-lock.json" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/package-lock.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/package.json" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/package.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/proxy.conf.json" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/proxy.conf.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/public/firebase-messaging-sw.js" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/public/firebase-messaging-sw.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/api.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/api.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/app-shell.component.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/app-shell.component.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/app.config.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/app.config.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/app.routes.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/app.routes.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/calendar.page.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/calendar.page.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/calendar.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/calendar.page.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus-pip.service.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus-pip.service.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus-pip.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus-pip.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus-progress.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus-progress.spec.ts" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus.page.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/history.page.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/history.page.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/tasks.page.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/tasks.page.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/tasks.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/tasks.page.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/today/today.page.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/today/today.page.spec.ts" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/today/today.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/today/today.page.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/workspace-settings.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/workspace-settings.page.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/push.service.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/push.service.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/push.service.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/push.service.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/realtime.service.spec.ts" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/realtime.service.ts" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/settings.service.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/settings.service.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/task-store.service.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/task-store.service.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/task-store.service.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/task-store.service.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/styles.scss" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/styles.scss" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../run.sh" beforeDir="false" afterPath="$PROJECT_DIR$/../run.sh" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../secrets/dayora-firebase.json" beforeDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -39,24 +144,24 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "Android App.app.executor": "Run",
-    "Android App.wear.executor": "Run",
-    "CidrDebugProfileConversion": "true",
-    "ModuleVcsDetector.initialDetectionPerformed": "true",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.cidr.known.project.marker": "true",
-    "RunOnceActivity.git.unshallow": "true",
-    "RunOnceActivity.readMode.enableVisualFormatting": "true",
-    "cf.first.check.clang-format": "false",
-    "cidr.known.project.marker": "true",
-    "com.google.services.firebase.aqiPopupShown": "true",
-    "git-widget-placeholder": "main",
-    "kotlin-language-version-configured": "true",
-    "settings.editor.selected.configurable": "reference.settingsdialog.project.gradle"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;Android App.app.executor&quot;: &quot;Run&quot;,
+    &quot;Android App.wear.executor&quot;: &quot;Run&quot;,
+    &quot;CidrDebugProfileConversion&quot;: &quot;true&quot;,
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.cidr.known.project.marker&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.readMode.enableVisualFormatting&quot;: &quot;true&quot;,
+    &quot;cf.first.check.clang-format&quot;: &quot;false&quot;,
+    &quot;cidr.known.project.marker&quot;: &quot;true&quot;,
+    &quot;com.google.services.firebase.aqiPopupShown&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;main&quot;,
+    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
+    &quot;settings.editor.selected.configurable&quot;: &quot;reference.settingsdialog.project.gradle&quot;
   }
-}]]></component>
+}</component>
   <component name="RunManager" selected="Android App.app">
     <configuration name="app" type="AndroidRunConfigurationType" factoryName="Android App" activateToolWindowBeforeRun="false">
       <module name="Dayora.app" />

@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { RealtimeService } from './realtime.service';
+import { InvalidationService } from './invalidation.service';
 
 export interface UserSettings { schemaVersion:number; pomodoro:{focusMinutes:number;shortBreakMinutes:number;longBreakMinutes:number;cyclesBeforeLongBreak?:number;mode:string;[key:string]:unknown}; sound:{enabled:boolean;breakTicking:boolean;[key:string]:unknown}; appearance:{theme:string;accent:string;[key:string]:unknown}; [key:string]:unknown }
 type Patch={section:'pomodoro'|'sound'|'appearance';values:Record<string,unknown>};
@@ -9,7 +9,7 @@ function apply(base:UserSettings,patch:Patch):UserSettings{return {...base,[patc
 @Injectable({providedIn:'root'}) export class SettingsService {
   readonly settings=signal<UserSettings|null>(null); readonly error=signal(''); readonly saving=signal(false);
   private revision=0; private server:UserSettings|null=null; private queue:Patch[]=[]; private busy=false; private invalidated=false; private generation=0;
-  constructor(private http:HttpClient,realtime:RealtimeService){realtime.invalidated.subscribe(()=>this.reload());}
+  constructor(private http:HttpClient,invalidation:InvalidationService){invalidation.invalidated.subscribe(()=>this.reload());}
   reset(){this.generation++;this.server=null;this.queue=[];this.settings.set(null);this.error.set('');this.busy=false;this.saving.set(false);this.invalidated=false;}
   async reload(){
     if(this.busy||this.queue.length){this.invalidated=true;return}

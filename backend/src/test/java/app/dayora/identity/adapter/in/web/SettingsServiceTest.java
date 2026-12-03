@@ -1,6 +1,6 @@
 package app.dayora.identity.adapter.in.web;
 
-import app.dayora.realtime.AccountEvents;
+import app.dayora.push.AccountEvents;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;

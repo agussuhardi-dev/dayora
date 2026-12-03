@@ -1,13 +1,14 @@
 package app.dayora.infrastructure;
 
 import app.dayora.calendar.application.CalendarService;
+import app.dayora.calendar.domain.CalendarEvent;
 import app.dayora.focus.application.FocusService;
 import app.dayora.identity.application.AccountService;
 import app.dayora.identity.domain.Account;
 import app.dayora.task.application.TaskService;
 import app.dayora.task.domain.TaskStatus;
 import app.dayora.workspace.WorkspaceService;
-import app.dayora.realtime.AccountEvents;
+import app.dayora.push.AccountEvents;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -59,5 +60,26 @@ class TaskCalendarIntegrationTest {
     events.invalidate(owner); events.invalidate(owner); events.invalidate(other);
     assertEquals(3L,jdbc.queryForObject("select next_sequence from account_event_counter where owner_id=?",Long.class,owner));
     assertEquals(2L,jdbc.queryForObject("select next_sequence from account_event_counter where owner_id=?",Long.class,other));
+  }
+
+  @Test void timeBlockUsesWorkspaceProjectAndSurvivesLegacyEdits() {
+    UUID owner=owner();
+    entityManager.flush();
+    UUID workspace=workspaces.personal(owner), otherWorkspace=workspaces.create(owner,"Other").id();
+    UUID project=UUID.randomUUID(), id=UUID.randomUUID();
+    jdbc.update("insert into project(id,owner_id,workspace_id,name) values(?,?,?,?)",project,owner,workspace,"Planning");
+    var start=Instant.parse("2026-12-02T15:30:00Z");
+    var end=start.plusSeconds(3600);
+    var planning=new CalendarEvent.Planning(CalendarEvent.Kind.TIME_BLOCK,project);
+    assertThrows(IllegalArgumentException.class,
+        ()->calendar.create(owner,id,null,"Block",start,end,"Asia/Makassar",null,null,otherWorkspace,planning));
+    var block=calendar.create(owner,id,null,"Block",start,end,"Asia/Makassar",null,null,workspace,planning);
+    assertEquals(planning.kind(),block.kind());
+    assertEquals(project,block.projectId());
+    var updated=calendar.update(owner,id,block.revision(),null,"New title",start,end,"Asia/Makassar",null,null);
+    assertEquals(CalendarEvent.Kind.TIME_BLOCK,updated.kind());
+    assertEquals(project,updated.projectId());
+    assertEquals(id,calendar.list(owner,start.plusSeconds(1800),end,workspace).getFirst().id());
+    assertTrue(calendar.list(owner,start,end,otherWorkspace).isEmpty());
   }
 }

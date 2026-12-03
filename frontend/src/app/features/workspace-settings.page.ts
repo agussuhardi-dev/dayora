@@ -12,9 +12,10 @@ import { firstValueFrom } from 'rxjs';
 import { TaskStore } from '../task-store.service';
 import { Api, Label, TaskStatus, TaskStatusCategory } from '../api';
 import { WorkspaceService } from '../workspace.service';
+import { WorkspaceProjects } from './workspace-projects.component';
 
 @Component({
-  imports: [FormsModule, RouterLink, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule, MatTabsModule],
+  imports: [FormsModule, RouterLink, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule, MatTabsModule, WorkspaceProjects],
   styleUrl: './planning.css',
   styles: [`
     .settings-form{grid-template-columns:minmax(140px,1fr) minmax(140px,1fr) auto auto;align-items:center}
@@ -59,7 +60,7 @@ import { WorkspaceService } from '../workspace.service';
     @media(max-width:480px){.status-actions{flex-direction:column;align-items:stretch}.status-actions button,.status-actions select{width:100%}}
   `],
   template: `<main class="planning-page">
-    <header class="heading"><div><p class="eyebrow">WORKSPACE · {{workspaceName()}}</p><h1>Workspace <em>settings.</em></h1><p class="subtitle">Manage your workflow and labels.</p></div><a mat-button routerLink="/tasks">Back to tasks</a></header>
+    <header class="heading"><div><p class="eyebrow">WORKSPACE · {{workspaceName()}}</p><h1>Workspace <em>settings.</em></h1><p class="subtitle">Manage your workflow, labels, and projects.</p></div><a mat-button routerLink="/tasks">Back to tasks</a></header>
     @if(!workspaceId()) {
       <p class="notice" role="status">This workspace is unavailable or no longer selected.</p>
       @if(workspace.selectedId()){<a mat-button [routerLink]="['/workspaces',workspace.selectedId(),'settings']">Open selected workspace settings</a>}
@@ -155,6 +156,9 @@ import { WorkspaceService } from '../workspace.service';
             </div>
           }
         </section></mat-tab>
+        <mat-tab label="Projects"><ng-template matTabContent>
+          <app-workspace-projects [workspaceId]="workspaceId()" />
+        </ng-template></mat-tab>
       </mat-tab-group>
     }
   </main>`,

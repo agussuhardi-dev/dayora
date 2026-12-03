@@ -21,10 +21,9 @@ public class SpringFocusRepository implements FocusRepository {
         .setParameter("owner", owner).setParameter("states", Set.of(FocusSession.State.RUNNING, FocusSession.State.PAUSED))
         .setMaxResults(1).getResultStream().findFirst().map(FocusJpaEntity::toDomain);
   }
-  public List<FocusSession> findRunningPomodoros() {
-    return em.createQuery("from FocusJpaEntity where mode=:mode and state=:state order by runningSince", FocusJpaEntity.class)
-        .setParameter("mode", FocusSession.Mode.POMODORO).setParameter("state", FocusSession.State.RUNNING)
-        .getResultStream().map(FocusJpaEntity::toDomain).toList();
+  public List<FocusSession> findRunningPomodoros(java.time.Instant now, int limit) {
+    return jdbc.query("select owner_id,id from focus_session where mode='POMODORO' and state='RUNNING' and running_since + (greatest(0,duration_seconds-active_duration_seconds) * interval '1 second') <= ? order by running_since limit ?",
+        (r,n)->find(r.getObject(1,UUID.class),r.getObject(2,UUID.class)).orElseThrow(), Timestamp.from(now),limit);
   }
   public List<FocusSession> findHistory(UUID owner) {
     return findHistory(owner, Integer.MAX_VALUE);
@@ -61,7 +60,7 @@ public class SpringFocusRepository implements FocusRepository {
     return jdbc.query("select workspace_id from task where owner_id=? and id=? and deleted_at is null",(r,n)->r.getObject(1,UUID.class),owner,task).stream().findFirst().orElseThrow(app.dayora.focus.application.FocusService.NotFound::new);
   }
   public void createTimeEntry(TimeEntry e) {
-    jdbc.update("insert into time_entry(id,owner_id,workspace_id,focus_session_id,task_id,duration_seconds,started_at,ended_at) values(?,?,?,?,?,?,?,?)",
+    jdbc.update("insert into time_entry(id,owner_id,workspace_id,focus_session_id,task_id,duration_seconds,started_at,ended_at) values(?,?,?,?,?,?,?,?) on conflict (focus_session_id) do nothing",
         e.id(),e.ownerId(),e.workspaceId(),e.focusSessionId(),e.taskId(),e.durationSeconds(),Timestamp.from(e.startedAt()),Timestamp.from(e.endedAt()));
   }
 }

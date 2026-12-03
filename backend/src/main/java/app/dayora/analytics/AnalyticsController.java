@@ -1,0 +1,120 @@
+package app.dayora.analytics;
+
+import java.security.Principal;
+import java.time.LocalDate;
+import java.time.DateTimeException;
+import java.time.ZoneId;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/analytics")
+public class AnalyticsController {
+  private final JdbcTemplate jdbc;
+  public AnalyticsController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+  public record Summary(long focusSeconds, long completedSessions, long completedTasks, long completedHabits, long manualSeconds) {}
+
+  @GetMapping("/summary")
+  Summary summary(@RequestParam LocalDate from, @RequestParam LocalDate to,
+                  @RequestParam(defaultValue = "UTC") String timezone,
+                  @RequestParam(required = false) UUID workspaceId, Principal principal) {
+    UUID owner = UUID.fromString(principal.getName());
+    ZoneId zone = validate(from,to,timezone,workspaceId,owner);
+    var start = from.atStartOfDay(zone).toInstant();
+    var end = to.plusDays(1).atStartOfDay(zone).toInstant();
+    String scope = workspaceId == null ? "" : " and workspace_id=?";
+    Timestamp startAt = Timestamp.from(start), endAt = Timestamp.from(end);
+    Object[] args = workspaceId == null ? new Object[] {owner, startAt, endAt} : new Object[] {owner, workspaceId, startAt, endAt};
+    long[] focus = jdbc.queryForObject("select coalesce(sum(duration_seconds),0),count(*) from time_entry where owner_id=? and source='FOCUS' and deleted_at is null" + scope + " and started_at>=? and started_at<?", (r,n) -> new long[] {r.getLong(1),r.getLong(2)}, args);
+    long tasks = jdbc.queryForObject("select count(*) from task where owner_id=?" + scope + " and deleted_at is null and completed_at>=? and completed_at<?", Long.class, args);
+    long habits = jdbc.queryForObject("select count(*) from habit_log l join habit h on h.id=l.habit_id where l.owner_id=?" + (workspaceId == null ? "" : " and h.workspace_id=?") + " and l.completed_date>=? and l.completed_date<=?", Long.class,
+        workspaceId == null ? new Object[] {owner, from, to} : new Object[] {owner, workspaceId, from, to});
+    Object[] manualArgs = workspaceId == null ? new Object[] {startAt, endAt, owner} : new Object[] {startAt, endAt, owner, workspaceId};
+    long manualSeconds = jdbc.queryForObject("""
+        select coalesce(sum(floor(extract(epoch from least(ended_at, report.end_at) - started_at))
+            - floor(extract(epoch from greatest(started_at, report.start_at) - started_at))), 0)
+        from time_entry cross join (select cast(? as timestamptz) start_at, cast(? as timestamptz) end_at) report
+        where owner_id=? and source='MANUAL' and deleted_at is null
+            and started_at < report.end_at and ended_at > report.start_at
+        """ + scope, Long.class, manualArgs);
+    return new Summary(focus[0], focus[1], tasks, habits, manualSeconds);
+  }
+
+  public record Daily(LocalDate date, long focusSeconds, long completedSessions, long completedTasks,
+                      long completedHabits, long manualSeconds) {}
+
+  @GetMapping("/daily")
+  List<Daily> daily(@RequestParam LocalDate from, @RequestParam LocalDate to,
+                    @RequestParam(defaultValue = "UTC") String timezone,
+                    @RequestParam(required = false) UUID workspaceId, Principal principal) {
+    UUID owner = UUID.fromString(principal.getName());
+    ZoneId zone = validate(from,to,timezone,workspaceId,owner);
+    List<Object> args = new ArrayList<>();
+    args.add(owner);
+    args.add(workspaceId);
+    int days = (int)(to.toEpochDay() - from.toEpochDay()) + 1;
+    String values = String.join(",", Collections.nCopies(days,
+        "(cast(? as date), cast(? as timestamptz), cast(? as timestamptz))"));
+    for (int index = 0; index < days; index++) {
+      LocalDate day = from.plusDays(index);
+      args.add(day);
+      args.add(day.atStartOfDay(zone).toOffsetDateTime());
+      args.add(day.plusDays(1).atStartOfDay(zone).toOffsetDateTime());
+    }
+    return jdbc.query(("""
+        with scope as (select cast(? as uuid) owner_id, cast(? as uuid) workspace_id),
+             days(day, start_at, end_at) as (values %s)
+        select d.day, focus.seconds, focus.sessions, tasks.completed, habits.completed, manual.seconds
+        from days d cross join scope s
+        cross join lateral (
+          select coalesce(sum(e.duration_seconds),0) seconds, count(*) sessions
+          from time_entry e where e.owner_id=s.owner_id and e.deleted_at is null and e.source='FOCUS'
+            and (s.workspace_id is null or e.workspace_id=s.workspace_id)
+            and e.started_at>=d.start_at and e.started_at<d.end_at
+        ) focus
+        cross join lateral (
+          select count(*) completed from task t
+          where t.owner_id=s.owner_id and t.deleted_at is null
+            and (s.workspace_id is null or t.workspace_id=s.workspace_id)
+            and t.completed_at>=d.start_at and t.completed_at<d.end_at
+        ) tasks
+        cross join lateral (
+          select count(*) completed from habit_log l join habit h on h.id=l.habit_id and h.owner_id=l.owner_id
+          where l.owner_id=s.owner_id and (s.workspace_id is null or h.workspace_id=s.workspace_id)
+            and l.completed_date=d.day
+        ) habits
+        cross join lateral (
+          select coalesce(sum(floor(extract(epoch from least(e.ended_at,d.end_at)-e.started_at))
+              - floor(extract(epoch from greatest(e.started_at,d.start_at)-e.started_at))),0) seconds
+          from time_entry e where e.owner_id=s.owner_id and e.deleted_at is null and e.source='MANUAL'
+            and (s.workspace_id is null or e.workspace_id=s.workspace_id)
+            and e.started_at<d.end_at and e.ended_at>d.start_at
+        ) manual
+        order by d.day
+        """).formatted(values), (row,index) -> new Daily(row.getObject(1,LocalDate.class),row.getLong(2),
+        row.getLong(3),row.getLong(4),row.getLong(5),row.getLong(6)),args.toArray());
+  }
+
+  private ZoneId validate(LocalDate from, LocalDate to, String timezone, UUID workspaceId, UUID owner) {
+    final ZoneId zone;
+    try { zone = ZoneId.of(timezone); }
+    catch (DateTimeException e) { throw new IllegalArgumentException("invalid timezone", e); }
+    if (to.isBefore(from) || to.toEpochDay() - from.toEpochDay() > 365) {
+      throw new IllegalArgumentException("date range must be 1-366 days");
+    }
+    if (workspaceId != null && !Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from workspace where owner_id=? and id=?)", Boolean.class, owner, workspaceId))) {
+      throw new IllegalArgumentException("workspace unavailable");
+    }
+    return zone;
+  }
+}

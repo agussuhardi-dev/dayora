@@ -3,11 +3,9 @@ import { RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { WorkspaceService } from '../../workspace.service';
 import { FocusPage } from '../focus/focus.page';
-import { forkJoin, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
-import { Api, Event, Focus, Task } from '../../api';
+import { Api, Event, Task } from '../../api';
 import { TaskStore } from '../../task-store.service';
-import { RealtimeService } from '../../realtime.service';
+import { InvalidationService } from '../../invalidation.service';
 import { DestroyRef } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
@@ -51,7 +49,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
             <h2 id="events-title"><mat-icon>calendar_month</mat-icon> Schedule</h2>
             <a routerLink="/calendar">View all <mat-icon>arrow_forward</mat-icon></a>
           </div>
-          @if(events().length){
+          @if(scheduleError()){<p role="alert">{{scheduleError()}} <button type="button" (click)="load()">Try again</button></p>}
+          @else if(events().length){
             <ul class="event-list">
               @for(e of events().slice(0, 5); track e.id){
                 <li><time>{{eventTime(e)}}</time><span>{{e.title}}</span></li>
@@ -112,24 +111,23 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 })
 export class TodayPage {
   readonly today = new Intl.DateTimeFormat('en-US',{day:'numeric',month:'long',year:'numeric'}).format(new Date());
-  readonly tasks=signal<Task[]>([]); readonly events=signal<Event[]>([]); readonly focus=signal<Focus|null>(null); readonly loading=signal(true); readonly error=signal(''); private request=0;
-  constructor(private api:Api, public workspace:WorkspaceService, private store:TaskStore, realtime:RealtimeService, destroy:DestroyRef){
-    realtime.invalidated.pipe(takeUntilDestroyed(destroy)).subscribe(()=>this.load());
+  readonly tasks=signal<Task[]>([]); readonly events=signal<Event[]>([]); readonly scheduleError=signal(''); readonly loading=signal(true); readonly error=signal(''); private request=0;
+  constructor(private api:Api, public workspace:WorkspaceService, private store:TaskStore, invalidation:InvalidationService, private destroy:DestroyRef){
+    invalidation.invalidated.pipe(takeUntilDestroyed(destroy)).subscribe(()=>this.load());
     effect(onCleanup=>{const id=workspace.selectedId(),request=++this.request;onCleanup(()=>this.request++);this.load(id,request);});
-    void workspace.open();
   }
   greeting(){const h=new Date().getHours();return h<12?'Good morning':h<18?'Good afternoon':'Good evening'}
   workspaceName(){return this.workspace.workspaces().find(w=>w.id===this.workspace.selectedId())?.name||'No workspace selected'}
-  focusWorkspaceName(){const id=this.focus()?.workspaceId;return this.workspace.workspaces().find(w=>w.id===id)?.name||'another workspace'}
-  focusOutsideWorkspace(){const id=this.focus()?.workspaceId;return !!id&&id!==this.workspace.selectedId()}
   activeTasks(){return this.tasks().filter(t=>(t.status||'TODO')==='TODO'||t.status==='IN_PROGRESS')}
   private current(id:string,request:number){return this.request===request&&this.workspace.selectedId()===id}
   load(id=this.workspace.selectedId(),request=++this.request){
-    this.loading.set(true);this.error.set('');this.tasks.set([]);this.events.set([]);if(!id){this.focus.set(null);this.loading.set(false);return;}
+    this.loading.set(true);this.error.set('');this.scheduleError.set('');this.tasks.set([]);this.events.set([]);if(!id){this.loading.set(false);return;}
     const start=new Date();start.setHours(0,0,0,0);const end=new Date(start);end.setDate(end.getDate()+1);
     void this.store.load().then(()=>{if(!this.current(id,request))return;this.tasks.set(this.store.tasks().filter(t=>this.workspace.matches(t)));if(this.store.status().startsWith('Tasks could'))this.error.set(this.store.status());});
-    forkJoin({events:this.api.events(start.toISOString(),end.toISOString(),id).pipe(catchError(()=>of([]))),focus:this.api.currentFocus().pipe(catchError(()=>of(null)))}).subscribe({next:r=>{if(!this.current(id,request))return;this.events.set(r.events.filter(e=>this.workspace.matches(e)).sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt)));this.focus.set(r.focus);this.loading.set(false)},error:()=>{if(this.current(id,request)){this.error.set('Today could not be loaded.');this.loading.set(false)}}});
+    this.api.events(start.toISOString(),end.toISOString(),id).pipe(takeUntilDestroyed(this.destroy)).subscribe({
+      next:events=>{if(this.current(id,request)){this.events.set(events.filter(e=>this.workspace.matches(e)).sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt)));this.loading.set(false);}},
+      error:()=>{if(this.current(id,request)){this.scheduleError.set('Schedule could not be loaded.');this.loading.set(false);}}
+    });
   }
-  focusLabel(){const s=this.focus();if(!s)return '';return s.state==='RUNNING'?'Session running':s.state==='PAUSED'?'Session paused':s.state}
   eventTime(e:Event){return new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit'}).format(new Date(e.startsAt))}
 }

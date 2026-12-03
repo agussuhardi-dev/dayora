@@ -1,6 +1,6 @@
 package app.dayora.identity.adapter.in.web;
 
-import app.dayora.realtime.AccountEvents;
+import app.dayora.push.AccountEvents;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.UUID;

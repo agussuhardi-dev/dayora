@@ -26,7 +26,7 @@ describe('FocusHistoryPage', () => {
       { owner } as unknown as LocalStore,
       { onDestroy: vi.fn() } as unknown as DestroyRef,
     ));
-    await Promise.resolve();
+    await workspace.open();
     TestBed.tick();
     expect(focusHistory).toHaveBeenCalledWith('w1');
     expect(page.loading()).toBe(false);

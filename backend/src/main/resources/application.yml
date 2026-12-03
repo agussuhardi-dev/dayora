@@ -1,9 +1,4 @@
 spring:
-  session:
-    store-type: jdbc
-    jdbc:
-      initialize-schema: never
-      cleanup-cron: "0 * * * * *"
   application:
     name: dayora-backend
   datasource:
@@ -24,10 +19,7 @@ server:
   servlet:
     session:
       cookie:
-        http-only: true
         secure: ${SESSION_COOKIE_SECURE:false}
-        same-site: lax
-      timeout: 30m
 
 dayora:
   fcm:

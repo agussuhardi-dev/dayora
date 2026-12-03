@@ -1,6 +1,6 @@
 package app.dayora.push;
 
-import app.dayora.realtime.AccountEvents;
+import app.dayora.habit.HabitReminders;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
@@ -9,10 +9,13 @@ import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.Message;
+import com.google.firebase.messaging.Notification;
 import com.google.firebase.messaging.WebpushConfig;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import jakarta.annotation.PreDestroy;
+import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -45,19 +48,47 @@ public class FcmPushListener {
   }
   @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
   public void changed(AccountEvents.Committed event) { if(messaging==null)return; try{executor.execute(()->send(event));}catch(RejectedExecutionException e){log.warn("FCM queue full; invalidation dropped for owner {}",event.owner());} }
+  @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+  public void habitDue(HabitReminders.Due event) {
+    if (messaging==null) return;
+    try {
+      executor.execute(() -> sendReminder(event));
+    } catch (RejectedExecutionException e) {
+      log.warn("FCM queue full; habit reminder dropped for owner {}",event.ownerId());
+    }
+  }
+  private List<Token> tokens(UUID owner) {
+    return jdbc.query("select token_key,token,platform from push_device_token where owner_id=?",
+        (rs,n)->new Token(rs.getString(1),rs.getString(2),rs.getString(3)),owner);
+  }
+  private void sendReminder(HabitReminders.Due event) {
+    for (var token : tokens(event.ownerId())) {
+      var message = Message.builder().setToken(token.value())
+          .setNotification(Notification.builder().setTitle("Dayora").setBody("It's time to check in on your habit.").build())
+          .setAndroidConfig(AndroidConfig.builder().setTtl(Duration.ofMinutes(15).toMillis()).build())
+          .setWebpushConfig(WebpushConfig.builder().putHeader("TTL","900").build())
+          .putData("type","habit_reminder").putData("habitId",event.habitId().toString()).putData("date",event.date().toString());
+      deliver(token,event.ownerId(),"habit_reminder",message);
+    }
+  }
   private void send(AccountEvents.Committed event) {
-    List<Token> tokens=jdbc.query("select token_key,token,platform from push_device_token where owner_id=?",(rs,n)->new Token(rs.getString(1),rs.getString(2),rs.getString(3)),event.owner());
+    List<Token> tokens=tokens(event.owner());
     String type=event.phase()!=null?"pomodoro_phase_changed":event.focus()?"focus_invalidated":"sync_invalidated";
     log.info("FCM dispatch: type={}, cursor={}, targets={}, adminSdk={}, java={}",type,event.cursor(),tokens.size(),FirebaseMessaging.class.getPackage().getImplementationVersion(),Runtime.version());
-    for(var token:tokens)try{
+    for(var token:tokens){
       var builder=Message.builder().setToken(token.value()).putData("type",type).putData("cursor",Long.toString(event.cursor()));
       if(event.phase()!=null)builder.putData("sessionId",event.sessionId().toString()).putData("phase",event.phase()).putData("startedAt",event.startedAt().toString()).putData("durationSeconds",Long.toString(event.durationSeconds())).putData("completedFocusCount",Integer.toString(event.completedFocusCount()));
       if("WEB".equals(token.platform())) builder.setWebpushConfig(WebpushConfig.builder().putData("title","Dayora").putData("body","Your Dayora data changed. Open to refresh.").putData("tag","dayora-sync").putData("url","/").build());
       else builder.setAndroidConfig(AndroidConfig.builder().setPriority(event.focus()?AndroidConfig.Priority.HIGH:AndroidConfig.Priority.NORMAL).build());
-      String messageId=messaging.send(builder.build());
+      deliver(token,event.owner(),type,builder);
+    }
+  }
+  private void deliver(Token token, UUID owner, String type, Message.Builder message) {
+    try {
+      String messageId=messaging.send(message.build());
       log.info("FCM accepted: type={}, platform={}, messageId={}",type,token.platform(),messageId);
-    }catch(FirebaseMessagingException e){if(e.getMessagingErrorCode()==MessagingErrorCode.UNREGISTERED)jdbc.update("delete from push_device_token where token_key=? and owner_id=?",token.key(),event.owner());else log.warn("FCM send failed for owner {}: {}",event.owner(),e.getMessagingErrorCode());}
-    catch(RuntimeException e){log.warn("FCM send failed for owner {}: {}",event.owner(),e.getClass().getSimpleName());}
+    }catch(FirebaseMessagingException e){if(e.getMessagingErrorCode()==MessagingErrorCode.UNREGISTERED)jdbc.update("delete from push_device_token where token_key=? and owner_id=?",token.key(),owner);else log.warn("FCM send failed for owner {}: {}",owner,e.getMessagingErrorCode());}
+    catch(RuntimeException e){log.warn("FCM send failed for owner {}: {}",owner,e.getClass().getSimpleName());}
   }
   @PreDestroy void stop(){executor.shutdown();}
 }

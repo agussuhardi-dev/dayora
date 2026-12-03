@@ -1,4 +1,8 @@
-import { Component, computed, effect, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, signal, untracked } from '@angular/core';
+import { firstValueFrom, forkJoin } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Api, Event as CalendarEvent, Project } from '../api';
+import { InvalidationService } from '../invalidation.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -18,8 +22,10 @@ export interface PlannerEvent {
   endTime: string; // HH:mm
   color: string;
   taskId?: string;
-  notes?: string;
+  source: CalendarEvent;
 }
+
+type LocalPlannerEvent = Omit<PlannerEvent,'source'>;
 
 const PRESET_COLORS = [
   '#6366f1', // Indigo
@@ -99,6 +105,8 @@ const PRESET_COLORS = [
     .hour-guide{height:46px;border-bottom:1px dashed color-mix(in srgb,var(--dayora-glass-border) 60%,transparent);box-sizing:border-box;cursor:pointer}
     .hour-guide:hover{background:color-mix(in srgb,var(--dayora-primary) 5%,transparent)}
     .week-event-card{position:absolute;left:4px;right:4px;border-radius:8px;padding:6px 8px;color:#fff;overflow:hidden;box-shadow:0 3px 10px rgba(0,0,0,0.12);cursor:pointer;z-index:2;display:flex;flex-direction:column;gap:2px;transition:transform 140ms,filter 140ms}
+    .week-event-card[draggable=true],.event-resize{cursor:grab}
+    .event-resize{position:absolute;right:4px;bottom:2px;border:0;border-radius:4px;background:#ffffff33;color:inherit;padding:0 6px}
     .week-event-card:hover{filter:brightness(1.08);transform:translateY(-1px);z-index:4}
     .we-time{font-size:.68rem;opacity:.9;font-weight:600}
     .we-title{font-size:.78rem;font-weight:700;line-height:1.2;overflow:hidden;text-overflow:ellipsis}
@@ -129,6 +137,15 @@ const PRESET_COLORS = [
   `],
   template: `
   <main class="planning-page cal-page">
+    @if(loading()){<p role="status">Loading calendar…</p>}
+    @if(error()){<p role="alert">{{error()}} <button type="button" (click)="load()">Reload calendar</button></p>}
+    @if(localDrafts().length){
+      <details><summary>Events saved locally before the update</summary>
+        @for(draft of localDrafts();track draft.id){
+          <p><button type="button" (click)="openLocalDraft(draft)" [disabled]="saving() || !api.online()">Review {{draft.title}} · {{draft.date}}</button></p>
+        }
+      </details>
+    }
     <header class="heading">
       <div>
         <p class="eyebrow">PLANNER · {{workspaceName()}}</p>
@@ -197,9 +214,9 @@ const PRESET_COLORS = [
                     </div>
                     <div class="cell-events">
                       @for(ev of cell.events;track ev.id){
-                        <div class="month-event-chip" [style.background]="ev.color" (click)="$event.stopPropagation(); openEditModal(ev)">
+                        <div class="month-event-chip" role="button" tabindex="0" (keydown.enter)="openEditModal(ev)" [style.background]="ev.color" (click)="$event.stopPropagation(); openEditModal(ev)">
                           <span class="chip-time">{{ev.startTime}}</span>
-                          <span class="chip-title">{{ev.title}}</span>
+                          <span class="chip-title">{{ev.title}} @if(ev.source.kind==='TIME_BLOCK'){<span aria-label="Time block">· Block</span>}</span>
                         </div>
                       }
                     </div>
@@ -229,13 +246,17 @@ const PRESET_COLORS = [
                 @for(d of weekDays();track d.dateStr){
                   <div class="week-day-col" [class.today]="d.isToday">
                     @for(h of hours;track h){
-                      <div class="hour-guide" (click)="openCreateModal(d.dateStr, h + ':00')" [attr.title]="'Schedule at ' + h + ':00'"></div>
+                      <div class="hour-guide" (dragover)="allowDrop($event)" (drop)="dropEvent($event,d.dateStr,h)" (click)="openCreateModal(d.dateStr, hourTime(h))" [attr.title]="'Schedule at ' + h + ':00'"></div>
                     }
 
                     @for(ev of eventsOnDate(d.dateStr);track ev.id){
-                      <div class="week-event-card" [style.background]="ev.color" [style.top.px]="eventTop(ev.startTime)" [style.height.px]="eventHeight(ev.startTime, ev.endTime)" (click)="$event.stopPropagation(); openEditModal(ev)">
+                      <div class="week-event-card" role="button" tabindex="0" (keydown.enter)="openEditModal(ev)"
+                        [draggable]="!saving() && api.online()" (dragstart)="startDrag($event,ev,false)" (dragend)="endDrag()" [style.background]="ev.color" [style.top.px]="eventTop(ev.startTime)" [style.height.px]="eventHeight(ev.startTime, ev.endTime)" (click)="$event.stopPropagation(); openEditModal(ev)">
                         <span class="we-time">{{ev.startTime}} – {{ev.endTime}}</span>
                         <span class="we-title">{{ev.title}}</span>
+                        <button class="event-resize" type="button" title="Drag to change end time" aria-label="Change end time"
+                          [draggable]="!saving() && api.online()" (dragstart)="startDrag($event,ev,true)" (dragend)="endDrag()"
+                          (keydown.enter)="$event.stopPropagation()" (click)="$event.stopPropagation(); openEditModal(ev)">↕</button>
                         @if(ev.taskId && taskName(ev.taskId)){
                           <span class="we-task">📌 {{taskName(ev.taskId)}}</span>
                         }
@@ -264,9 +285,17 @@ const PRESET_COLORS = [
           <form (ngSubmit)="saveModal()">
             <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
               <mat-label>Event title</mat-label>
-              <input matInput [(ngModel)]="modalTitle" name="title" required placeholder="Meeting, Deep Work, Review…">
+              <input matInput [(ngModel)]="modalTitle" name="title" required maxlength="240" placeholder="Meeting, Deep Work, Review…">
             </mat-form-field>
 
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
+              <mat-form-field appearance="outline"><mat-label>Start date</mat-label>
+                <input matInput type="date" [(ngModel)]="modalDate" name="startDate" required>
+              </mat-form-field>
+              <mat-form-field appearance="outline"><mat-label>End date</mat-label>
+                <input matInput type="date" [(ngModel)]="modalEndDate" name="endDate" required>
+              </mat-form-field>
+            </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Start time</mat-label>
@@ -283,6 +312,7 @@ const PRESET_COLORS = [
                 <mat-label>Link to task (optional)</mat-label>
                 <mat-select [(ngModel)]="modalTaskId" name="taskId">
                   <mat-option value="">None</mat-option>
+                  @if(modalTaskId && !availableTask(modalTaskId)){<mat-option [value]="modalTaskId">Linked task</mat-option>}
                   @for(t of availableTasks();track t.id){
                     <mat-option [value]="t.id">{{t.title}}</mat-option>
                   }
@@ -290,6 +320,21 @@ const PRESET_COLORS = [
               </mat-form-field>
             </div>
 
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
+              <mat-form-field appearance="outline"><mat-label>Type</mat-label>
+                <mat-select [(ngModel)]="modalKind" name="kind">
+                  <mat-option value="EVENT">Event</mat-option><mat-option value="TIME_BLOCK">Time block</mat-option>
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline"><mat-label>Project (optional)</mat-label>
+                <mat-select [(ngModel)]="modalProjectId" name="project">
+                  <mat-option value="">None</mat-option>
+                  @if(modalProjectId && !knownProject(modalProjectId)){<mat-option [value]="modalProjectId">Linked project</mat-option>}
+                  @for(project of projects();track project.id){<mat-option [value]="project.id">{{project.name}}</mat-option>}
+                </mat-select>
+              </mat-form-field>
+            </div>
+            @if(modalError()){<p role="alert">{{modalError()}}</p>}
             <div style="margin-top:12px">
               <label style="font-size:0.75rem;font-weight:700;color:var(--dayora-muted);display:block;margin-bottom:6px">Theme color</label>
               <div class="color-picker-row">
@@ -301,11 +346,11 @@ const PRESET_COLORS = [
 
             <div class="modal-actions">
               @if(editingId()){
-                <button type="button" class="btn-delete" (click)="deleteEvent(editingId()!)">Delete</button>
+                <button type="button" class="btn-delete" (click)="deleteEvent(editingId()!)" [disabled]="saving()">Delete</button>
               }
               <div class="modal-actions-right">
                 <button mat-button type="button" (click)="closeModal()">Cancel</button>
-                <button mat-flat-button class="primary" type="submit" [disabled]="!modalTitle.trim()">Save Event</button>
+                <button mat-flat-button class="primary" type="submit" [disabled]="!modalTitle.trim() || saving() || !api.online()">Save Event</button>
               </div>
             </div>
           </form>
@@ -320,60 +365,147 @@ export class CalendarPage {
   cursorDate = signal<Date>(new Date());
   events = signal<PlannerEvent[]>([]);
 
+  projects = signal<Project[]>([]);
+  localDrafts = signal<LocalPlannerEvent[]>([]);
+  private localDraftId: string | null = null;
+  loading = signal(false);
+  saving = signal(false);
+  error = signal('');
+  modalError = signal('');
+  private records = signal<CalendarEvent[]>([]);
+  private editing: CalendarEvent | null = null;
+  private request = 0;
+  private dragging: {event:CalendarEvent; resize:boolean} | null = null;
+
   // Modal State
   modalOpen = signal(false);
   editingId = signal<string | null>(null);
   modalTitle = '';
   modalDate = '';
+  modalEndDate = '';
+  modalKind: NonNullable<CalendarEvent['kind']> = 'EVENT';
+  modalProjectId = '';
   modalStart = '09:00';
   modalEnd = '10:00';
   modalColor = PRESET_COLORS[0];
   modalTaskId = '';
 
   presetColors = PRESET_COLORS;
-  hours = Array.from({ length: 13 }, (_, i) => i + 8); // 8:00 to 20:00
+  hours = Array.from({ length: 24 }, (_, i) => i);
 
-  private storageKey = computed(() => `dayora_planner_events_${this.workspace.selectedId() || 'default'}`);
-
-  constructor(public workspace: WorkspaceService, public store: TaskStore) {
+  constructor(public workspace: WorkspaceService, public store: TaskStore, public api: Api,
+              invalidation: InvalidationService, destroy: DestroyRef) {
     void this.store.load();
-
     effect(() => {
-      const key = this.storageKey();
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        try {
-          this.events.set(JSON.parse(raw));
-        } catch {
-          this.events.set([]);
-        }
-      } else {
-        // Seed default sample events for demonstration
-        const todayStr = this.formatDate(new Date());
-        const sample: PlannerEvent[] = [
-          {
-            id: 'ev-1',
-            workspaceId: this.workspace.selectedId(),
-            title: 'Weekly Sprint Kickoff',
-            date: todayStr,
-            startTime: '09:00',
-            endTime: '10:00',
-            color: '#6366f1'
-          },
-          {
-            id: 'ev-2',
-            workspaceId: this.workspace.selectedId(),
-            title: 'Deep Work & Feature Planning',
-            date: todayStr,
-            startTime: '13:00',
-            endTime: '15:00',
-            color: '#10b981'
-          }
-        ];
-        this.events.set(sample);
-        localStorage.setItem(key, JSON.stringify(sample));
-      }
+      const id = this.workspace.selectedId();
+      untracked(() => {
+        this.closeModal();
+        this.localDrafts.set(this.readLocalDrafts(id));
+        this.projects.set([]);
+      });
     });
+    effect(() => {
+      this.workspace.selectedId();
+      this.api.online();
+      untracked(() => void this.loadProjects());
+    });
+    effect(() => {
+      this.workspace.selectedId();
+      this.viewMode();
+      this.cursorDate();
+      this.api.online();
+      untracked(() => void this.load());
+    });
+    invalidation.invalidated.pipe(takeUntilDestroyed(destroy)).subscribe(() => {
+      void this.load(); void this.loadProjects();
+    });
+  }
+
+  knownProject(id: string) { return this.projects().some(project => project.id === id); }
+
+  private readLocalDrafts(workspaceId: string): LocalPlannerEvent[] {
+    if (!workspaceId) return [];
+    try {
+      const drafts: unknown = JSON.parse(localStorage.getItem('dayora_planner_events_' + workspaceId) || '[]');
+      if (Array.isArray(drafts)) return drafts.filter((draft): draft is LocalPlannerEvent =>
+        draft?.workspaceId === workspaceId && typeof draft.id === 'string' && draft.id.startsWith('ev_') &&
+        typeof draft.title === 'string' && typeof draft.date === 'string' &&
+        typeof draft.startTime === 'string' && typeof draft.endTime === 'string');
+    } catch {}
+    return [];
+  }
+
+  openLocalDraft(draft: LocalPlannerEvent) {
+    if (this.saving() || draft.workspaceId !== this.workspace.selectedId()) return;
+    this.openCreateModal(draft.date,draft.startTime);
+    this.localDraftId = draft.id;
+    this.modalTitle = draft.title;
+    this.modalEndDate = draft.date;
+    this.modalEnd = draft.endTime;
+    this.modalColor = draft.color || this.modalColor;
+    this.modalTaskId = draft.taskId || '';
+    if (draft.taskId) this.modalKind = 'TIME_BLOCK';
+  }
+
+  private markDraftSaved(workspaceId: string, draftId: string) {
+    const remaining = this.readLocalDrafts(workspaceId).filter(draft => draft.id !== draftId);
+    try { localStorage.setItem('dayora_planner_events_' + workspaceId,JSON.stringify(remaining)); }
+    catch { /* The server event is already saved. */ }
+    if (workspaceId === this.workspace.selectedId()) this.localDrafts.set(remaining);
+  }
+
+  private async loadProjects() {
+    const id = this.workspace.selectedId();
+    if (!id || !this.api.online()) return;
+    try {
+      const projects = await firstValueFrom(this.api.projects(id));
+      if (id === this.workspace.selectedId()) this.projects.set(projects);
+    } catch { /* Calendar can still be edited without changing its existing project. */ }
+  }
+
+  async load() {
+    const request = ++this.request;
+    const id = this.workspace.selectedId();
+    this.error.set('');
+    this.records.set([]);
+    this.events.set([]);
+    this.loading.set(false);
+    if (!id) return;
+    if (!this.api.online()) { this.error.set('Calendar is unavailable offline.'); return; }
+    this.loading.set(true);
+    const dates = this.viewMode() === 'week' ? this.weekDays() : this.monthCells();
+    const start = new Date(dates[0].dateStr + 'T00:00');
+    const end = new Date(dates[dates.length - 1].dateStr + 'T00:00');
+    end.setDate(end.getDate() + 1);
+    const requests = [];
+    const maximumSpan = 7 * 86400000;
+    for (let cursor = start.getTime(); cursor < end.getTime(); cursor += maximumSpan) {
+      requests.push(this.api.events(new Date(cursor).toISOString(),
+        new Date(Math.min(cursor + maximumSpan, end.getTime())).toISOString(), id));
+    }
+    try {
+      const all = (await firstValueFrom(forkJoin(requests))).flat();
+      if (request !== this.request || id !== this.workspace.selectedId()) return;
+      this.records.set([...new Map(all.map(event => [event.id, event])).values()]);
+      this.events.set(dates.flatMap(day => this.segments(day.dateStr)));
+    } catch {
+      if (request === this.request) this.error.set('Could not load calendar.');
+    } finally {
+      if (request === this.request) this.loading.set(false);
+    }
+  }
+
+  private segments(date: string): PlannerEvent[] {
+    const start = new Date(date + 'T00:00');
+    const end = new Date(start); end.setDate(end.getDate() + 1);
+    return this.records().flatMap(source => {
+      const from = new Date(source.startsAt), to = new Date(source.endsAt);
+      if (from >= end || to <= start) return [];
+      return [{id:source.id, workspaceId:source.workspaceId ?? '', title:source.title, date,
+        startTime:from <= start ? '00:00' : this.formatTime(from),
+        endTime:to >= end ? '24:00' : this.formatTime(to),
+        taskId:source.taskId ?? undefined, color:source.color ?? PRESET_COLORS[0], source}];
+    }).sort((a,b) => a.startTime.localeCompare(b.startTime));
   }
 
   workspaceName() {
@@ -383,6 +515,8 @@ export class CalendarPage {
   availableTasks() {
     return this.store.tasks().filter(t => this.workspace.matches(t) && !t.completedAt);
   }
+
+  availableTask(id: string) { return this.availableTasks().some(task => task.id === id); }
 
   unscheduledTasks() {
     const scheduledIds = new Set(this.events().map(e => e.taskId).filter(Boolean));
@@ -401,7 +535,7 @@ export class CalendarPage {
   prev() {
     const d = new Date(this.cursorDate());
     if (this.viewMode() === 'month') {
-      d.setMonth(d.getMonth() - 1);
+      d.setDate(1); d.setMonth(d.getMonth() - 1);
     } else {
       d.setDate(d.getDate() - 7);
     }
@@ -411,7 +545,7 @@ export class CalendarPage {
   next() {
     const d = new Date(this.cursorDate());
     if (this.viewMode() === 'month') {
-      d.setMonth(d.getMonth() + 1);
+      d.setDate(1); d.setMonth(d.getMonth() + 1);
     } else {
       d.setDate(d.getDate() + 7);
     }
@@ -522,10 +656,10 @@ export class CalendarPage {
     return this.events().filter(e => e.date === dateStr);
   }
 
-  // Positioning for Week View (hours start at 8:00 AM, slot height is 46px)
+  // Week view uses 46 pixels per hour.
   eventTop(startTime: string): number {
     const [h, m] = startTime.split(':').map(Number);
-    const startOffsetHours = (h - 8) + (m / 60);
+    const startOffsetHours = h + (m / 60);
     return Math.max(0, startOffsetHours * 46);
   }
 
@@ -536,14 +670,68 @@ export class CalendarPage {
     return Math.max(26, durationHours * 46);
   }
 
+  hourTime(hour: number) { return String(hour).padStart(2,'0') + ':00'; }
+
+  startDrag(input: DragEvent, event: PlannerEvent, resize: boolean) {
+    input.stopPropagation();
+    if (this.saving() || !this.api.online() || !input.dataTransfer) { input.preventDefault(); return; }
+    this.dragging = {event:event.source,resize};
+    input.dataTransfer.effectAllowed = 'move';
+    input.dataTransfer.setData('text/plain',event.id);
+  }
+
+  allowDrop(input: DragEvent) {
+    if (this.dragging) input.preventDefault();
+  }
+
+  endDrag() { this.dragging = null; }
+
+  async dropEvent(input: DragEvent, day: string, hour: number) {
+    if (!this.dragging) return;
+    input.preventDefault();
+    const {event,resize} = this.dragging;
+    this.endDrag();
+    const workspaceId = this.workspace.selectedId();
+    if (this.saving() || workspaceId !== event.workspaceId || !this.api.online()) return;
+    const slot = new Date(day + 'T' + this.hourTime(hour));
+    const from = new Date(event.startsAt), to = new Date(event.endsAt);
+    const start = resize ? from : slot;
+    const end = resize ? slot : new Date(slot.getTime() + to.getTime() - from.getTime());
+    if (end <= start) {
+      this.error.set('End must be after start.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    try {
+      await firstValueFrom(this.api.updateEvent({...event,startsAt:start.toISOString(),endsAt:end.toISOString()}));
+      if (workspaceId === this.workspace.selectedId()) await this.load();
+    } catch (error) {
+      if (workspaceId === this.workspace.selectedId()) this.error.set((error as {status?:number}).status === 409
+        ? 'This event changed elsewhere. Reload the calendar before editing again.'
+        : 'Could not update the event.');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
   // Modal Actions
   openCreateModal(dateStr?: string, startTime = '09:00') {
+    if (this.saving() || !this.workspace.selectedId()) return;
+    this.editing = null;
+    this.localDraftId = null;
     this.editingId.set(null);
+    this.modalError.set('');
+    this.modalKind = 'EVENT';
+    this.modalProjectId = '';
     this.modalTitle = '';
     this.modalDate = dateStr || this.formatDate(this.cursorDate());
     this.modalStart = startTime;
     const [h, m] = startTime.split(':').map(Number);
-    const endH = String(Math.min(23, h + 1)).padStart(2, '0');
+    const end = new Date(`${this.modalDate}T${startTime}`);
+    end.setHours(h + 1, m);
+    this.modalEndDate = this.formatDate(end);
+    const endH = String(end.getHours()).padStart(2, '0');
     this.modalEnd = `${endH}:${String(m).padStart(2, '0')}`;
     this.modalColor = PRESET_COLORS[Math.floor(Math.random() * PRESET_COLORS.length)];
     this.modalTaskId = '';
@@ -551,13 +739,21 @@ export class CalendarPage {
   }
 
   openEditModal(ev: PlannerEvent) {
+    if(this.saving()) return;
+    this.localDraftId = null;
+    this.editing = ev.source;
     this.editingId.set(ev.id);
+    this.modalError.set('');
     this.modalTitle = ev.title;
-    this.modalDate = ev.date;
-    this.modalStart = ev.startTime;
-    this.modalEnd = ev.endTime;
+    const start = new Date(ev.source.startsAt), end = new Date(ev.source.endsAt);
+    this.modalDate = this.formatDate(start);
+    this.modalEndDate = this.formatDate(end);
+    this.modalStart = this.formatTime(start);
+    this.modalEnd = this.formatTime(end);
     this.modalColor = ev.color;
     this.modalTaskId = ev.taskId || '';
+    this.modalProjectId = ev.source.projectId ?? '';
+    this.modalKind = ev.source.kind ?? 'EVENT';
     this.modalOpen.set(true);
   }
 
@@ -565,54 +761,64 @@ export class CalendarPage {
     this.openCreateModal(this.formatDate(this.cursorDate()));
     this.modalTitle = task.title;
     this.modalTaskId = task.id;
+    this.modalKind = 'TIME_BLOCK';
   }
 
   closeModal() {
     this.modalOpen.set(false);
   }
 
-  saveModal() {
-    if (!this.modalTitle.trim()) return;
-
-    const current = [...this.events()];
-    const eventId = this.editingId();
-
-    if (eventId) {
-      const idx = current.findIndex(e => e.id === eventId);
-      if (idx !== -1) {
-        current[idx] = {
-          ...current[idx],
-          title: this.modalTitle.trim(),
-          date: this.modalDate,
-          startTime: this.modalStart,
-          endTime: this.modalEnd,
-          color: this.modalColor,
-          taskId: this.modalTaskId || undefined
-        };
-      }
-    } else {
-      current.push({
-        id: 'ev_' + Date.now(),
-        workspaceId: this.workspace.selectedId(),
-        title: this.modalTitle.trim(),
-        date: this.modalDate,
-        startTime: this.modalStart,
-        endTime: this.modalEnd,
-        color: this.modalColor,
-        taskId: this.modalTaskId || undefined
-      });
+  async saveModal() {
+    const workspaceId = this.workspace.selectedId();
+    if (!workspaceId || this.saving() || !this.api.online() || !this.modalTitle.trim()) return;
+    const editing = this.editing, localDraftId = this.localDraftId;
+    if (editing && editing.workspaceId !== workspaceId) return;
+    const start = this.readTime(this.modalDate,this.modalStart,editing?.startsAt);
+    const end = this.readTime(this.modalEndDate,this.modalEnd,editing?.endsAt);
+    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+      this.modalError.set('End must be after start.');
+      return;
     }
-
-    this.events.set(current);
-    localStorage.setItem(this.storageKey(), JSON.stringify(current));
-    this.modalOpen.set(false);
+    const value = {
+      workspaceId, title:this.modalTitle.trim(), startsAt:start.toISOString(), endsAt:end.toISOString(),
+      timezone:editing?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC',
+      color:this.modalColor, taskId:this.modalTaskId || null, projectId:this.modalProjectId || null, kind:this.modalKind
+    };
+    await this.mutate(workspaceId, async () => {
+      await firstValueFrom(editing ? this.api.updateEvent({...editing,...value}) : this.api.createEvent(value));
+      if (localDraftId) this.markDraftSaved(workspaceId,localDraftId);
+    });
   }
 
-  deleteEvent(id: string) {
-    const next = this.events().filter(e => e.id !== id);
-    this.events.set(next);
-    localStorage.setItem(this.storageKey(), JSON.stringify(next));
-    this.modalOpen.set(false);
+  async deleteEvent(id: string) {
+    const workspaceId = this.workspace.selectedId(), editing = this.editing;
+    if (this.saving() || !this.api.online() || !editing || editing.id !== id || editing.workspaceId !== workspaceId) return;
+    await this.mutate(workspaceId, () => firstValueFrom(this.api.deleteEvent(editing)));
+  }
+
+  private async mutate(workspaceId: string, action: () => Promise<unknown>) {
+    this.saving.set(true);
+    this.modalError.set('');
+    try {
+      await action();
+      if (workspaceId === this.workspace.selectedId()) { this.closeModal(); await this.load(); }
+    } catch (error) {
+      if (workspaceId === this.workspace.selectedId()) this.modalError.set((error as {status?:number}).status === 409
+        ? 'This event changed elsewhere. Reload the calendar before editing again.'
+        : 'Could not save changes to the calendar.');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  private readTime(date: string, time: string, previous?: string) {
+    const original = previous ? new Date(previous) : null;
+    if (original && this.formatDate(original) === date && this.formatTime(original) === time) return original;
+    return new Date(`${date}T${time}`);
+  }
+
+  private formatTime(d: Date): string {
+    return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
   }
 
   private formatDate(d: Date): string {

@@ -4,9 +4,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
 import { TaskStore } from '../../task-store.service';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { finalize, timeout } from 'rxjs';
 import { Api, Focus, Task } from '../../api';
-import { RealtimeService } from '../../realtime.service';
+import { InvalidationService } from '../../invalidation.service';
 import { SettingsService } from '../../settings.service';
 import { WorkspaceService } from '../../workspace.service';
 import { A11yModule } from '@angular/cdk/a11y';
@@ -17,6 +17,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { FocusPipService } from './focus-pip.service';
+import { PushService } from '../../push.service';
 
 @Component({ selector:'app-focus', imports:[FormsModule,A11yModule,MatIconModule,MatAutocompleteModule,MatInputModule,MatFormFieldModule,MatButtonModule,MatTooltipModule,RouterLink], template:`
 <div class="focus-page"><header class="focus-heading"><h2 id="focus-title">Focus</h2><div class="focus-header-actions"><a class="history-link" routerLink="/focus/history" aria-label="Session history"><mat-icon aria-hidden="true">history</mat-icon>History</a><span class="connection" [class.offline]="!api.online()"><i aria-hidden="true"></i>{{api.online()?'Online':'Offline'}}</span></div></header>
@@ -32,8 +33,8 @@ import { FocusPipService } from './focus-pip.service';
 @if (active() && session()?.mode==='NORMAL') { <p>Estimated finish {{estimatedFinish()}} · Pausing extends the finish time.</p> }
 @if (session()?.mode==='POMODORO') { <p>Cycle {{session()?.completedFocusCount ?? 0}} · {{session()?.phase}}</p> }</div>
 <div class="timer-wrap"><div class="timer-ring" role="timer" [attr.aria-label]="progressAriaLabel()" [style.--progress]="progress()" [class.break-ring]="isBreak()"><div class="timer-core"><span class="timer-state">{{session()?.state ?? 'READY'}}</span><strong>{{display()}}</strong><span class="timer-caption">{{session()?.taskId ? taskName(session()!.taskId!) : 'No task'}}</span></div></div></div>
-<div class="timer-actions" aria-label="Focus controls">@if(!active() && !(session()?.state==='COMPLETED' && session()?.mode==='POMODORO')){<button class="primary start-icon" (click)="start()" [attr.aria-label]="mode()==='POMODORO'?'Start focus':'Start count up'" [matTooltip]="mode()==='POMODORO'?'Start focus':'Start count up'" matTooltipPosition="above" [disabled]="busy()||loading()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(session()?.state==='RUNNING'){<button class="primary timer-ctrl-btn" (click)="requestAction('pause')" aria-label="Pause focus" matTooltip="Pause focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">pause</mat-icon></button>} @if(session()?.state==='PAUSED'){<button class="primary timer-ctrl-btn" (click)="action('resume')" aria-label="Resume focus" matTooltip="Resume focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(active()){<button class="secondary timer-ctrl-btn" (click)="requestAction('complete')" aria-label="Finish session" matTooltip="Finish session" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">check</mat-icon></button>} @if(session()?.state==='COMPLETED'&&session()?.mode==='POMODORO'){<button class="primary start-icon" (click)="next()" [attr.aria-label]="nextLabel()" [matTooltip]="nextLabel()" matTooltipPosition="above" [disabled]="busy()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>}</div><p class="notice" role="status">{{notice()}}</p></section>
-@if(actionRequest){<div class="settings-backdrop" (click)="cancelAction()"><div class="settings-modal" role="alertdialog" aria-modal="true" aria-labelledby="action-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelAction();$event.stopPropagation()" (click)="$event.stopPropagation()"><h3 id="action-title">{{actionRequest==='pause'?'Pause focus?':'Finish session?'}}</h3><p>Your progress is safe.</p><div class="timer-actions"><button class="secondary" type="button" (click)="cancelAction()">Keep working</button><button class="primary" type="button" (click)="confirmAction()" [disabled]="unavailable()">{{actionRequest==='pause'?'Pause':'Finish'}}</button></div></div></div>}
+<div class="timer-actions" aria-label="Focus controls">@if(!active() && !(session()?.state==='COMPLETED' && session()?.mode==='POMODORO')){<button class="primary start-icon" (click)="start()" [attr.aria-label]="mode()==='POMODORO'?'Start focus':'Start count up'" [matTooltip]="mode()==='POMODORO'?'Start focus':'Start count up'" matTooltipPosition="above" [disabled]="busy()||loading()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(session()?.state==='RUNNING'){<button class="primary timer-ctrl-btn" (click)="requestAction('pause')" aria-label="Pause focus" matTooltip="Pause focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">pause</mat-icon></button>} @if(session()?.state==='PAUSED'){<button class="primary timer-ctrl-btn" (click)="action('resume')" aria-label="Resume focus" matTooltip="Resume focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(active()){<button class="secondary timer-ctrl-btn" (click)="requestAction('complete')" aria-label="Finish session" matTooltip="Finish session" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">check</mat-icon></button><button class="secondary timer-ctrl-btn" type="button" (click)="requestAction('cancel')" aria-label="Cancel session" matTooltip="Cancel session" [disabled]="unavailable()"><mat-icon aria-hidden="true">close</mat-icon></button>} @if(session()?.state==='COMPLETED'&&session()?.mode==='POMODORO'){<button class="primary start-icon" (click)="next()" [attr.aria-label]="nextLabel()" [matTooltip]="nextLabel()" matTooltipPosition="above" [disabled]="busy()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>}</div><p class="notice" role="status">{{notice()}}</p></section>
+@if(actionRequest){<div class="settings-backdrop" (click)="cancelAction()"><div class="settings-modal" role="alertdialog" aria-modal="true" aria-labelledby="action-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelAction();$event.stopPropagation()" (click)="$event.stopPropagation()"><h3 id="action-title">{{actionRequest==='pause'?'Pause focus?':actionRequest==='cancel'?'Cancel session?':'Finish session?'}}</h3>@if(actionRequest==='cancel'){<p>The session will appear as cancelled in history.</p>}<div class="timer-actions"><button class="secondary" type="button" (click)="cancelAction()">Keep working</button><button class="primary" type="button" (click)="confirmAction()" [disabled]="unavailable()">{{actionRequest==='pause'?'Pause':actionRequest==='cancel'?'Cancel session':'Finish'}}</button></div></div></div>}
 </div>`, styles:[`
 :host{display:block}.start-icon{width:76px;height:76px;padding:0;border-radius:50%;display:inline-grid;place-items:center}.start-icon mat-icon{font-size:42px;width:42px;height:42px}.focus-page{max-width:1040px;margin:auto;padding:34px 8px 54px}.focus-heading{display:flex;justify-content:space-between;gap:24px;align-items:start;margin:0 4px 24px}.eyebrow{margin:0 0 9px;color:var(--dayora-primary);font-size:.72rem;font-weight:800;letter-spacing:.12em}.focus-heading h1{margin:0;font-size:clamp(2rem,4.5vw,3.35rem);letter-spacing:-.055em;line-height:1.03}.focus-heading em{color:var(--dayora-primary);font-style:normal;font-weight:500}.subtitle{margin:11px 0 0;color:var(--dayora-muted);font-size:1rem}.connection{display:inline-flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--dayora-glass-border);border-radius:999px;background:var(--dayora-glass-strong);font-size:.82rem;color:#396f59}.connection i{width:7px;height:7px;border-radius:50%;background:#57b582;box-shadow:0 0 0 3px #57b58225}.connection.offline{color:#a35c5c}.connection.offline i{background:#d87d7d}.focus-stage{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:1fr minmax(245px,310px);gap:24px;align-items:center;padding:42px;border-radius:32px}.stage-copy h2{max-width:470px;margin:0 0 12px;font-size:clamp(1.6rem,3.3vw,2.45rem);letter-spacing:-.045em;line-height:1.08}.stage-copy>p:not(.eyebrow){max-width:450px;color:var(--dayora-muted);line-height:1.6}.mode-picker{display:flex;flex-wrap:wrap;gap:8px;margin:27px 0 20px}.settings-trigger{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:9px;border:1px solid var(--dayora-glass-border);border-radius:12px;background:#ffffffa8;color:var(--dayora-primary);font:inherit;font-weight:750;cursor:pointer}.settings-backdrop{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:16px;background:#27213c80;backdrop-filter:blur(7px)}.settings-modal{width:min(580px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:26px;border:1px solid #ffffffa8;border-radius:24px;background:#f5f2ff;box-shadow:0 28px 80px #20183455}.settings-head{display:flex;justify-content:space-between;align-items:start;gap:20px;margin-bottom:18px}.settings-head h3{margin:0;font-size:1.45rem}.settings-close{width:36px;height:36px;border:0;border-radius:50%;background:#ffffffb8;color:var(--dayora-primary);font-size:1.5rem;cursor:pointer}.durations{display:flex;flex-wrap:wrap;gap:10px;margin:0}.duration-card{display:grid;gap:7px;min-width:156px;padding:12px;border:1px solid var(--dayora-glass-border);border-radius:15px;background:#ffffff55;box-shadow:0 6px 18px #7760d110}.duration-card>span{color:var(--dayora-muted);font-size:.72rem;font-weight:800;letter-spacing:.04em}.duration-card small{color:var(--dayora-muted);font-size:.72rem}.stepper{display:grid;grid-template-columns:30px 1fr 30px;align-items:center;gap:7px}.stepper>div{display:flex;justify-content:center;align-items:baseline;gap:3px}.duration-card input{width:48px;padding:2px 0;border:0;border-bottom:2px solid var(--dayora-primary);outline:0;background:transparent;color:var(--dayora-text);font:700 1.2rem inherit;text-align:center}.duration-card input:focus{box-shadow:0 3px 0 var(--dayora-primary)}.stepper button{width:30px;height:30px;padding:0;border:1px solid var(--dayora-glass-border);border-radius:50%;background:#ffffffa8;color:var(--dayora-primary);font-size:1.15rem;font-weight:800;line-height:1;cursor:pointer;transition:transform .15s,background .15s}.stepper button:hover:not(:disabled){transform:scale(1.08);background:#fff}.stepper button:disabled{opacity:.45;cursor:not-allowed}.mode-picker button{padding:10px 13px;border:1px solid var(--dayora-glass-border);border-radius:14px;background:#ffffff70;color:var(--dayora-text);cursor:pointer;text-align:left}.mode-picker button[aria-pressed=true]{color:var(--dayora-primary);background:#fff;box-shadow:0 5px 18px #7760d125}.mode-picker small{color:var(--dayora-muted)}label{display:grid;gap:8px;color:var(--dayora-muted);font-size:.85rem}.task-picker{position:relative;max-width:360px;display:grid;gap:8px}.task-picker input{box-sizing:border-box;width:100%;padding:12px 40px 12px 14px;border:1px solid var(--dayora-glass-border);border-radius:14px;background:#ffffff85;color:var(--dayora-text);font:inherit;backdrop-filter:blur(18px);box-shadow:0 3px 12px #3324500c}.task-picker input:focus-visible{outline:2px solid var(--dayora-primary);outline-offset:2px}.task-picker>mat-icon{position:absolute;right:12px;bottom:11px;color:var(--dayora-muted);pointer-events:none}::ng-deep .focus-task-panel.mat-mdc-autocomplete-panel{border:1px solid var(--dayora-glass-border);border-radius:16px;background:#f8f6ffdb;backdrop-filter:blur(24px);box-shadow:0 12px 32px #33245025;padding:6px}::ng-deep .focus-task-panel .mat-mdc-option{border-radius:10px;color:var(--dayora-text)}::ng-deep .focus-task-panel .mdc-list-item__primary-text{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}::ng-deep .focus-task-panel .mat-pseudo-checkbox{display:none}.timer-wrap{display:grid;place-items:center}.timer-ring{display:grid;place-items:center;width:min(290px,75vw);aspect-ratio:1;border:7px solid #ffffff90;border-radius:50%;box-shadow:0 0 0 12px #ffffff30,0 24px 50px #6752a12b,inset 0 2px 12px #fff;background:conic-gradient(from -35deg,#baa8ff 0,#765bda calc(var(--progress,1)*1turn),#ffffff55 0);padding:7px}.timer-core{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;border:1px solid #ffffffc0;border-radius:50%;background:linear-gradient(145deg,#ffffffc9,#ebe7fa9e);box-shadow:inset 0 2px 15px #fff;text-align:center}.timer-state{color:var(--dayora-primary);font-size:.68rem;font-weight:800;letter-spacing:.16em}.timer-core strong{margin:9px 0 5px;font-size:clamp(3rem,7vw,4.25rem);letter-spacing:-.07em;font-variant-numeric:tabular-nums;font-weight:550;line-height:1}.timer-caption{color:var(--dayora-muted);font-size:.8rem}.timer-actions{grid-column:1/-1;display:flex;justify-content:center;flex-wrap:wrap;gap:9px}.timer-actions button,.refresh{min-height:42px;padding:0 18px;border:1px solid transparent;border-radius:14px;font:inherit;font-weight:750;cursor:pointer}.primary{background:linear-gradient(135deg,#9a84f9,#6952ca);color:white;box-shadow:0 8px 20px #6952ca35}.secondary,.refresh{background:#ffffffa8;color:var(--dayora-primary);border-color:var(--dayora-glass-border)!important}button:disabled{opacity:.55;cursor:not-allowed}.notice{grid-column:1/-1;margin:0;text-align:center;color:var(--dayora-muted);font-size:.85rem}.refresh{grid-column:1/-1;justify-self:center}.history{margin-top:22px;padding:28px 32px;border-radius:28px}.history-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.history-head h2{margin:0;font-size:1.4rem}.history-head>span{color:var(--dayora-muted);font-size:.85rem}.history ul{list-style:none;margin:20px 0 0;padding:0}.history li{display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #ffffff80}.history li>span:nth-child(2){display:grid;gap:4px}.history li small,.history time,.empty{color:var(--dayora-muted);font-size:.85rem}.history time{margin-left:auto}.history-dot{width:9px;height:9px;border-radius:50%;background:#c6bfda}.history-dot.complete{background:#72b993}@media(max-width:700px){.focus-heading{flex-wrap:wrap}.focus-stage{grid-template-columns:1fr;padding:28px 22px}.timer-wrap{grid-row:1}.history{padding:24px}}
 
@@ -48,10 +49,11 @@ import { FocusPipService } from './focus-pip.service';
 ` ]})
 export class FocusPage implements OnDestroy {
  readonly pip=inject(FocusPipService);
+ private readonly push=inject(PushService);
  settingsOpen=false;
  soundEnabled=true; tickingEnabled=true;
- private audioContext?:AudioContext; private tickTimer?:ReturnType<typeof setInterval>; private alarm?:HTMLAudioElement; private previousSessionState:string|null=null;
- actionRequest:'pause'|'complete'|null=null; actionSessionId:string|null=null; actionState:string|null=null;
+ private audioContext?:AudioContext; private tickTimer?:ReturnType<typeof setInterval>; private alarm?:HTMLAudioElement;
+ actionRequest:'pause'|'complete'|'cancel'|null=null; actionSessionId:string|null=null; actionState:string|null=null;
  openMiniPlayer(){
    void this.pip.open(
      ()=>({
@@ -74,16 +76,46 @@ export class FocusPage implements OnDestroy {
  private audio(){return typeof AudioContext!=='undefined'?(this.audioContext??=new AudioContext()):undefined;}
  private stopTicks(){if(this.tickTimer)clearInterval(this.tickTimer);this.tickTimer=undefined}
  private startTicks(){this.stopTicks();if(!this.soundEnabled||!this.tickingEnabled)return;this.tickTimer=setInterval(()=>{const c=this.audio();if(!c)return;void c.resume();const o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.025;o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+.035)},1000)}
- private onSessionSound(s:Focus|null){const state=s?.state??null;if(state===this.previousSessionState)return;const prior=this.previousSessionState;this.previousSessionState=state;if(!this.soundEnabled||!s)return;if(state==='RUNNING'){if(s.phase==='SHORT_BREAK'||s.phase==='LONG_BREAK'){this.cue('break');this.startTicks()}else{this.stopTicks();this.cue(prior==='PAUSED'?'resume':'start')}}else if(state==='PAUSED'){this.stopTicks();this.cue('pause')}else if(state==='COMPLETED'){this.stopTicks();this.cue('stop')}}
+ private onSessionSound(previous:Focus|null,next:Focus|null){
+   if(previous?.id===next?.id&&previous?.state===next?.state)return;
+   this.stopTicks();
+   if(!this.soundEnabled||!next)return;
+   if(next.state==='RUNNING'){
+     if(next.phase==='SHORT_BREAK'||next.phase==='LONG_BREAK'){this.cue('break');this.startTicks();}
+     else this.cue(previous?.id===next.id&&previous.state==='PAUSED'?'resume':'start');
+   }else if(next.state==='PAUSED')this.cue('pause');
+   else if(next.state==='COMPLETED')this.cue('stop');
+ }
  private cue(kind:'start'|'break'|'resume'|'pause'|'stop'){if(!this.soundEnabled)return;if(kind==='stop'){this.alarm??=typeof Audio!=='undefined'?new Audio('/sounds/alarm-clock-short.mp3'):undefined;if(!this.alarm)return;this.alarm.currentTime=0;this.alarm.volume=.8;void this.alarm.play().then(()=>setTimeout(()=>this.alarm?.pause(),3000)).catch(()=>{});return}const c=this.audio();if(!c)return;void c.resume();const notes:Record<string,number[]>={start:[660,880],break:[440,554],resume:[784],pause:[392]};notes[kind].forEach((hz,i)=>{const o=c.createOscillator(),g=c.createGain();o.frequency.value=hz;o.type='sine';g.gain.setValueAtTime(.0001,c.currentTime+i*.16);g.gain.exponentialRampToValueAtTime(.14,c.currentTime+i*.16+.02);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+i*.16+.22);o.connect(g).connect(c.destination);o.start(c.currentTime+i*.16);o.stop(c.currentTime+i*.16+.24)})}
  adjustDuration(key:'focusMinutes'|'shortBreakMinutes'|'longBreakMinutes',delta:number){if(!this.active()&&!this.busy()&&!this.loading())this[key]=Math.min(1440,Math.max(1,(Number.isInteger(this[key])?this[key]:1)+delta))}
  setDuration(key:'focusMinutes'|'shortBreakMinutes'|'longBreakMinutes',value:unknown){this[key]=/^\d+$/.test(String(value))?Number(value):NaN}
  validDurations(){return [this.focusMinutes,this.shortBreakMinutes,this.longBreakMinutes].every(n=>Number.isInteger(n)&&n>=1&&n<=1440)}
  private deadlineAttempt=0;
  private timer:ReturnType<typeof setTimeout>|undefined;
- private tick(){const now=Date.now()+this.clockOffset,s=this.session(),start=s?.state==='RUNNING'&&s.runningSince?Date.parse(s.runningSince):now;this.now.set(now);this.checkDeadline();this.timer=setTimeout(()=>this.tick(),1000-((now-start)%1000+1000)%1000)}
- private syncClock(){this.clockRequest?.unsubscribe();const sent=performance.now();this.clockRequest=this.api.focusTime().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({next:x=>{if(!Number.isFinite(x?.epochMillis))return;const received=performance.now();this.clockOffset=x.epochMillis-(Date.now()-(received-sent)/2);clearTimeout(this.timer);this.tick()},error:()=>{}})}
- private readonly onVisibility=()=>{if(document.visibilityState==='visible'){clearTimeout(this.timer);this.tick();this.scheduleRecovery()}};
+ private tick(){
+   const session=this.session();
+   if(document.visibilityState!=='visible'||session?.state!=='RUNNING'||!session.runningSince)return;
+   const now=Date.now()+this.clockOffset;
+   const start=Date.parse(session.runningSince);
+   if(!Number.isFinite(start))return;
+   this.now.set(now);
+   this.checkDeadline();
+   this.timer=setTimeout(()=>this.tick(),1000-((now-start)%1000+1000)%1000);
+ }
+ private restartClock(){clearTimeout(this.timer);this.timer=undefined;this.tick();}
+ private updatePolling(){
+   clearInterval(this.pollTimer);
+   this.pollTimer=undefined;
+   const needsFallback=!this.push.focusReady()||!this.recovered();
+   if(this.api.online()&&this.workspace.accountId()&&needsFallback&&document.visibilityState==='visible'){
+     this.pollTimer=setInterval(()=>this.recover(false),10_000);
+   }
+ }
+ private readonly onVisibility=()=>{
+   this.restartClock();
+   this.updatePolling();
+   if(document.visibilityState==='visible')this.scheduleRecovery();
+ };
  private readonly destroyRef=inject(DestroyRef);
  private destroyed=false;
  private opened=false;
@@ -93,11 +125,11 @@ export class FocusPage implements OnDestroy {
  private tasksPending=false;
  private previousOnline=true;
  private recoveryPending=false;
+ private uncertainMutation=false;
  private recoveryGeneration=0;
  private recoveryRequest?:Subscription;
- private clockRequest?:Subscription;
+ private pollTimer?:ReturnType<typeof setInterval>;
  private clockOffset=0;
-  private recoveryPoll?:ReturnType<typeof setInterval>;
  private historyRequest?:Subscription;
  private account?:string;
  private sessionTaskTitle='';
@@ -110,25 +142,26 @@ export class FocusPage implements OnDestroy {
  }
  private scheduleRecovery(){
    this.recoveryGeneration++;
-   if(this.busy()||this.loading()){this.recoveryPending=true;return;}
+   if(this.busy()||this.loading()||this.recoveryRequest?.closed===false){this.recoveryPending=true;return;}
    this.recover();
  }
- private finishAction(){this.busy.set(false);if(this.recoveryPending&&!this.destroyed){this.recoveryPending=false;this.recover();}}
- constructor(public api:Api, private store:TaskStore, realtime:RealtimeService, public settings:SettingsService, public workspace:WorkspaceService){
-     effect(()=>{this.session();untracked(()=>{clearTimeout(this.timer);this.tick()});});
+ private finishAction(){this.busy.set(false);if(this.destroyed)return;if(this.uncertainMutation){this.uncertainMutation=false;this.recoveryPending=false;this.recover();}else if(this.recoveryPending){this.recoveryPending=false;this.recover();}}
+ constructor(public api:Api, private store:TaskStore, invalidation:InvalidationService, public settings:SettingsService, public workspace:WorkspaceService){
+     effect(()=>{this.session();untracked(()=>this.restartClock());});
      this.account=this.workspace.accountId();
      effect(()=>{this.workspace.selectedId();untracked(()=>{if(!this.opened)return;this.taskId='';this.taskQuery='';this.taskGeneration++;this.loadTasks();this.loadHistory();});});
      effect(()=>{const s=settings.settings();if(s&&!this.active()&&!this.settingsOpen){this.soundEnabled=s.sound.enabled;this.tickingEnabled=s.sound.breakTicking;this.focusMinutes=s.pomodoro.focusMinutes;this.shortBreakMinutes=s.pomodoro.shortBreakMinutes;this.longBreakMinutes=s.pomodoro.longBreakMinutes;this.cyclesBeforeLongBreak=s.pomodoro.cyclesBeforeLongBreak??4;this.mode.set(s.pomodoro.mode as 'NORMAL'|'POMODORO')}});
-    realtime.invalidated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(()=>{this.taskGeneration++;this.loadTasks();this.scheduleRecovery();});
+    invalidation.invalidated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(()=>{this.taskGeneration++;this.loadTasks();this.scheduleRecovery();});
    this.previousOnline=api.online();
    document.addEventListener('visibilitychange',this.onVisibility);
    this.opened=true; this.loadPreference(); this.loadTasks(); this.recover();
-    this.recoveryPoll=setInterval(()=>{if(this.active()&&!realtime.connected()&&!this.loading())this.scheduleRecovery()},15000);
+   effect(()=>this.updatePolling());
    effect(()=>{
      const online=this.api.online();
+     const account=this.workspace.accountId();
      untracked(()=>{
        this.taskGeneration++;
-       if(this.account!==this.workspace.accountId()){this.account=this.workspace.accountId();this.session.set(null);this.sessionTaskTitle='';this.tasks.set([]);this.history.set([]);this.taskId='';this.taskQuery='';this.recovered.set(false);this.recoveryRequest?.unsubscribe();this.busy.set(false);this.stopTicks();this.loadHistory();if(this.opened)this.recover();}
+       if(this.account!==account){this.account=account;this.session.set(null);this.sessionTaskTitle='';this.tasks.set([]);this.history.set([]);this.taskId='';this.taskQuery='';this.recovered.set(false);this.recoveryRequest?.unsubscribe();this.recoveryRequest=undefined;this.busy.set(false);this.stopTicks();this.loadHistory();if(this.opened)this.recover();}
        const reconnected=online&&!this.previousOnline; this.previousOnline=online;
        if(!online){
          this.taskRequest?.unsubscribe(); this.taskRequest=undefined;
@@ -181,20 +214,35 @@ export class FocusPage implements OnDestroy {
   progressAriaLabel(){return this.session()?`Session time, ${this.progressPercent()} percent complete`:'Session ready'}
  display(){const n=this.sessionMode()==='NORMAL'?this.elapsed():this.remaining();return `${this.sessionMode()==='NORMAL'?String(Math.floor(n/3600)).padStart(2,'0')+':':''}${String(Math.floor(n/60)%(this.sessionMode()==='NORMAL'?60:Infinity)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
  taskName(id:string){return this.session()?.taskId===id&&this.sessionTaskTitle?this.sessionTaskTitle:this.tasks().find(t=>t.id===id)?.title||`Linked task (${id})`}
- private restore(s:Focus|null){if(s?.taskId!==this.session()?.taskId)this.sessionTaskTitle='';if(s?.taskId)this.sessionTaskTitle=this.tasks().find(t=>t.id===s.taskId)?.title||this.sessionTaskTitle;this.session.set(s);this.onSessionSound(s);if(s){this.mode.set(s.mode??'NORMAL');this.taskId=s.taskId??'';this.taskQuery=this.taskDisplay(this.taskId);if(s.focusDurationMinutes)this.focusMinutes=s.focusDurationMinutes;if(s.shortBreakDurationMinutes)this.shortBreakMinutes=s.shortBreakDurationMinutes;if(s.longBreakDurationMinutes)this.longBreakMinutes=s.longBreakDurationMinutes;if(s.cyclesBeforeLongBreak)this.cyclesBeforeLongBreak=s.cyclesBeforeLongBreak}this.now.set(Date.now()+this.clockOffset)}
- recover(){
-   if(this.busy()||this.loading()||!this.api.online())return;
-   this.syncClock();
+ private restore(s:Focus|null){const previous=this.session();if(s?.taskId!==previous?.taskId)this.sessionTaskTitle='';if(s?.taskId)this.sessionTaskTitle=this.tasks().find(t=>t.id===s.taskId)?.title||this.sessionTaskTitle;this.session.set(s);this.onSessionSound(previous,s);if(s){this.mode.set(s.mode??'NORMAL');this.taskId=s.taskId??'';this.taskQuery=this.taskDisplay(this.taskId);if(s.focusDurationMinutes)this.focusMinutes=s.focusDurationMinutes;if(s.shortBreakDurationMinutes)this.shortBreakMinutes=s.shortBreakDurationMinutes;if(s.longBreakDurationMinutes)this.longBreakMinutes=s.longBreakDurationMinutes;if(s.cyclesBeforeLongBreak)this.cyclesBeforeLongBreak=s.cyclesBeforeLongBreak}this.now.set(Date.now()+this.clockOffset)}
+ recover(refreshDetails=true){
+   if(this.busy()||this.loading()||!this.api.online() || this.recoveryRequest?.closed===false)return;
    const owner=this.workspace.accountId();if(!owner)return;
-   this.loadHistory();this.loading.set(true);
-   this.recoveryRequest=this.api.currentFocus().pipe(takeUntilDestroyed(this.destroyRef),finalize(()=>{this.loading.set(false);if(this.recoveryPending&&!this.destroyed){this.recoveryPending=false;this.recover()}})).subscribe({
-     next:current=>{if(!this.validAccount(owner))return;this.restore(current??(this.session()?.state==='COMPLETED'?this.session():null));this.recovered.set(true);this.notice.set(current?'Current session restored.':'Ready when you are.');},
+   if(refreshDetails||!this.recovered())this.loading.set(true);
+   const sent=performance.now(),generation=this.recoveryGeneration;
+   this.recoveryRequest=this.api.focusStatus().pipe(timeout(8000),takeUntilDestroyed(this.destroyRef),finalize(()=>{
+     this.loading.set(false);
+     if(this.recoveryPending&&!this.destroyed){this.recoveryPending=false;queueMicrotask(()=>this.recover());}
+   })).subscribe({
+     next:status=>{
+       if(!this.validAccount(owner))return;
+       if(generation!==this.recoveryGeneration){this.recoveryPending=true;return;}
+       if(Number.isFinite(status.epochMillis))this.clockOffset=status.epochMillis-(Date.now()-(performance.now()-sent)/2);
+       const previous=this.session(), next=status.current??status.latest;
+       const changed=previous?.id!==next?.id||previous?.state!==next?.state||previous?.runningSince!==next?.runningSince||
+         previous?.activeDurationSeconds!==next?.activeDurationSeconds;
+       const recovered=this.recovered();
+       if(changed){this.cancelAction();this.restore(next);}
+       this.recovered.set(true);
+       if(refreshDetails||changed)this.loadHistory();
+       if(changed||!recovered)this.notice.set(next?.state==='COMPLETED'?'Session finished.':next?.state==='CANCELLED'?'Session cancelled.':next?.state==='PAUSED'?'Session paused.':status.current?'Current session restored.':'Ready when you are.');
+     },
      error:()=>{if(this.validAccount(owner)){this.recovered.set(false);this.notice.set('Session recovery failed. Refresh before starting.');}}
    });
  }
  unavailable(){return this.busy()||this.loading()||!this.recovered()||!this.api.online()}
  confirmPomodoro(){if(this.mode()!=='POMODORO'||!this.validDurations())return;this.settings.update('pomodoro',{focusMinutes:this.focusMinutes,shortBreakMinutes:this.shortBreakMinutes,longBreakMinutes:this.longBreakMinutes,cyclesBeforeLongBreak:this.cyclesBeforeLongBreak,mode:this.mode()});this.start()}
- requestAction(a:'pause'|'complete'){const s=this.session();if(!s||this.unavailable()||(a==='pause'&&s.state!=='RUNNING')||(a==='complete'&&!this.active()))return;this.actionRequest=a;this.actionSessionId=s.id;this.actionState=s.state}
+ requestAction(a:'pause'|'complete'|'cancel'){const s=this.session();if(!s||this.unavailable()||(a==='pause'&&s.state!=='RUNNING')||!this.active())return;this.actionRequest=a;this.actionSessionId=s.id;this.actionState=s.state}
  cancelAction(){if(!this.busy()){this.actionRequest=null;this.actionSessionId=null;this.actionState=null}}
  confirmAction(){const s=this.session(),a=this.actionRequest;if(!a||!s||s.id!==this.actionSessionId||s.state!==this.actionState||this.unavailable()){this.cancelAction();return}this.actionRequest=null;this.actionSessionId=null;this.actionState=null;this.action(a)}
  start(normalDuration?:number){
@@ -202,32 +250,34 @@ export class FocusPage implements OnDestroy {
    if(this.mode()==='NORMAL'&&normalDuration===undefined){this.openCountUp();return;}
    if(this.mode()==='POMODORO'&&!this.settingsOpen){this.settingsOpen=true;return;}
    if(this.mode()==='NORMAL'&&(!Number.isInteger(normalDuration)||normalDuration!<1||normalDuration!>86400))return;
+   this.recoveryGeneration++;
    this.busy.set(true);
-   this.api.startFocus(this.mode()==='NORMAL'?normalDuration!:this.focusMinutes*60,this.taskId||undefined,this.mode(),{focusDurationMinutes:this.focusMinutes,shortBreakDurationMinutes:this.shortBreakMinutes,longBreakDurationMinutes:this.longBreakMinutes,cyclesBeforeLongBreak:this.cyclesBeforeLongBreak},this.workspace.selectedId()).pipe(finalize(()=>this.busy.set(false))).subscribe({
+   this.api.startFocus(this.mode()==='NORMAL'?normalDuration!:this.focusMinutes*60,this.taskId||undefined,this.mode(),{focusDurationMinutes:this.focusMinutes,shortBreakDurationMinutes:this.shortBreakMinutes,longBreakDurationMinutes:this.longBreakMinutes,cyclesBeforeLongBreak:this.cyclesBeforeLongBreak},this.workspace.selectedId()).pipe(finalize(()=>this.finishAction())).subscribe({
      next:s=>{this.restore(s);this.settingsOpen=false;this.closeCountUp();this.notice.set('Session started.');},
-     error:()=>{this.recovered.set(false);this.notice.set('Start could not be confirmed. Refresh before trying again.');}
+     error:()=>{this.uncertainMutation=true;this.notice.set('Checking server state…');}
    });
  }
- action(a:'pause'|'resume'|'complete',autoNext=false){
+ action(a:'pause'|'resume'|'complete'|'cancel',autoNext=false){
    const s=this.session();
    if(!s||!this.active()||this.busy()||this.loading()||!this.api.online()||(a==='pause'&&s.state!=='RUNNING')||(a==='resume'&&s.state!=='PAUSED'))return;
+   this.recoveryGeneration++;
    this.busy.set(true);
-   this.api.focusAction(s.id,a).pipe(finalize(()=>this.busy.set(false))).subscribe({next:x=>{
-     this.restore(x);this.notice.set(a==='complete'?'Session finished.':a==='pause'?'Session paused.':'Session resumed.');
+   this.api.focusAction(s.id,a).pipe(finalize(()=>this.finishAction())).subscribe({next:x=>{
+     this.restore(x);this.notice.set(a==='complete'?'Session finished.':a==='cancel'?'Session cancelled.':a==='pause'?'Session paused.':'Session resumed.');
      if(x.state==='COMPLETED'){this.pip.notifyCompletion(x);this.api.focusHistory(this.workspace.selectedId()).subscribe({next:h=>this.history.set(h),error:()=>this.notice.set('Session finished. History could not be loaded; refresh to retry.')});}
-   },error:()=>{this.recovered.set(false);this.notice.set('Session update could not be confirmed. Refresh to check its server state.');}});
+   },error:()=>{this.uncertainMutation=true;this.notice.set('Checking server state…');}});
  }
- nextLabel(){const s=this.session();if(!s)return 'Start focus';if(s.phase==='FOCUS'&&s.activeDurationSeconds>=s.durationSeconds)return (s.completedFocusCount??0)>0&&(s.completedFocusCount??0)%4===0?'Start long break':'Start short break';return 'Start focus';}
+ nextLabel(){const s=this.session();if(!s)return 'Start focus';if(s.phase==='FOCUS'&&s.activeDurationSeconds<s.durationSeconds)return 'Start next phase';if(s.phase==='FOCUS')return (s.completedFocusCount??0)>0&&(s.completedFocusCount??0)%(s.cyclesBeforeLongBreak??4)===0?'Start long break':'Start short break';return 'Start focus';}
   next(autoNext=false){
    const s=this.session();if(!s||s.state!=='COMPLETED'||s.mode!=='POMODORO'||this.busy()||this.loading()||!this.recovered()||!this.api.online())return;
-   if(!autoNext){this.start();return;}
+   this.recoveryGeneration++;
    this.busy.set(true);
-   this.api.nextFocus(s.id).pipe(finalize(()=>this.busy.set(false))).subscribe({next:x=>{this.restore(x);this.settingsOpen=false;this.notice.set('Next phase started.');},error:()=>{this.recovered.set(false);this.notice.set('Next phase could not be confirmed. Refresh before trying again.');}});
+   this.api.nextFocus(s.id).pipe(finalize(()=>this.finishAction())).subscribe({next:x=>{this.restore(x);this.settingsOpen=false;this.notice.set('Next phase started.');},error:()=>{this.uncertainMutation=true;this.notice.set('Checking server state…');}});
  }
  checkDeadline(){
    const s=this.session();
    if(this.pip?.active?.()||s?.state!=='RUNNING'||this.remaining()>0||this.busy()||this.loading()||!this.recovered()||!this.api.online()||Date.now()-this.deadlineAttempt<3000)return;
    this.deadlineAttempt=Date.now();this.scheduleRecovery();
  }
- ngOnDestroy(){this.destroyed=true;document.removeEventListener('visibilitychange',this.onVisibility);clearTimeout(this.timer);if(this.recoveryPoll)clearInterval(this.recoveryPoll);this.stopTicks();this.taskRequest?.unsubscribe();}
+ ngOnDestroy(){this.destroyed=true;document.removeEventListener('visibilitychange',this.onVisibility);clearTimeout(this.timer);clearInterval(this.pollTimer);this.stopTicks();this.taskRequest?.unsubscribe();}
 }

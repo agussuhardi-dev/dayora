@@ -19,6 +19,7 @@ class WatchStore(context: Context) {
         private val stateLock = Any()
         private val sendLock = Mutex()
         private const val RETRY_MS = 4_000L
+        private const val SERVER_OFFSET = "serverOffsetMs"
     }
 
     fun read(): JSONObject = synchronized(stateLock) { JSONObject(prefs.getString("state", "{}")!!) }
@@ -39,7 +40,7 @@ class WatchStore(context: Context) {
         if (session.optString("state") != "RUNNING") return base
         val since = runCatching { Instant.parse(session.getString("runningSince")).toEpochMilli() }
             .getOrDefault(System.currentTimeMillis())
-        return (base + (System.currentTimeMillis() - since).coerceAtLeast(0) / 1_000)
+        return (base + (System.currentTimeMillis() + prefs.getLong(SERVER_OFFSET, 0L) - since).coerceAtLeast(0) / 1_000)
             .coerceIn(0, session.optLong("durationSeconds", 1_500))
     }
 
@@ -67,7 +68,7 @@ class WatchStore(context: Context) {
                 val duration = if (mode == "POMODORO") state.optInt("focusMinutes", 25) * 60L else 86_400L
                 JSONObject().put("id", localId).put("state", "RUNNING").put("mode", mode).put("phase", "FOCUS")
                     .put("durationSeconds", duration).put("activeDurationSeconds", 0)
-                    .put("runningSince", Instant.now().toString())
+                    .put("runningSince", Instant.ofEpochMilli(System.currentTimeMillis() + prefs.getLong(SERVER_OFFSET, 0L)).toString())
             }
             "pause" -> transition(current, "RUNNING", "PAUSED", operation)
             "resume" -> transition(current, "PAUSED", "RUNNING", operation)
@@ -86,7 +87,7 @@ class WatchStore(context: Context) {
         require(current != null && current.optString("state") in expected) { "Invalid session transition" }
         operation.put("sessionId", current.getString("id"))
         return JSONObject(current.toString()).put("activeDurationSeconds", elapsed(current)).put("state", next)
-            .put("runningSince", if (next == "RUNNING") Instant.now().toString() else JSONObject.NULL)
+            .put("runningSince", if (next == "RUNNING") Instant.ofEpochMilli(System.currentTimeMillis() + prefs.getLong(SERVER_OFFSET, 0L)).toString() else JSONObject.NULL)
     }
 
     suspend fun flush(context: Context) = sendLock.withLock {
@@ -115,8 +116,21 @@ class WatchStore(context: Context) {
             else -> JSONObject().put("account", state.optString("account"))
         }
         if (path == "/dayora/focus") update { it.put("sendingOperationId", head!!.getString("operationId")).put("sendingAt", now) }
-        val result = Wearable.getMessageClient(context).sendMessage(node, path, payload.toString().toByteArray()).await()
-        Log.d("DayoraWear", "sendMessage($path -> $node) result=$result")
+        repeat(2) { attempt ->
+            update { it.put("node", node) }
+            try {
+                val result = Wearable.getMessageClient(context).sendMessage(node, path, payload.toString().toByteArray()).await()
+                check(result != 0) { "No recipients for $node" }
+                return@withLock
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.remove("node"); it.remove("sendingOperationId"); it.remove("sendingAt") }
+                if (attempt == 1) throw e
+                node = Wearable.getNodeClient(context).connectedNodes.await().firstOrNull()?.id.orEmpty()
+                if (node.isEmpty()) return@withLock
+            }
+        }
     }
 
     fun retryPending() = update { it.remove("commandError"); it.remove("sendingOperationId"); it.remove("sendingAt") }
@@ -143,6 +157,7 @@ class WatchStore(context: Context) {
                 .put("token", value.getString("token")).put("paired", false)
             state.put("queue", JSONArray())
             state.remove("session"); state.remove("serverSession")
+            prefs.edit().remove(SERVER_OFFSET).apply()
             state.remove("commandError"); state.remove("syncError")
             state.remove("sendingOperationId"); state.remove("sendingAt")
             return@update
@@ -165,6 +180,7 @@ class WatchStore(context: Context) {
                 else if (operationId.isEmpty()) state.put("syncError", value.optString("message", "Sync failed"))
             }
             "/dayora/state" -> {
+                if (value.has("serverNow")) prefs.edit().putLong(SERVER_OFFSET, value.getLong("serverNow") - System.currentTimeMillis()).apply()
                 if (value.has("completedToday")) state.put("completedToday", value.getInt("completedToday"))
                 value.optJSONObject("pomodoro")?.let { settings ->
                     for (key in listOf("mode", "focusMinutes", "shortBreakMinutes", "longBreakMinutes")) if (settings.has(key)) state.put(key, settings.get(key))

@@ -2,7 +2,7 @@ package app.dayora.focus.application;
 
 import static org.junit.jupiter.api.Assertions.*;
 import app.dayora.focus.domain.*;
-import app.dayora.realtime.AccountEvents;
+import app.dayora.push.AccountEvents;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -20,6 +20,7 @@ class FocusServiceTest {
     for(int count=1;count<=4;count++) {
       var done=new FocusSession(UUID.randomUUID(),owner,workspace,null,FocusSession.State.COMPLETED,FocusSession.Mode.POMODORO,FocusSession.Phase.FOCUS,count,60,60,1,2,3,4,now,null,now.plusSeconds(60));
       Mockito.when(repo.lock(owner,done.id())).thenReturn(Optional.of(done));
+       Mockito.when(repo.findRunningPomodoros(Mockito.any(),Mockito.anyInt())).thenReturn(List.of());
       Mockito.when(repo.findHistory(owner)).thenReturn(List.of(done));
       var pause=service.next(owner,done.id());
       assertEquals(count==4?FocusSession.Phase.LONG_BREAK:FocusSession.Phase.SHORT_BREAK,pause.phase());

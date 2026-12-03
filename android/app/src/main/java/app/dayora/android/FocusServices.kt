@@ -11,12 +11,22 @@ import androidx.core.app.NotificationCompat
 import android.widget.Toast
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 const val FOCUS_NOTIFICATION_CHANNEL="focus"
 private const val PHASE_NOTIFICATION_CHANNEL="focus_phase"
 private const val NOTIFICATION=42
 private const val PHASE_NOTIFICATION=43
 private fun focusPrefs(c:Context)=c.getSharedPreferences("focus",Context.MODE_PRIVATE)
+private fun hasFocusTimer(c:Context)=focusPrefs(c).contains("timerTitle")
 
 @Suppress("DEPRECATION") // Own-app services remain queryable on Android O+.
 fun focusNotificationStatus(c:Context):String {
@@ -52,39 +62,70 @@ fun notifyFocusPhase(c:Context,sessionId:String,phase:String,count:Int){
 }
 
 class FocusForegroundService:Service(){
+ private val focusScope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-  when(intent?.action){"STOP"->{android.util.Log.i("DayoraFocus","Block state stop");setFocusBlock(this,false);DeviceOwnerFocus.release(this,"focus stop")};"START"->{val end=intent.getLongExtra("endsAt",0);val active=end>System.currentTimeMillis();android.util.Log.i("DayoraFocus","Block state start active=$active");setFocusBlock(this,active,end,(end-System.currentTimeMillis()).coerceAtLeast(0));if(active)DeviceOwnerFocus.apply(this,focusPrefs(this).getStringSet("blocked",emptySet()).orEmpty(),end) else DeviceOwnerFocus.release(this,"invalid start")}}
-  if(keepBackgroundService(activeFocus(this),focusPrefs(this).getBoolean("alwaysBackground",false))){startForeground(NOTIFICATION,notification());return START_STICKY}
+  if(keepBackgroundService(hasFocusTimer(this),focusPrefs(this).getBoolean("alwaysBackground",false))){startForeground(NOTIFICATION,notification());return START_STICKY}
   stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY
  }
  private fun notification():Notification {
-  val end=focusPrefs(this).getLong("blockedUntil",0);val focusing=activeFocus(this)
+  val prefs=focusPrefs(this)
+  val title=prefs.getString("timerTitle",null)
+  val detail=prefs.getString("timerDetail",null)
+  val end=prefs.getLong("timerEnd",0)
+  val duration=prefs.getLong("timerDuration",0)
+  val countUp=prefs.getBoolean("timerCountUp",false)
+  val running=end>System.currentTimeMillis()
   val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).putExtra("openToday",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(0xFF7561D8.toInt()).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true).setShowWhen(focusing)
-   .setContentTitle(if(focusing)"Focus in progress" else "Dayora running in background")
+  return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(0xFF7561D8.toInt()).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true).setShowWhen(running)
+   .setContentTitle(title?:"Dayora running in background")
    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setCategory(NotificationCompat.CATEGORY_STATUS)
-   .setContentText(if(focusing)"Time remaining · Tap to open Dayora" else "Change background mode in Settings")
-   .setStyle(NotificationCompat.BigTextStyle().bigText(if(focusing)"Stay with this moment. Distracting apps stay paused until focus ends. Tap to open Dayora." else "Change background mode in Settings"))
-   // ponytail: service refresh provides determinate progress; use app UI for per-second precision.
-   .setProgress(focusDuration(this).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), focusRemaining(this).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), false)
-   .apply{if(focusing){setWhen(end).setUsesChronometer(true);if(Build.VERSION.SDK_INT>=24)setChronometerCountDown(true)}}.build()
+   .setContentText(detail?:if(title!=null)"Tap to open Dayora" else "Change background mode in Settings")
+   .apply{if(running){setWhen(if(countUp)end-duration else end).setUsesChronometer(true).setChronometerCountDown(!countUp)}}.build()
  }
- override fun onCreate(){super.onCreate();ensureFocusNotificationChannel(this)}
+ override fun onCreate(){
+  super.onCreate()
+  ensureFocusNotificationChannel(this)
+  focusScope.launch {
+   val repository=Repository.get(applicationContext)
+   while(isActive){
+    delay(10_000)
+    if(repository.isForeground||!repository.authenticated.value)continue
+    try{withTimeoutOrNull(8_000){repository.refreshFocus()}}
+    catch(e:CancellationException){throw e}
+    catch(e:Exception){android.util.Log.w("DayoraFocus","Background focus refresh failed",e)}
+   }
+  }
+ }
+ override fun onDestroy(){focusScope.cancel();super.onDestroy()}
  companion object {
   fun configureBackground(c:Context,enabled:Boolean){
    val prefs=focusPrefs(c);val previous=prefs.getBoolean("alwaysBackground",false)
    prefs.edit().putBoolean("alwaysBackground",enabled).apply()
-   try{if(enabled||activeFocus(c))c.startForegroundService(Intent(c,FocusForegroundService::class.java).setAction("REFRESH")) else c.stopService(Intent(c,FocusForegroundService::class.java))}
+   try{if(enabled||hasFocusTimer(c))c.startForegroundService(Intent(c,FocusForegroundService::class.java)) else c.stopService(Intent(c,FocusForegroundService::class.java))}
    catch(e:Exception){prefs.edit().putBoolean("alwaysBackground",previous).apply();throw e}
   }
-  private fun refresh(c:Context){
-   try{if(keepBackgroundService(activeFocus(c),focusPrefs(c).getBoolean("alwaysBackground",false)))c.startForegroundService(Intent(c,FocusForegroundService::class.java).setAction("REFRESH")) else c.stopService(Intent(c,FocusForegroundService::class.java))}
+  fun refresh(c:Context){
+   try{if(keepBackgroundService(hasFocusTimer(c),focusPrefs(c).getBoolean("alwaysBackground",false)))c.startForegroundService(Intent(c,FocusForegroundService::class.java)) else c.stopService(Intent(c,FocusForegroundService::class.java))}
    catch(e:IllegalStateException){android.util.Log.w("DayoraFocus","Background service start restricted",e)}
    catch(e:SecurityException){android.util.Log.w("DayoraFocus","Foreground service unavailable",e)}
   }
-  fun start(c:Context,end:Long,duration:Long=(end-System.currentTimeMillis()).coerceAtLeast(0)){setFocusBlock(c,end>System.currentTimeMillis(),end,duration);if(end>System.currentTimeMillis())DeviceOwnerFocus.apply(c,focusPrefs(c).getStringSet("blocked",emptySet()).orEmpty(),end);refresh(c)}
-  fun stop(c:Context){setFocusBlock(c,false);DeviceOwnerFocus.release(c,"focus stop");refresh(c)}
+  fun start(c:Context,end:Long){track(c,"Focus in progress",end,(end-System.currentTimeMillis()).coerceAtLeast(0),false,true)}
+  fun deadline(c:Context)=focusPrefs(c).getLong("timerEnd",0)
+  fun track(c:Context,title:String,end:Long,duration:Long,countUp:Boolean,blocking:Boolean,detail:String?=null){
+   val prefs=focusPrefs(c)
+   prefs.edit().putString("timerTitle",title).putString("timerDetail",detail).putLong("timerEnd",end)
+    .putLong("timerDuration",duration).putBoolean("timerCountUp",countUp).apply()
+   val block=blocking&&end>System.currentTimeMillis()
+   setFocusBlock(c,block,end,duration)
+   if(block)DeviceOwnerFocus.apply(c,prefs.getStringSet("blocked",emptySet()).orEmpty(),end)
+   refresh(c)
+  }
+  fun stop(c:Context){
+   focusPrefs(c).edit().remove("timerTitle").remove("timerDetail").remove("timerEnd").remove("timerDuration").remove("timerCountUp").apply()
+   setFocusBlock(c,false)
+   refresh(c)
+  }
  }
 }
 class FocusBlockerService:AccessibilityService(){

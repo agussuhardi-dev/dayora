@@ -19,14 +19,19 @@ public class SecurityConfiguration {
         return http
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/error").permitAll()
-                        .requestMatchers("/ws/events").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .csrf(csrf -> csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse()))
-                .formLogin(form -> form.loginProcessingUrl("/api/auth/login").successHandler((request, response, authentication) -> response.setStatus(HttpServletResponse.SC_NO_CONTENT)).failureHandler((request, response, exception) -> response.sendError(HttpServletResponse.SC_UNAUTHORIZED)).permitAll())
-                .logout(logout -> logout.logoutUrl("/api/auth/logout").deleteCookies("JSESSIONID").logoutSuccessHandler((request,response,authentication) -> response.setStatus(204)))
+                .formLogin(form -> form.loginProcessingUrl("/api/auth/login")
+                        .successHandler((request, response, authentication) -> {
+                            LoginSessionConfiguration.active(request.getSession());
+                            response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                        })
+                        .failureHandler((request, response, exception) -> response.sendError(HttpServletResponse.SC_UNAUTHORIZED))
+                        .permitAll())
+                .logout(logout -> logout.logoutUrl("/api/auth/logout").logoutSuccessHandler((request,response,authentication) -> response.setStatus(204)))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint((request,response,error) -> response.sendError(401)))
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .addFilterBefore(new LoginRateLimitFilter(), UsernamePasswordAuthenticationFilter.class)

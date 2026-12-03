@@ -6,7 +6,7 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 import app.dayora.focus.application.FocusService;
 import app.dayora.focus.domain.FocusSession;
-import app.dayora.realtime.AccountEvents;
+import app.dayora.push.AccountEvents;
 import java.security.Principal;
 import java.sql.ResultSet;
 import java.util.*;

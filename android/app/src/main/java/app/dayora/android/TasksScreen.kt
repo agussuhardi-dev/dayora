@@ -1,141 +1,208 @@
 package app.dayora.android
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.clickable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
 import org.json.JSONObject
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable fun Tasks(r: Repository) {
-    val tick by r.changed.collectAsState()
+private val legacyStatuses = mapOf("TODO" to "To do", "IN_PROGRESS" to "In progress", "DONE" to "Done", "CANCELED" to "Canceled")
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Tasks(r: Repository, workspaceId: String) {
+    val changes by r.changed.collectAsState()
     var tasks by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var workspaces by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var selectedId by remember { mutableStateOf(r.context.getSharedPreferences("workspace", 0).getString("selectedId", "").orEmpty()) }
-    var title by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var priority by remember { mutableStateOf("NONE") }
-    var error by remember { mutableStateOf("") }
-    var creating by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(tick) {
-        tasks = r.list("tasks")
-        workspaces = r.list("workspaces")
-        selectedId = r.context.getSharedPreferences("workspace", 0).getString("selectedId", selectedId).orEmpty()
-        if (selectedId.isBlank() || workspaces.none { it.optString("id") == selectedId }) {
-            selectedId = workspaces.firstOrNull()?.optString("id").orEmpty()
-            r.context.getSharedPreferences("workspace", 0).edit().putString("selectedId", selectedId).apply()
+    var editor by remember { mutableStateOf<JSONObject?>(null) }
+    var links by remember { mutableStateOf<JSONObject?>(null) }
+    var filter by rememberSaveable { mutableStateOf("Open") }
+    var query by rememberSaveable { mutableStateOf("") }
+    val statuses = workspaceResult(r) { r.getRecords("/api/workspaces/$workspaceId/task-statuses") }
+    val action = rememberPageAction()
+    LaunchedEffect(changes, workspaceId) {
+        tasks = r.list("tasks").filter { it.field("workspaceId") == workspaceId }
+    }
+    val visible = tasks.filter { task ->
+        task.field("title").contains(query.trim(), ignoreCase = true) && when (filter) {
+            "Open" -> task.field("status") !in listOf("DONE", "CANCELED")
+            "Done" -> task.field("status") == "DONE"
+            else -> true
         }
     }
-    val visible = tasks.filter { it.optString("workspaceId") == selectedId }
-    val closeForm = { creating = false; title = ""; notes = ""; priority = "NONE"; error = "" }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = { FloatingActionButton(onClick = { creating = true }, containerColor = MaterialTheme.colorScheme.primaryContainer) { Icon(Icons.Filled.Add, "New task") } }
-    ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(start = 20.dp, top = 18.dp, end = 20.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = {}, label = { Text("${visible.count { it.optString("status") != "DONE" }} open") }, leadingIcon = { Icon(Icons.Filled.Checklist, null) })
-
-                }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            PhotoHeader(R.drawable.dayora_workspace, "Tasks", "${tasks.count { it.field("status") !in listOf("DONE", "CANCELED") }} open in this workspace") {
+                FilledTonalIconButton({ editor = JSONObject() }) { Icon(Icons.Filled.Add, "New task") }
             }
-            if (visible.isEmpty()) item {
-                GlassCard(Modifier.fillMaxWidth(), hero = true) {
-                    Icon(Icons.Filled.Checklist, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
-                    Text("All clear", style = MaterialTheme.typography.titleLarge)
-                    Text("Add a task to get started.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        }
+        item {
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search tasks") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) }, singleLine = true
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Open", "Done", "All").forEach { value -> FilterChip(filter == value, { filter = value }, { Text(value) }) }
+                IconButton({ r.schedule(); statuses.refresh++ }) { Icon(Icons.Filled.Refresh, "Sync tasks") }
             }
-            items(visible, key = { it.optString("id") }) { task ->
-                val status = task.optString("status", "TODO")
-                val done = status == "DONE"
-                var choosingStatus by remember { mutableStateOf(false) }
-                val pending = task.optBoolean("_pending")
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { choosingStatus = true }, enabled = !pending) {
-                            Icon(if (done) Icons.Filled.CheckCircle else if (status == "IN_PROGRESS") Icons.Filled.PlayCircle else Icons.Filled.RadioButtonUnchecked, "Change task status", tint = MaterialTheme.colorScheme.primary)
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(task.optString("title"), style = MaterialTheme.typography.bodyLarge, color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box {
-                                    AssistChip(
-                                        onClick = { choosingStatus = true },
-                                        enabled = !pending,
-                                        label = { Text(when (status) { "DONE" -> "Done"; "IN_PROGRESS" -> "In progress"; else -> "To do" }) },
-                                        trailingIcon = { Icon(Icons.Filled.ExpandMore, null, Modifier.size(16.dp)) }
-                                    )
-                                    DropdownMenu(expanded = choosingStatus, onDismissRequest = { choosingStatus = false }) {
-                                        listOf("TODO" to "To do", "IN_PROGRESS" to "In progress", "DONE" to "Done").forEach { (value, label) ->
-                                            DropdownMenuItem(text = { Text(label) }, leadingIcon = { if (value == status) Icon(Icons.Filled.Check, null) }, onClick = {
-                                                choosingStatus = false
-                                                if (value != status) scope.launch {
-                                                    try {
-                                                        val updated = JSONObject(task.toString()).put("status", value)
-                                                            .put("completedAt", if (value == "DONE") java.time.Instant.now().toString() else JSONObject.NULL)
-                                                        r.edit("tasks", updated)
-                                                    } catch (e: Exception) { error = e.message ?: "Could not change status" }
-                                                }
-                                            })
-                                        }
-                                    }
-                                }
-                                val due = task.optString("dueDate")
-                                if (due.isNotBlank() && due != "null") Text(due, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (action.error.isNotBlank()) item { Text(action.error, color = MaterialTheme.colorScheme.error) }
+        if (visible.isEmpty()) item {
+            GlassCard(Modifier.fillMaxWidth()) { Text(if (query.isBlank()) "No tasks in this view." else "No tasks match your search.") }
+        }
+        items(visible, key = { it.getString("id") }) { task ->
+            val status = task.field("status")
+            val stage = statuses.data.orEmpty().firstOrNull { it.field("id") == task.field("statusId") }?.field("name")
+                ?: legacyStatuses[status].orEmpty()
+            val detail = listOf(stage, task.field("dueDate"), task.field("priority").takeUnless { it == "NONE" }.orEmpty(),
+                "Pending sync".takeIf { task.optBoolean("_pending") }.orEmpty()).filter(String::isNotBlank).joinToString(" · ")
+            val pending = task.optBoolean("_pending")
+            Card(Modifier.fillMaxWidth().animateContentSize()) {
+                ListItem(
+                    headlineContent = { Text(task.field("title")) },
+                    supportingContent = { Text(detail) },
+                    leadingContent = {
+                        val done = status == "DONE"
+                        IconButton(onClick = {
+                            action.run {
+                                val next = if (done) "TODO" else "DONE"
+                                val edited = JSONObject(task.toString()).put("status", next)
+                                    .put("completedAt", if (done) JSONObject.NULL else java.time.Instant.now().toString())
+                                edited.remove("statusId")
+                                r.edit("tasks", edited)
+                                if (!done) playDayoraSound(r.context, R.raw.dayora_confirm)
                             }
+                        }, enabled = !pending && !action.busy) {
+                            Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                if (done) "Reopen task" else "Complete task", tint = MaterialTheme.colorScheme.primary)
                         }
-                        if (task.optString("priority") == "HIGH") Icon(Icons.Filled.Flag, "High priority", tint = MaterialTheme.colorScheme.error)
-                        if (task.optBoolean("_pending")) Icon(Icons.Filled.Sync, "Syncing", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    trailingContent = {
+                        IconButton({ editor = task }, enabled = !pending) { Icon(Icons.Filled.Edit, "Edit task") }
                     }
-                }
+                )
             }
-            if (error.isNotBlank()) item { Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     }
-    if (creating) ModalBottomSheet(onDismissRequest = closeForm) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("New task", style = MaterialTheme.typography.headlineSmall)
-                IconButton(onClick = closeForm) { Icon(Icons.Filled.Close, "Close") }
-            }
-            OutlinedTextField(title, { title = it; error = "" }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Task title") }, singleLine = true, shape = RoundedCornerShape(18.dp))
-            OutlinedTextField(notes, { notes = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Notes") }, minLines = 2, maxLines = 4, shape = RoundedCornerShape(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = priority == "NONE", onClick = { priority = "NONE" }, label = { Text("Normal") }, leadingIcon = { Icon(Icons.Filled.Remove, null) })
-                FilterChip(selected = priority == "HIGH", onClick = { priority = "HIGH" }, label = { Text("High") }, leadingIcon = { Icon(Icons.Filled.Flag, null) })
-            }
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { scope.launch { try { r.edit("tasks", JSONObject().put("title", title.trim()).put("notes", notes.trim()).put("priority", priority).put("status", "TODO").put("workspaceId", selectedId)); closeForm() } catch (e: Exception) { error = e.message ?: "Could not save task" } } }, enabled = title.isNotBlank() && selectedId.isNotBlank(), modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
-                Icon(Icons.Filled.AddTask, null); Spacer(Modifier.width(8.dp)); Text("Add task")
+    editor?.let { task -> TaskEditor(r, workspaceId, task, statuses.data.orEmpty(), { editor = null }) {
+        editor = null
+        links = task
+    } }
+    links?.let { task -> TaskLinks(r, workspaceId, task) { links = null } }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskEditor(r: Repository, workspaceId: String, task: JSONObject, statuses: List<JSONObject>, close: () -> Unit, openLinks: () -> Unit) {
+    val action = rememberPageAction()
+    val existing = task.has("id")
+    var title by rememberSaveable { mutableStateOf(task.field("title")) }
+    var notes by rememberSaveable { mutableStateOf(task.field("notes")) }
+    var due by rememberSaveable { mutableStateOf(task.field("dueDate")) }
+    var priority by rememberSaveable { mutableStateOf(task.field("priority").ifBlank { "NONE" }) }
+    var status by rememberSaveable { mutableStateOf(task.field("status")) }
+    var statusId by rememberSaveable { mutableStateOf(task.field("statusId")) }
+    var deletion by remember { mutableStateOf(false) }
+    FeatureSheet(if (existing) "Edit task" else "New task", action, close) {
+        OutlinedTextField(title, { title = it.take(240) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
+        OutlinedTextField(notes, { notes = it.take(10_000) }, Modifier.fillMaxWidth(), label = { Text("Notes") }, minLines = 2, maxLines = 5)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            DateField("Due date", due, { due = it }, Modifier.weight(1f))
+            if (due.isNotBlank()) IconButton({ due = "" }) { Icon(Icons.Filled.Close, "Clear due date") }
+        }
+        Text("Priority", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("NONE" to "Normal", "LOW" to "Low", "MEDIUM" to "Medium", "HIGH" to "High").forEach { (value, label) ->
+                FilterChip(priority == value, { priority = value }, { Text(label) })
             }
         }
+        if (statuses.isNotEmpty()) {
+            RecordPicker("Task status", statuses.filter { !it.optBoolean("archived") || it.field("id") == task.field("statusId") },
+                statusId, { statusId = it; status = "" }, "name")
+        } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            legacyStatuses.forEach { (value, label) ->
+                FilterChip(status == value, { status = value; statusId = "" }, { Text(label) })
+            }
+        }
+        Button({
+            action.run {
+                val payload = JSONObject(task.toString()).put("workspaceId", workspaceId).put("title", title.trim()).put("notes", notes)
+                    .put("dueDate", due.ifBlank { null } ?: JSONObject.NULL).put("priority", priority)
+                    .put("status", status.ifBlank { null } ?: JSONObject.NULL).put("statusId", statusId.ifBlank { null } ?: JSONObject.NULL)
+                val unchanged = statusId == task.field("statusId") && status == task.field("status")
+                if (!unchanged) payload.remove("completedAt")
+                r.edit("tasks", payload)
+                playDayoraSound(r.context, R.raw.dayora_confirm)
+                close()
+            }
+        }, modifier = Modifier.fillMaxWidth(), enabled = title.isNotBlank() && !action.busy) { Text("Save task") }
+        if (existing) {
+            OutlinedButton(openLinks, enabled = !action.busy, modifier = Modifier.fillMaxWidth()) { Text("Project and labels") }
+            TextButton({ deletion = true }, enabled = !action.busy) { Text("Delete task", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (deletion) DeleteConfirmation(title, action.busy, { deletion = false }) {
+        action.run { r.edit("tasks", task, delete = true); close() }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun CreateWorkspaceSheet(r: Repository, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("New workspace", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
-            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-            Button(onClick = { scope.launch { try { r.edit("workspaces", JSONObject().put("name", name.trim())); onDismiss() } catch (e: Exception) { error = e.message ?: "Could not create workspace" } } }, enabled = name.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Create") }
+private data class Links(val projects: List<JSONObject>, val labels: List<JSONObject>, val assigned: Set<String>)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskLinks(r: Repository, workspaceId: String, task: JSONObject, close: () -> Unit) {
+    val id = task.getString("id")
+    val root = "/api/workspaces/$workspaceId"
+    val action = rememberPageAction()
+    val result = workspaceResult(r) {
+        coroutineScope {
+            val projects = async { r.getRecords("$root/projects") }
+            val labels = async { r.getRecords("$root/labels") }
+            val assigned = async { r.getRecords("/api/tasks/$id/labels").map { it.getString("id") }.toSet() }
+            Links(projects.await(), labels.await(), assigned.await())
+        }
+    }
+    var project by rememberSaveable { mutableStateOf(task.field("projectId")) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(result.data?.assigned) { result.data?.let { selected = it.assigned } }
+    FeatureSheet("Project and labels", action, close) {
+        WorkspaceStatus(result)
+        result.data?.let { data ->
+            RecordPicker("Project", data.projects.filter { !it.optBoolean("archived") || it.field("id") == project }, project, { project = it }, "name")
+            FilledTonalButton({
+                action.run {
+                    val route = "/api/tasks/$id/project?baseRevision=${task.getLong("revision")}"
+                    r.workspaceMutation("PUT", route, JSONObject().put("projectId", project.ifBlank { null } ?: JSONObject.NULL))
+                    r.schedule()
+                    close()
+                }
+            }, enabled = project != task.field("projectId") && !action.busy) { Text("Save project") }
+            HorizontalDivider()
+            Text("Task labels", style = MaterialTheme.typography.titleMedium)
+            if (data.labels.isEmpty()) Text("Create labels in Workspace settings.")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                data.labels.forEach { label ->
+                    val key = label.getString("id")
+                    FilterChip(key in selected, { selected = if (key in selected) selected - key else selected + key }, { Text(label.field("name")) })
+                }
+            }
+            FilledTonalButton({
+                action.run {
+                    r.workspaceMutation("PUT", "/api/tasks/$id/labels", JSONObject().put("labelIds", JSONArray(selected.toList())))
+                    close()
+                }
+            }, enabled = selected != data.assigned && !action.busy) { Text("Save labels") }
         }
     }
 }

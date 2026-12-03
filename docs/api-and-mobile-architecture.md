@@ -1,20 +1,16 @@
 # Dayora API & Mobile Implementation Guide
 
-Dokumen panduan arsitektur, flow data, endpoint REST, realtime contract, serta spesifikasi klien Android native (Kotlin / Jetpack Compose).
+Dokumen panduan arsitektur, flow data, endpoint REST, invalidasi FCM, serta spesifikasi klien Android native (Kotlin / Jetpack Compose).
 
 ---
 
 ## 1. Perubahan Arsitektur (Changelog)
 
-- **Offline Sync Android (backend contract)**: Device-scoped `/api/sync/bootstrap?deviceId={uuid}`, `/api/sync/pull?deviceId={uuid}&cursor={n}&limit=500`, `POST /api/sync/push`. Device didaftarkan oleh bootstrap. Push body `{deviceId,operations:[{operationId,entityType,entityId,baseRevision,action,payload}]}`; action `UPSERT|DELETE`. Batch atomic, idempotent per operation ID, stale revision `409`. Pull/bootstrap response `{cursor,changes:[{cursor,entityType,entityId,revision,deleted,payload}],hasMore}`. Account comes from session, never request body. Supported push: `TASK`, `CALENDAR_EVENT`, `WORKSPACE` (create/rename), `SETTINGS`, `FOCUS_SESSION` (create/update; no delete). Pull also includes `TIME_ENTRY` read-only. This contract does not yet provide full write sync for time entries or workspace deletion; do not describe offline sync as complete.
-- **REST CRUD**: Web memakai endpoint REST `/api/*` tanpa offline task queue. Android native direncanakan memakai API yang sama; belum ada implementasi Android dalam repo.
-- **Database Bersih (Liquibase `014-remove-offline-sync`)**:
-  - Menghapus tabel: `device`, `sync_operation_receipt`, `change_log`, `sync_cursor_counter`.
-  - Membuat tabel: `account_event_counter` (hanya pencatat sequence event per akun).
-  - Menyimpan tabel domain inti: `app_user`, `workspace`, `task`, `calendar_event`, `focus_session`, `time_entry`, `account_settings`.
-- **Realtime Invalidation-Only**:
-  - WebSocket `/ws/events` mengirim sinyal invalidasi: `{"type":"INVALIDATE","cursor":<number>}`.
-  - Sinyal ini **hanya pemicu refetch** via REST; tidak lagi menyediakan replay payload offline.
+- **Offline sync** memakai `GET /api/sync/bootstrap?deviceId={uuid}`, `GET /api/sync/pull?deviceId={uuid}&cursor={n}&limit=500`, dan `POST /api/sync/push`. Bootstrap mendaftarkan perangkat. Push menerima `{deviceId,operations:[{operationId,entityType,entityId,baseRevision,action,payload}]}`. Batch atomik, retry memakai operation ID yang sama, dan konflik revisi menghasilkan HTTP 409. Pull dan bootstrap mengembalikan `{cursor,changes:[{cursor,entityType,entityId,revision,deleted,payload}],hasMore}`. Akun berasal dari sesi.
+- **Entity push** mencakup `TASK`, `CALENDAR_EVENT`, `PROJECT`, `HABIT`, `HABIT_LOG`, `NOTE`, `WORKSPACE` untuk buat atau ubah nama, dan `SETTINGS`. Perubahan sesi fokus memakai Focus API dan catatan manual memakai Time Entries API. `FOCUS_SESSION` dan `TIME_ENTRY` tersedia saat bootstrap dan pull.
+- **REST** melayani Web dan implementasi Android native. Dukungan tiap entity di klien dapat berbeda.
+- **Database** memakai [baseline Liquibase](../backend/README.md#baseline-database). Calendar menerima Time Block dan project opsional. Time Entry menyimpan hasil Focus serta waktu manual.
+- **Invalidasi via FCM**: Pesan data FCM memicu sync atau refetch REST. Mutasi sync yang menyimpan perubahan langsung mengirim satu invalidasi setelah batch commit. Klien melakukan reconciliation saat aktif kembali karena pesan dapat terlewat.
 
 ---
 
@@ -24,11 +20,12 @@ Dokumen panduan arsitektur, flow data, endpoint REST, realtime contract, serta s
 - `GET /api/auth/csrf`: Mendapatkan token CSRF (`{headerName: string, token: string}`).
 - `POST /api/auth/login`: Form-encoded body `username` dan `password`.
   - Header: `[csrf.headerName]: [csrf.token]`
-  - Response sukses: `204 No Content`. Session memakai cookie; atribut cookie bergantung konfigurasi deployment.
+  - Respons sukses `204 No Content`. Cookie persisten `SESSION` menunjuk ke sesi di PostgreSQL.
 - `GET /api/auth/me`: Mengembalikan detail user yang sedang login (`{id: UUID}`).
-- `POST /api/auth/logout`: Menghapus session server.
+- `POST /api/auth/activity` memperbarui masa aktif 24 jam untuk sesi perangkat setelah aktivitas pengguna. Endpoint memerlukan cookie sesi dan header CSRF.
+- `POST /api/auth/logout` hanya menghapus sesi perangkat yang dipakai oleh permintaan.
 
-> **Catatan Android:** Android native menggunakan HTTP Client (seperti Retrofit/Ktor) dengan persistence Cookie jar (`CookieManager` / OkHttp `CookieJar`) untuk menyimpan `JSESSIONID`. Sertakan header CSRF pada setiap request mutasi (`POST`, `PUT`, `DELETE`).
+Android menyimpan cookie `SESSION` melalui penyimpanan terenkripsi dengan Android Keystore dan mengirim header CSRF untuk setiap mutasi. Web memakai cookie `HttpOnly` yang disimpan browser. Pembukaan aplikasi atau tab serta interaksi pengguna di foreground memperbarui masa aktif sesi bila masih sah. Polling Focus, FCM, dan sinkronisasi background tidak memperbarui masa aktif pengguna.
 
 ---
 
@@ -52,6 +49,8 @@ Model:
   "title": "string (maks 240 char)",
   "notes": "string (opsional, maks 10000 char)",
   "status": "TODO | IN_PROGRESS | DONE | CANCELED",
+  "statusId": "UUID status kustom di workspace",
+  "projectId": "UUID (opsional)",
   "priority": "NONE | LOW | MEDIUM | HIGH",
   "dueDate": "YYYY-MM-DD (opsional)",
   "completedAt": "ISO-8601 Instant (opsional)",
@@ -63,6 +62,7 @@ Model:
 - `POST /api/tasks`: Create task baru (status default: `TODO`, priority: `NONE`).
 - `PUT /api/tasks/{id}?baseRevision={revision}`: Update task.
   - Jika `baseRevision` tidak cocok dengan server, mengembalikan HTTP `409 Conflict`. Klien harus me-reload data terbaru.
+- `PUT /api/tasks/{id}/project?baseRevision={revision}`: Tetapkan project melalui `{"projectId":"UUID"}` atau lepas dengan `{"projectId":null}`.
 - `DELETE /api/tasks/{id}?baseRevision={revision}`: Hapus task.
 
 ### B. Planner & Calendar (`/api/calendar`)
@@ -72,6 +72,8 @@ Model:
   "id": "UUID",
   "workspaceId": "UUID",
   "taskId": "UUID (opsional)",
+  "projectId": "UUID project di workspace yang sama (opsional)",
+  "kind": "EVENT | TIME_BLOCK",
   "title": "string (maks 240 char)",
   "startsAt": "ISO-8601 Instant",
   "endsAt": "ISO-8601 Instant (harus > startsAt)",
@@ -83,7 +85,7 @@ Model:
 ```
 
 - `GET /api/calendar?from={iso}&to={iso}&workspaceId={uuid}`: Mengambil agenda dalam rentang waktu.
-- `POST /api/calendar`: Buat jadwal/time block baru.
+- `POST /api/calendar`: Buat jadwal atau time block. Create tanpa `kind` memakai `EVENT`.
 - `PUT /api/calendar/{id}?baseRevision={revision}`: Update jadwal (menolak `409 Conflict` jika revisi beda).
 - `DELETE /api/calendar/{id}?baseRevision={revision}`: Hapus event.
 
@@ -124,7 +126,7 @@ Model:
 - `POST /api/focus/{id}/complete`: Selesaikan sesi aktif.
 - `POST /api/focus/{id}/cancel`: Batalkan sesi aktif.
 - `POST /api/focus/{id}/next`: Pindah ke fase Pomodoro berikutnya (Focus → Short Break → Long Break).
-- `GET /api/focus/history?workspaceId={uuid}`: Riwayat sesi selesai.
+- `GET /api/focus/history?workspaceId={uuid}`: Riwayat sesi di workspace, termasuk sesi aktif, dijeda, selesai, dan dibatalkan.
 
 ### D. Settings (`/api/settings`)
 - `GET /api/settings`: Mengambil preferensi pengguna (Pomodoro durations, sound, appearance theme & accent).
@@ -145,18 +147,11 @@ Model:
 
 ---
 
-## 5. Kontrak Realtime (WebSocket)
+## 5. Invalidasi lintas perangkat via FCM
 
-- **URL:** `ws://<host>/ws/events` (atau `wss://`)
-- **Autentikasi:** Menggunakan session cookie `JSESSIONID`.
-- **Payload Diterima Klien:**
-  ```json
-  {"type": "INVALIDATE", "cursor": 12}
-  ```
-- **Alur Klien Saat Menerima INVALIDATE:**
-  1. Catat `cursor`.
-  2. Panggil ulang REST API terkait (misal: `GET /api/tasks`, `GET /api/focus/current`).
-  3. Perbarui state UI. Tidak ada operasi merge kompleks atau parsing data diff.
+- FCM data-only message menjadi pemicu refresh/sync.
+- Klien mengambil state kanonis melalui REST/sync; payload FCM bukan sumber data.
+- FCM tidak menjamin delivery; klien wajib melakukan reconciliation saat aplikasi aktif.
 
 ---
 
@@ -183,7 +178,7 @@ Model:
    - App blocking masih roadmap, belum diimplementasikan. `UsageStatsManager` hanya menyediakan informasi penggunaan, bukan API pemblokiran. Evaluasi AccessibilityService sesuai izin eksplisit pengguna, kebijakan Google Play, batas OS; jangan menjanjikan pemblokiran absolut.
    - Evaluasi `AlarmManager.setExactAndAllowWhileIdle()` sesuai izin exact alarm dan kebijakan versi Android. Tidak menjamin alarm ketika aplikasi force-stop; perlu pengujian perangkat nyata.
    - Sinkronkan progress timer ke server via `POST /api/focus/{id}/complete` atau `next`.
-4. **WebSocket Listener:**
-   - Buat koneksi OkHttp WebSocket ke `/ws/events`.
-   - Pada saat event `INVALIDATE`, picu `viewModel.refresh()`.
-   - Tangani auto-reconnect dengan backoff exponential saat koneksi putus.
+4. **FCM Listener:**
+   - Daftarkan token perangkat melalui `/api/push/token`.
+   - Saat pesan invalidasi diterima, ambil ulang state melalui REST/sync.
+   - Refresh saat kembali ke foreground untuk memulihkan pesan yang terlewat.

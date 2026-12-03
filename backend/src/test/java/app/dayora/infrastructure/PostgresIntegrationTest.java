@@ -26,9 +26,14 @@ class PostgresIntegrationTest {
         assertNotEquals("integration-password", user.passwordHash());
     }
 
-    @Test void offlineSyncTablesRemoved() {
+    @Test void activeDomainAndInfrastructureTablesArePresent() {
         for (String table : new String[]{"device", "sync_operation_receipt", "change_log", "sync_cursor_counter"})
             assertNull(jdbc.queryForObject("select to_regclass(?)", String.class, table));
-        assertNotNull(jdbc.queryForObject("select to_regclass('account_event_counter')", String.class));
+        for (String table : new String[]{"app_user", "external_identity", "account_settings", "account_event_counter",
+            "workspace", "project", "task", "task_status", "label", "task_label", "calendar_event", "note",
+            "focus_session", "time_entry", "habit", "habit_log", "habit_goal", "habit_reminder", "sync_device", "sync_receipt", "sync_entity",
+            "sync_change", "spring_session", "spring_session_attributes", "push_device_token",
+            "wear_device", "wear_pairing_token", "wear_command"})
+            assertNotNull(jdbc.queryForObject("select to_regclass(?)", String.class, table), table);
     }
 }

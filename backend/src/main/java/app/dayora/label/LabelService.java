@@ -1,6 +1,6 @@
 package app.dayora.label;
 
-import app.dayora.realtime.AccountEvents;
+import app.dayora.push.AccountEvents;
 import app.dayora.task.application.TaskService;
 import app.dayora.workspace.WorkspaceService;
 import java.util.*;

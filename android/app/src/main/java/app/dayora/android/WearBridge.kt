@@ -46,7 +46,7 @@ class WearBridge(private val context: Context) {
         val current = JSONObject(repository.request("GET", "/api/wear/state?timezone=$timezone"))
         val settings = JSONObject(repository.request("GET", "/api/settings")).optJSONObject("settings")?.optJSONObject("pomodoro")
         android.util.Log.d("DayoraWear", "Pushing state to $node: session=${current.optJSONObject("session")?.optString("state") ?: "none"}, completedToday=${current.optInt("completedToday")}")
-        send(node, "/dayora/state", current.put("pomodoro", settings ?: JSONObject()).put("account", account))
+        send(node, "/dayora/state", current.put("pomodoro", settings ?: JSONObject()).put("serverNow", repository.focusNowMs()).put("account", account))
     }
     suspend fun syncConnected() {
         if (!repository.authenticated.value) return

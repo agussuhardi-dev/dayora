@@ -12,3 +12,12 @@ fun focusTimer(duration: Long, savedElapsed: Long, runningSinceMs: Long?, nowMs:
     val elapsed = (savedElapsed.coerceAtLeast(0) + (runningSinceMs?.let { ((nowMs - it).coerceAtLeast(0) / 1000) } ?: 0)).coerceAtMost(total)
     return FocusTimer(elapsed, total - elapsed, elapsed.toFloat() / total)
 }
+
+fun formatFocusCounter(seconds: Long, countUp: Boolean): String {
+    val minutes = if (countUp) seconds / 60 % 60 else seconds / 60
+    val tail = "${minutes.toString().padStart(2,'0')}:${(seconds % 60).toString().padStart(2,'0')}"
+    return if (countUp) "${(seconds / 3600).toString().padStart(2,'0')}:$tail" else tail
+}
+
+fun localFocusDeadline(runningSinceMs: Long, duration: Long, elapsed: Long, clockOffsetMs: Long): Long =
+    runningSinceMs + (duration - elapsed).coerceAtLeast(0) * 1000 - clockOffsetMs

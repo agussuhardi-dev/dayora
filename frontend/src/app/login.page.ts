@@ -34,6 +34,22 @@ import { MatInputModule } from '@angular/material/input';
 })
 export class LoginPage {
   username=''; password=''; busy=false; error=''; registered=false; showPassword=false;
-  constructor(private api:Api,private router:Router,route:ActivatedRoute){this.registered=route.snapshot.queryParamMap.get('registered')==='true';api.loadCsrf().subscribe({next:c=>api.csrf.set(c),error:()=>this.error='Unable to connect to the server.'});}
-  submit(){if(this.busy)return;this.error='';this.busy=true;this.api.login(this.username,this.password).subscribe({next:()=>this.router.navigateByUrl('/today'),error:()=>{this.error='Invalid username or password.';this.busy=false;}})}
+  constructor(private api:Api,private router:Router,route:ActivatedRoute){
+    this.registered=route.snapshot.queryParamMap.get('registered')==='true';
+    api.me(true).subscribe({
+      next:()=>void router.navigateByUrl('/today'),
+      error:error=>{if(error.status!==401)this.error='Unable to check your session. Try again when connected.';},
+    });
+  }
+  submit(){
+    if(this.busy)return;
+    this.error='';this.busy=true;
+    this.api.login(this.username,this.password).subscribe({
+      next:()=>this.router.navigateByUrl('/today'),
+      error:error=>{
+        this.error=error.status===401?'Invalid username or password.':'Unable to sign in. Check the connection and try again.';
+        this.busy=false;
+      },
+    });
+  }
 }

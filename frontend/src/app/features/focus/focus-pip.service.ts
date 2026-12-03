@@ -1,6 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom, timeout } from 'rxjs';
 import { Api, Focus } from '../../api';
+import { InvalidationService } from '../../invalidation.service';
+import { PushService } from '../../push.service';
 
 export interface PipRenderData { title:string; timer:string; mode:string; progress:number; isRunning:boolean }
 type Action = 'pause'|'resume'|'complete';
@@ -12,6 +15,7 @@ export class FocusPipService {
   readonly active = signal(false);
   readonly session = signal<Focus|null>(null);
   private api = inject(Api);
+  private readonly push = inject(PushService);
   private win?:Window;
   private card?:Document;
   private fallbackFrame?:HTMLIFrameElement;
@@ -26,11 +30,16 @@ export class FocusPipService {
   private title = 'Focus session';
   private titleTask?:string|null;
   private confirmation?:string;
-  private autoNext?:{id:string;at:number};
   private attempted?:string;
+  private refreshRequested = false;
   private lastPoll = 0;
+  private clockOffset = 0;
   private notifications = typeof Notification !== 'undefined' && Notification.permission === 'granted';
   private notified = new Set<string>();
+
+  constructor() {
+    inject(InvalidationService).invalidated.pipe(takeUntilDestroyed()).subscribe(()=>this.onOnline());
+  }
 
   // The legacy callbacks are sampled once only; navigation must not own this player.
   async open(initial:()=>PipRenderData, _onAction?:(action:Action)=>void):Promise<boolean> {
@@ -60,7 +69,11 @@ export class FocusPipService {
     return !this.fallback();
   }
 
-  private onOnline = () => { this.lastPoll=0; this.tick(); };
+  private onOnline = () => {
+    if(!this.active())return;
+    this.refreshRequested=true;
+    this.tick();
+  };
 
   private openFallback() {
     const frame = document.createElement('iframe');
@@ -99,8 +112,8 @@ export class FocusPipService {
   }
 
   private elapsed(f:Focus) {
-    const running=f.state==='RUNNING'&&f.runningSince ? Math.max(0,(Date.now()-Date.parse(f.runningSince))/1000) : 0;
-    return Math.max(0,Math.floor(f.activeDurationSeconds+(Number.isFinite(running)?running:0)));
+    const running=f.state==='RUNNING'&&f.runningSince ? Math.max(0,(Date.now()+this.clockOffset-Date.parse(f.runningSince))/1000) : 0;
+    return Math.min(f.durationSeconds,Math.max(0,Math.floor(f.activeDurationSeconds+(Number.isFinite(running)?running:0))));
   }
   private view():PipRenderData {
     const f=this.session();
@@ -134,7 +147,8 @@ export class FocusPipService {
   }
 
   private accept(f:Focus|null) {
-    if(this.session()?.id!==f?.id){this.confirmation=undefined;this.attempted=undefined;this.autoNext=undefined;}
+    if(this.session()?.id!==f?.id)this.attempted=undefined;
+    if(this.session()?.id!==f?.id||this.session()?.state!==f?.state)this.confirmation=undefined;
     this.session.set(f);
     if(this.titleTask!==f?.taskId){
       const previous=this.titleTask;this.titleTask=f?.taskId;
@@ -149,61 +163,63 @@ export class FocusPipService {
 
   private async recover() {
     if(this.pending||!this.active()||!this.api.online())return;
-    const generation=this.generation,known=this.session();this.pending=true;this.lastPoll=Date.now();this.render();
+    const generation=this.generation,sent=performance.now();
+    this.refreshRequested=false;
+    this.pending=true;this.lastPoll=Date.now();this.render();
     try {
-      const current=await firstValueFrom(this.api.currentFocus().pipe(timeout(10000)));
+      const state=await firstValueFrom(this.api.focusStatus().pipe(timeout(10000)));
       if(generation!==this.generation)return;
-      const f=current??(known?await firstValueFrom(this.api.focus(known.id).pipe(timeout(10000))):null);
-      if(generation!==this.generation)return;
-      this.accept(f);this.status=f?.state==='COMPLETED'?'Session finished.':f?'Synced with server.':'No active session.';
+      if(Number.isFinite(state.epochMillis))this.clockOffset=state.epochMillis-(Date.now()-(performance.now()-sent)/2);
+      const f=state.current??state.latest;
+      this.accept(f);this.status=f?.state==='COMPLETED'?'Session finished.':f?.state==='CANCELLED'?'Session cancelled.':f?.state==='PAUSED'?'Session paused.':f?'Synced with server.':'No active session.';
     } catch(e) {if(generation===this.generation)this.failed(e);}
     finally {if(generation===this.generation){this.pending=false;this.render();}}
   }
-  private failed(error:unknown) {
+  private failed(error:unknown, recheck=false) {
     if((error as {status?:number})?.status===401){this.close();return;}
+    if(recheck)this.refreshRequested=true;
     this.recovered=false;this.status='Server state unconfirmed. Refresh or wait for recovery.';
   }
 
-  private async action(action:Action,automatic=false) {
+  private async action(action:Action) {
     const f=this.session();
     if(!f||!this.available()||!['RUNNING','PAUSED'].includes(f.state)||(action==='pause'&&f.state!=='RUNNING')||(action==='resume'&&f.state!=='PAUSED'))return;
     const generation=this.generation;
-    this.pending=true;this.autoNext=undefined;this.render();
+    this.pending=true;this.render();
     try {
       const updated=await firstValueFrom(this.api.focusAction(f.id,action).pipe(timeout(10000)));
       if(generation!==this.generation)return;
       this.accept(updated);this.status=action==='complete'?'Session finished.':action==='pause'?'Session paused.':'Session resumed.';
-      if(action==='complete'){
-        if(automatic&&updated.mode==='POMODORO')this.autoNext={id:updated.id,at:Date.now()+3000};
-        this.notify();
-      }
-    } catch(e) {if(generation===this.generation)this.failed(e);}
+      if(action==='complete')this.notify();
+    } catch(e) {if(generation===this.generation)this.failed(e,true);}
     finally {if(generation===this.generation){this.pending=false;this.render();}}
   }
   private async next() {
     const f=this.session();if(!f||!this.available()||f.state!=='COMPLETED'||f.mode!=='POMODORO')return;
-    const generation=this.generation;this.pending=true;this.autoNext=undefined;this.render();
+    const generation=this.generation;this.pending=true;this.render();
     try {
-      // Re-read before transitioning: another client may already have advanced.
-      const current=await firstValueFrom(this.api.currentFocus().pipe(timeout(10000)));
+      const state=await firstValueFrom(this.api.focusStatus().pipe(timeout(10000)));
       if(generation!==this.generation)return;
-      const updated=current?.id===f.id&&current.state==='COMPLETED'
-         ? await firstValueFrom(this.api.nextFocus(f.id).pipe(timeout(10000)))
-         : current;
+      const updated=!state.current&&state.latest?.id===f.id&&state.latest.state==='COMPLETED'
+        ? await firstValueFrom(this.api.nextFocus(f.id).pipe(timeout(10000)))
+        : state.current??state.latest;
       if(generation!==this.generation)return;
-      this.accept(updated);this.status='Next phase started.';
-    } catch(e){if(generation===this.generation)this.failed(e);}
+      this.accept(updated);this.status=updated?.state==='RUNNING'?'Next phase started.':'Synced with server.';
+    } catch(e){if(generation===this.generation)this.failed(e,true);}
     finally{if(generation===this.generation){this.pending=false;this.render();}}
   }
   private tick() {
     if(!this.active())return;
     this.render();
-    if(this.pending)return;
-    if(!this.recovered||Date.now()-this.lastPoll>=10000){void this.recover();return;}
+    if(this.pending||!this.api.online())return;
+    const needsFallback=!this.push.focusReady()||!this.recovered;
+    if(this.refreshRequested||(needsFallback&&Date.now()-this.lastPoll>=10000)){
+      void this.recover();
+      return;
+    }
     const f=this.session();
-    if(this.autoNext&&this.autoNext.id===f?.id&&Date.now()>=this.autoNext.at){void this.next();return;}
     if(f?.state==='RUNNING'&&this.elapsed(f)>=f.durationSeconds&&this.attempted!==f.id&&this.available()){
-      this.attempted=f.id;void this.action('complete',true);
+      this.attempted=f.id;void this.recover();
     }
   }
   enableNotifications():void { void this.requestNotifications(); }
@@ -258,6 +274,6 @@ export class FocusPipService {
     const w=this.win;this.win=undefined;w?.close();
     this.fallbackFrame?.remove();this.fallbackFrame=undefined;this.card=undefined;this.cleanVideo();
     this.fallback.set(false);this.session.set(null);this.title='Focus session';this.titleTask=undefined;
-    this.pending=false;this.recovered=false;this.confirmation=undefined;this.autoNext=undefined;this.attempted=undefined;this.status='';this.notifications=false;this.notified.clear();
+    this.pending=false;this.recovered=false;this.refreshRequested=false;this.confirmation=undefined;this.attempted=undefined;this.status='';this.notifications=false;this.notified.clear();
   }
 }

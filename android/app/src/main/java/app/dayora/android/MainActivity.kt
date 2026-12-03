@@ -3,22 +3,16 @@ package app.dayora.android
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
-import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -33,9 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +46,33 @@ private val DayoraPeach=Color(0xFFFFE7DA)
 private val GlassBorder=Color.White.copy(alpha=.42f)
 private val DefaultBackend=BuildConfig.DAYORA_API_URL
 
-class MainActivity:ComponentActivity(){private val repository by lazy{Repository.get(applicationContext)};private var foregroundToken by mutableIntStateOf(0);private var focusEvent by mutableIntStateOf(0);private var blockerEnabled by mutableStateOf(false);private fun consumeFocusIntent(i:Intent){if(i.getBooleanExtra("openToday",false))focusEvent++};override fun onCreate(b:Bundle?){super.onCreate(b);DeviceOwnerFocus.recover(this);blockerEnabled=FocusBlockerService.enabled(this);consumeFocusIntent(intent);setContent{DayoraTheme{App(repository,foregroundToken,focusEvent,blockerEnabled)}}};override fun onNewIntent(i:Intent){super.onNewIntent(i);setIntent(i);consumeFocusIntent(i)};override fun onResume(){super.onResume();blockerEnabled=FocusBlockerService.enabled(this);applyKeepScreenOn()};override fun onStart(){super.onStart();foregroundToken++;repository.setForeground(true)};override fun onStop(){repository.setForeground(false);super.onStop()};fun applyKeepScreenOn(){if(getSharedPreferences("visual-accessibility",0).getBoolean("keepScreenOn",false))window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}}
+class MainActivity : ComponentActivity() {
+ private val repository by lazy { Repository.get(applicationContext) }
+ private var foregroundToken by mutableIntStateOf(0)
+ private var focusEvent by mutableIntStateOf(0)
+ private var habitEvent by mutableIntStateOf(0)
+ private var blockerEnabled by mutableStateOf(false)
+ private fun consumeNotification(intent: Intent) {
+  if (intent.getBooleanExtra("openToday", false)) focusEvent++
+  if (intent.getBooleanExtra("openHabits", false) || intent.getStringExtra("type") == "habit_reminder") habitEvent++
+ }
+ override fun onCreate(state: Bundle?) {
+  super.onCreate(state)
+  DeviceOwnerFocus.recover(this)
+  blockerEnabled = FocusBlockerService.enabled(this)
+  consumeNotification(intent)
+  setContent { DayoraTheme { App(repository, foregroundToken, focusEvent, blockerEnabled, habitEvent) } }
+ }
+ override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); consumeNotification(intent) }
+ override fun onResume() { super.onResume(); blockerEnabled = FocusBlockerService.enabled(this); applyKeepScreenOn() }
+ override fun onStart() { super.onStart(); foregroundToken++; repository.setForeground(true) }
+ override fun onStop() { repository.setForeground(false); super.onStop() }
+ override fun onUserInteraction() { super.onUserInteraction(); repository.recordSessionActivity() }
+ fun applyKeepScreenOn() {
+  if (getSharedPreferences("visual-accessibility", 0).getBoolean("keepScreenOn", false)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+  else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+ }
+}
 
 @Composable fun DayoraTheme(content: @Composable () -> Unit){
  val r=Repository.get(LocalContext.current);val appearance by r.appearance.collectAsState();val dark=appearance.first=="dark"||(appearance.first=="system"&&androidx.compose.foundation.isSystemInDarkTheme());val accent=runCatching{Color(android.graphics.Color.parseColor(appearance.second))}.getOrDefault(DayoraPurple)
@@ -63,120 +80,218 @@ class MainActivity:ComponentActivity(){private val repository by lazy{Repository
 }
 
 data class Destination(val label:String,val icon:ImageVector)
-private val destinations=listOf(Destination("Today",Icons.Filled.SpaceDashboard),Destination("Tasks",Icons.Filled.Checklist),Destination("Planner",Icons.Filled.CalendarToday),Destination("Settings",Icons.Filled.Settings))
+private val destinations = listOf(
+ Destination("Today", Icons.Filled.SpaceDashboard), Destination("Tasks", Icons.Filled.Checklist),
+ Destination("Planner", Icons.Filled.CalendarToday), Destination("Habits", Icons.Filled.Repeat),
+ Destination("More", Icons.Filled.MoreHoriz)
+)
+private val workspacePages = setOf("Notes", "Projects", "Analytics", "Time entries", "Settings", "Workspace settings")
+private val photoPages = setOf("Tasks", "Planner", "Habits", "Notes", "Projects", "Analytics", "Time entries", "Workspace settings", "Sessions")
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun App(r:Repository, foregroundToken:Int, focusEvent:Int=0, blockerEnabled:Boolean=true){
+@Composable
+fun App(r: Repository, foregroundToken: Int, focusEvent: Int = 0, blockerEnabled: Boolean = true, habitEvent: Int = 0) {
  val tick by r.changed.collectAsState()
+ val auth by r.authenticated.collectAsState()
  var workspaces by remember { mutableStateOf(emptyList<JSONObject>()) }
- var workspaceId by remember { mutableStateOf(r.context.getSharedPreferences("workspace",0).getString("selectedId", "").orEmpty()) }
+ var workspaceId by remember { mutableStateOf(r.context.getSharedPreferences("workspace", 0).getString("selectedId", "").orEmpty()) }
  var switching by remember { mutableStateOf(false) }
- var workspaceError by remember { mutableStateOf("") }
- LaunchedEffect(tick) {
-  try {
-   workspaces = r.list("workspaces")
-   if (workspaces.none { it.optString("id") == workspaceId }) {
-    workspaceId = workspaces.firstOrNull()?.optString("id").orEmpty()
-    r.context.getSharedPreferences("workspace",0).edit().putString("selectedId",workspaceId).apply()
-   }
-   workspaceError = ""
-  } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-  catch (e: Exception) { workspaceError = "Could not load workspaces" }
+ var creating by remember { mutableStateOf(false) }
+ var name by remember { mutableStateOf("") }
+ val workspaceAction = rememberPageAction()
+ var page by rememberSaveable { mutableStateOf("Today") }
+ var lastForegroundToken by remember { mutableIntStateOf(0) }
+
+ fun open(next: String) {
+  if (page != next) playDayoraSound(r.context, R.raw.dayora_switch)
+  page = next
  }
- if (switching) ModalBottomSheet(onDismissRequest = { switching = false }) {
+
+ LaunchedEffect(tick, auth) {
+  if (!auth) { workspaces = emptyList(); return@LaunchedEffect }
+  workspaces = r.list("workspaces")
+  if (workspaces.isNotEmpty() && workspaces.none { it.field("id") == workspaceId }) {
+   workspaceId = workspaces.first().field("id")
+   r.context.getSharedPreferences("workspace", 0).edit().putString("selectedId", workspaceId).apply()
+  }
+ }
+ LaunchedEffect(auth, focusEvent) { if (auth && focusEvent > 0) page = "Today" }
+ LaunchedEffect(auth, habitEvent) { if (auth && habitEvent > 0) page = "Habits" }
+ LaunchedEffect(auth) {
+  if (!auth) FocusForegroundService.configureBackground(r.context, false)
+  else if (r.context.getSharedPreferences("focus", 0).getBoolean("alwaysBackground", false)) {
+   try { FocusForegroundService.configureBackground(r.context, true) }
+   catch (e: Exception) { android.util.Log.w("Dayora", "Could not restore background service", e) }
+  }
+ }
+ LaunchedEffect(auth, foregroundToken) {
+  if (auth && foregroundToken > lastForegroundToken) {
+   lastForegroundToken = foregroundToken
+   if (page == "Today") r.invalidateWorkspace()
+  }
+ }
+ androidx.activity.compose.BackHandler(auth && page != "Today") {
+  page = when (page) { in workspacePages -> "More"; else -> "Today" }
+ }
+
+ if (auth && switching) ModalBottomSheet(onDismissRequest = { if (!workspaceAction.busy) switching = false }) {
   Text("Choose workspace", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge)
   LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-   items(workspaces, key = { it.optString("id") }) { workspace ->
-    val selected = workspace.optString("id") == workspaceId
-    Surface(onClick = {
-     workspaceId = workspace.optString("id")
-     r.context.getSharedPreferences("workspace",0).edit().putString("selectedId",workspaceId).apply()
+   items(workspaces, key = { it.field("id") }) { workspace ->
+    val selected = workspace.field("id") == workspaceId
+    Surface(enabled = !workspace.optBoolean("_pending"), onClick = {
+     workspaceId = workspace.field("id")
+     r.context.getSharedPreferences("workspace", 0).edit().putString("selectedId", workspaceId).apply()
      r.changed.value++
      switching = false
     }, modifier = Modifier.fillMaxWidth()) {
-     ListItem(headlineContent = { Text(workspace.optString("name")) }, leadingContent = { Icon(Icons.Filled.Workspaces,null) }, trailingContent = { if(selected) Icon(Icons.Filled.Check,"Selected") })
+     ListItem(headlineContent = { Text(workspace.field("name")) }, leadingContent = { Icon(Icons.Filled.Workspaces, null) },
+         supportingContent = { if (workspace.optBoolean("_pending")) Text("Waiting to sync") },
+         trailingContent = { if (selected) Icon(Icons.Filled.Check, "Selected") })
+    }
+   }
+   item {
+    TextButton({ switching = false; creating = true; name = ""; workspaceAction.error = "" }, Modifier.padding(horizontal = 16.dp)) {
+     Icon(Icons.Filled.Add, null); Text("New workspace")
     }
    }
   }
-  if(workspaceError.isNotEmpty()) Text(workspaceError, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
   Spacer(Modifier.height(24.dp))
  }
+ if (auth && creating) FeatureSheet("New workspace", workspaceAction, { creating = false }) {
+  OutlinedTextField(name, { name = it.take(120) }, Modifier.fillMaxWidth(), label = { Text("Workspace name") }, singleLine = true)
+  Button({
+   workspaceAction.run {
+    r.edit("workspaces", JSONObject().put("name", name.trim()))
+    creating = false
+   }
+  }, enabled = !workspaceAction.busy && name.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Create workspace") }
+ }
 
- val auth by r.authenticated.collectAsState();var page by rememberSaveable{mutableStateOf("Today")};var lastForegroundToken by remember{mutableIntStateOf(0)}
- LaunchedEffect(auth,focusEvent){if(auth&&focusEvent>0)page="Today"}
-  LaunchedEffect(auth){if(!auth)FocusForegroundService.configureBackground(r.context,false) else if(r.context.getSharedPreferences("focus",0).getBoolean("alwaysBackground",false))try{FocusForegroundService.configureBackground(r.context,true)}catch(e:Exception){android.util.Log.w("Dayora","Could not restore background service",e)}}
-  LaunchedEffect(auth,foregroundToken){if(auth&&foregroundToken>lastForegroundToken){lastForegroundToken=foregroundToken;try{if(r.list("focus").any{it.optString("state")=="RUNNING"&&it.optString("phase")=="FOCUS"&&it.optString("runningSince").isNotBlank()&&it.optLong("durationSeconds")>it.optLong("activeDurationSeconds")})page="Today"}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(e:Exception){android.util.Log.w("Dayora","Could not check running session",e)}}}
- if(!auth)Login(r) else if(!blockerEnabled) AppBlockRequired() else Scaffold(containerColor=MaterialTheme.colorScheme.background,topBar={
-  val title = if(page == "Sessions") "Focus history" else page
-  CenterAlignedTopAppBar(title={ Text(title, style=MaterialTheme.typography.titleLarge) }, navigationIcon={ Icon(painterResource(R.drawable.ic_notification), "Dayora", Modifier.padding(start=16.dp).size(28.dp), tint=MaterialTheme.colorScheme.primary) }, actions={
-   val name = workspaces.firstOrNull { it.optString("id") == workspaceId }?.optString("name") ?: "Workspace"
-   TextButton(onClick={ switching=true }, enabled=workspaces.isNotEmpty()) { Icon(Icons.Filled.Workspaces,null,Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(name, maxLines=1); Icon(Icons.Filled.ExpandMore,null) }
-  })
- },bottomBar={DayoraBottomBar(page,onSelect={page=it})}){padding->Crossfade(page,label="page"){selected->Box(Modifier.fillMaxSize().padding(padding)){when(selected){"Today"->Today(r){page=it};"Tasks"->Tasks(r);"Sessions"->FocusSessionsScreen(r){page="Today"};"Planner"->PlannerScreen(r);else->SettingsScreen(r)}}}}
+ if (!auth) Login(r)
+ else Scaffold(
+  containerColor = MaterialTheme.colorScheme.background,
+  topBar = {
+   val label = workspaces.firstOrNull { it.field("id") == workspaceId }?.field("name") ?: "Workspace"
+   val title = if (page in photoPages) label else page
+   CenterAlignedTopAppBar(
+    title = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge) },
+    navigationIcon = {
+     if (page in workspacePages || page == "Sessions") IconButton({ page = if (page == "Sessions") "Today" else "More" }) {
+      Icon(Icons.Filled.ArrowBack, "Back")
+     } else Icon(painterResource(R.drawable.ic_notification), "Dayora", Modifier.padding(start = 16.dp).size(26.dp), tint = MaterialTheme.colorScheme.primary)
+    },
+    actions = {
+     IconButton({ switching = true }) { Icon(Icons.Filled.Workspaces, "Switch workspace · $label") }
+    }
+   )
+  },
+  bottomBar = { DayoraBottomBar(if (page in workspacePages) "More" else if (page == "Sessions") "Today" else page, ::open) }
+ ) { padding ->
+  Crossfade(page, modifier = Modifier.fillMaxSize().padding(padding), label = "page") { selected ->
+   key(workspaceId) {
+    when (selected) {
+     "Today" -> Today(r, ::open, blockerEnabled)
+     "Settings" -> SettingsScreen(r)
+     "More" -> MoreScreen(workspaces.firstOrNull { it.field("id") == workspaceId }?.field("name").orEmpty(), ::open)
+     else -> if (workspaceId.isBlank()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+      Button({ switching = true }) { Text("Choose workspace") }
+     } else when (selected) {
+      "Sessions" -> FocusSessionsScreen(r, workspaceId)
+      "Tasks" -> Tasks(r, workspaceId)
+      "Planner" -> PlannerScreen(r, workspaceId)
+      "Habits" -> HabitsScreen(r, workspaceId)
+      "Notes" -> NotesScreen(r, workspaceId)
+      "Projects" -> ProjectsScreen(r, workspaceId)
+      "Analytics" -> AnalyticsScreen(r, workspaceId) { open("Time entries") }
+      "Time entries" -> TimeEntriesScreen(r, workspaceId)
+      "Workspace settings" -> WorkspaceSettingsScreen(r, workspaceId)
+     }
+    }
+   }
+  }
+ }
 }
 
 @Composable
 private fun DayoraBottomBar(selected: String, onSelect: (String) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(28.dp),
-        color = Color.Transparent,
-        shadowElevation = 10.dp,
-        tonalElevation = 3.dp
-    ) {
-        Row(
-            Modifier.fillMaxWidth().selectableGroup().background(
-                Brush.linearGradient(listOf(colors.surface.copy(.98f), colors.primaryContainer.copy(.72f))),
-                RoundedCornerShape(28.dp)
-            ).padding(6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            destinations.forEach { destination ->
-                val active = selected == destination.label
-                val pillWidth by animateDpAsState(if (active) 104.dp else 52.dp, tween(360, easing = FastOutSlowInEasing), label = "nav-width")
-                val lift by animateDpAsState(if (active) (-2).dp else 0.dp, tween(300, easing = FastOutSlowInEasing), label = "nav-lift")
-                val scale by animateFloatAsState(if (active) 1.04f else 1f, tween(300, easing = FastOutSlowInEasing), label = "nav-scale")
-                val tint by animateColorAsState(if (active) colors.onPrimary else colors.onSurfaceVariant, tween(280, easing = FastOutSlowInEasing), label = "nav-tint")
-                Box(
-                    Modifier.offset(y = lift).width(pillWidth).height(50.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (active) colors.primary else Color.Transparent)
-                        .selectable(selected = active, onClick = { onSelect(destination.label) }, role = Role.Tab)
-                        .semantics { contentDescription = destination.label },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Icon(destination.icon, null, Modifier.size(22.dp).graphicsLayer(scaleX = scale, scaleY = scale), tint = tint)
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = active,
-                            enter = androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.expandHorizontally(tween(260)),
-                            exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.shrinkHorizontally(tween(180))
-                        ) {
-                            Text(destination.label, Modifier.padding(start = 6.dp), color = tint, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable private fun AppBlockRequired(){
- val context=LocalContext.current
- androidx.activity.compose.BackHandler(enabled=true) {}
- Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(28.dp),contentAlignment=Alignment.Center){
-  GlassCard(Modifier.fillMaxWidth()) {
-   Icon(Icons.Filled.Block,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(40.dp))
-   Text("Enable app blocking",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-   Text("Turn on Dayora in Android Accessibility settings to continue. This permission lets Dayora block selected apps during focus sessions.",color=MaterialTheme.colorScheme.onSurfaceVariant)
-   Button(onClick={context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))},modifier=Modifier.fillMaxWidth()) { Text("Open Accessibility settings") }
+ NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
+  destinations.forEach { destination ->
+   val active = selected == destination.label
+   val scale by animateFloatAsState(if (active) 1.1f else 1f, tween(200), label = "selected destination")
+   NavigationBarItem(
+    selected = active, onClick = { onSelect(destination.label) },
+    icon = { Icon(destination.icon, null, Modifier.graphicsLayer(scaleX = scale, scaleY = scale)) },
+    label = { Text(destination.label) }
+   )
   }
  }
 }
 
-@Composable fun Login(r:Repository){
- val debug=LocalContext.current.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE!=0;var url by rememberSaveable{mutableStateOf(DefaultBackend)};var user by rememberSaveable{mutableStateOf("")};var password by rememberSaveable{mutableStateOf("")};var register by rememberSaveable{mutableStateOf(false)};var error by remember{mutableStateOf("")};var busy by remember{mutableStateOf(false)};val scope=rememberCoroutineScope()
- Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(DayoraLilac.copy(.7f),MaterialTheme.colorScheme.background,DayoraMint.copy(.55f)))).padding(24.dp),contentAlignment=Alignment.Center){Card(Modifier.fillMaxWidth().widthIn(max=480.dp),shape=RoundedCornerShape(30.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface.copy(.94f)),elevation=CardDefaults.cardElevation(8.dp)){Column(Modifier.padding(28.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){Row(verticalAlignment=Alignment.CenterVertically){Icon(painterResource(R.drawable.ic_notification),null,Modifier.size(24.dp),tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text("dayora.",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleLarge)};Text(if(register)"Create your space." else "Make space for what matters.",style=MaterialTheme.typography.headlineLarge,modifier=Modifier.semantics{heading()});Text(if(register)"Start with one clear account." else "A calmer way to plan, focus, and finish.",color=MaterialTheme.colorScheme.onSurfaceVariant);if(debug)OutlinedTextField(url,{url=it},label={Text("Backend URL")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(user,{user=it},label={Text("Username")},singleLine=true,modifier=Modifier.fillMaxWidth());OutlinedTextField(password,{password=it},label={Text("Password")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth());if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall);Button({scope.launch{busy=true;error="";try{r.login(if(debug)url else DefaultBackend,user.trim(),password,register)}catch(e:Exception){error=e.message?:"Could not connect"}finally{busy=false}}},enabled=!busy&&user.isNotBlank()&&password.isNotBlank(),modifier=Modifier.fillMaxWidth().height(50.dp),shape=RoundedCornerShape(14.dp)){if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Text(if(register)"Create account" else "Sign in")};TextButton({register=!register;error=""},modifier=Modifier.align(Alignment.CenterHorizontally)){Text(if(register)"Already have an account? Sign in" else "New to Dayora? Create account")}}}}
+@Composable
+private fun MoreScreen(workspace: String, open: (String) -> Unit) {
+ val pages = listOf(
+  Triple("Notes", "Capture ideas and reference material", Icons.Filled.Description),
+  Triple("Projects", "Organize work and see task progress", Icons.Filled.FolderOpen),
+  Triple("Analytics", "Review focus time and completed work", Icons.Filled.Insights),
+  Triple("Time entries", "Review or add tracked time", Icons.Filled.EditCalendar),
+  Triple("Workspace settings", "Manage labels and task statuses", Icons.Filled.Workspaces),
+  Triple("Settings", "Customize Dayora, app blocking, and devices", Icons.Filled.Settings)
+ )
+ LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  if (workspace.isNotBlank()) item { PhotoHeader(R.drawable.dayora_workspace, workspace, "Workspace tools") }
+  items(pages) { (label, detail, icon) -> FeatureRow(icon, label, detail) { open(label) } }
+ }
+}
+
+@Composable
+fun Login(r: Repository) {
+ val debug = LocalContext.current.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+ var url by rememberSaveable { mutableStateOf(r.origin.ifBlank { DefaultBackend }) }
+ var user by rememberSaveable { mutableStateOf("") }
+ var password by remember { mutableStateOf("") }
+ var register by rememberSaveable { mutableStateOf(false) }
+ val action = rememberPageAction()
+ val sessionMessage by r.message.collectAsState()
+
+ LazyColumn(
+  Modifier.fillMaxSize().imePadding().safeDrawingPadding(),
+  contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.Center,
+  horizontalAlignment = Alignment.CenterHorizontally
+ ) {
+  item {
+   Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    PhotoHeader(R.drawable.dayora_morning, "Dayora", if (register) "Create your workspace" else "Personal productivity workspace")
+    GlassCard(Modifier.fillMaxWidth()) {
+     Text(if (register) "Create account" else "Sign in to Dayora", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+     if (debug) OutlinedTextField(url, { url = it }, label = { Text("Backend URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+     OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+     OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true,
+         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
+     if (sessionMessage.startsWith("Session expired")) Text(sessionMessage, style = MaterialTheme.typography.bodySmall)
+     if (action.error.isNotBlank()) Text(action.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+     Button({
+      action.run {
+       try { r.login(if (debug) url else DefaultBackend, user.trim(), password, register) }
+       catch (e: HttpFailure) {
+        if (e.status == 401) throw IllegalArgumentException("Check your username and password.")
+        if (e.status == 409) throw IllegalArgumentException("This username is already in use.")
+        throw e
+       }
+       password = ""
+      }
+     }, enabled = !action.busy && user.isNotBlank() && password.isNotBlank(), modifier = Modifier.fillMaxWidth().height(50.dp)) {
+      if (action.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+      else Text(if (register) "Create account" else "Sign in")
+     }
+     TextButton({ register = !register; action.error = "" }, modifier = Modifier.align(Alignment.CenterHorizontally), enabled = !action.busy) {
+      Text(if (register) "Already have an account? Sign in" else "New to Dayora? Create account")
+     }
+    }
+   }
+  }
+ }
 }
 
 @Composable fun PageHeader(eyebrow:String,title:String,subtitle:String){Column(verticalArrangement=Arrangement.spacedBy(7.dp)){Text(eyebrow.uppercase(),color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelSmall,fontWeight=FontWeight.ExtraBold);Text(title,style=MaterialTheme.typography.headlineLarge,modifier=Modifier.semantics{heading()});Text(subtitle,color=MaterialTheme.colorScheme.onSurfaceVariant)}}

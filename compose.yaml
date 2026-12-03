@@ -11,6 +11,8 @@ services:
       start_period: 30s
     environment:
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/dayora-firebase.json
+    group_add:
+      - "${FIREBASE_CREDENTIALS_GID:-10001}"
     volumes:
       - ${FIREBASE_CREDENTIALS_FILE:-./secrets/dayora-firebase.json}:/run/secrets/dayora-firebase.json:ro
     ports:

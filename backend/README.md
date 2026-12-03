@@ -4,10 +4,13 @@ Java 25, Spring Boot 4.2, Maven, PostgreSQL, Liquibase.
 
 ## Jalankan lokal
 
+Dari root repository, jalankan `./run.sh` dengan Java 25, Docker, Maven, dan dependensi npm yang sudah terpasang. Skrip memakai PostgreSQL lokal `dayora_fresh` pada `127.0.0.1:55432`. Liquibase menyiapkan skema saat backend mulai. Frontend berjalan di port 4200 setelah backend sehat di port 8080.
+
+Untuk memakai koneksi dari `DATABASE_URL`, `DATABASE_USERNAME`, dan `DATABASE_PASSWORD` di `.env`, jalankan `./run.sh --remote`. Pastikan database tersebut kosong atau sudah menggunakan baseline Liquibase yang sekarang. Mode ini menjalankan backend dan frontend lokal dengan database yang Anda tentukan.
+
+Untuk menjalankan backend saja dengan pengaturan dari `.env`, jalankan dari root repository.
+
 ```bash
-cp .env.example .env
-# Isi DATABASE_URL, DATABASE_USERNAME, DATABASE_PASSWORD.
-# Untuk DB remote, tidak perlu menjalankan PostgreSQL lokal.
 set -a; source .env; set +a
 cd backend
 mvn spring-boot:run
@@ -22,6 +25,58 @@ docker compose up -d
 
 `DAYORA_BOOTSTRAP_ADMIN_*` hanya membuat admin pertama bila username belum ada. Hapus environment variable sesudahnya. Jangan gunakan password contoh di deployment.
 
+## Baseline database
+
+Arahkan `DATABASE_URL` ke database PostgreSQL kosong untuk baseline ini. Database lokal yang pernah menjalankan changelog `001`–`029` bisa disimpan sebagai arsip. Baseline baru memakai riwayat Liquibase berbeda, sehingga gunakan database dev baru dan pindahkan data yang perlu dipertahankan secara terpisah. Backend menggunakan Liquibase untuk membuat skema dan Hibernate untuk memvalidasinya.
+
+| Pilar | Model dan aturan database |
+| --- | --- |
+| Plan | `calendar_event` menyimpan `EVENT` dan `TIME_BLOCK`. Keduanya dapat merujuk task dan project dalam workspace yang sama. Blok dapat overlap dan melewati tengah malam. Tampilan timetable menggunakan rentang event yang sama. |
+| Focus | `focus_session` memvalidasi state, fase, durasi, dan timestamp. Maksimum satu sesi berjalan atau dijeda per akun. Preferensi app blocking tetap di account settings. |
+| Track | `time_entry` menyimpan sumber `FOCUS` dan `MANUAL`. Sumber Focus wajib merujuk sesi dalam workspace yang sama dan hanya menghasilkan satu entry per sesi. Sumber Manual mengambil detik dari rentang input. |
+| Tasks | `task`, `task_status`, `label`, `task_label`, dan `project` menjaga prioritas, status pengguna, dan relasi dalam satu workspace. Trigger mempertahankan status yang dibaca klien lama. |
+| Habits | `habit` menyimpan jadwal, `habit_log` membatasi satu check-in per tanggal, dan `habit_goal` menyimpan perubahan target per minggu. Log dan target harus memiliki pemilik yang sama dengan habit. |
+| Workspace | `workspace` menjadi batas Project, Task, Calendar, Focus, Habit, dan Note. `note` menyimpan teks, revisi, dan penghapusan lunak. |
+
+Baseline terdiri dari lima changeset di `src/main/resources/db/changelog/changes`. Tabel sync, receipt, sesi login, token FCM, dan Wear dipertahankan. Trigger sync membuat snapshot atau tombstone dengan cursor per akun dalam transaksi yang sama dengan perubahan domain.
+
+Untuk memverifikasi skema, jalankan dengan Java 25 dan database test kosong.
+
+```bash
+DAYORA_POSTGRES_TEST=true DATABASE_URL=jdbc:postgresql://localhost:5432/dayora_test \
+  DATABASE_USERNAME=dayora DATABASE_PASSWORD=dayora-dev mvn test
+```
+
+> Jalankan perintah dari direktori `backend` dan gunakan kredensial database test setempat.
+
+## Calendar, time entry, dan sync
+
+- `POST /api/calendar` dan `PUT /api/calendar/{id}?baseRevision=N` menerima `kind` dengan nilai `EVENT` atau `TIME_BLOCK` serta `projectId` opsional. Create tanpa `kind` menghasilkan `EVENT`. Edit tanpa kedua field mempertahankan nilai sebelumnya. Kirim `kind` bersama `projectId: null` untuk melepas project. Operasi `CALENDAR_EVENT` di sync mengikuti aturan yang sama.
+- `GET /api/time-entries?from=<instant>&to=<instant>&workspaceId=<uuid>` memuat riwayat Focus dan Manual yang beririsan dengan rentang. `workspaceId` opsional.
+- `POST /api/time-entries` mencatat durasi manual dari `startedAt` dan `endedAt`, dengan `workspaceId` dan `taskId` opsional. `PUT` dan `DELETE /api/time-entries/{id}?baseRevision=N` berlaku untuk catatan manual. Focus API tetap mengelola hasil sesi.
+- `GET /api/analytics/summary` mengembalikan `manualSeconds` di samping metrik yang sudah ada. Detik manual dipotong pada batas rentang tanggal sesuai zona laporan. Durasi aktif Focus tetap dikelompokkan berdasarkan waktu mulai sesi karena data jeda tersimpan sebagai agregat.
+- `GET /api/analytics/daily?from=YYYY-MM-DD&to=YYYY-MM-DD&timezone=Asia/Makassar` mengembalikan metrik yang sama per tanggal, termasuk tanggal tanpa aktivitas. Rentang bersifat inklusif, maksimal 366 tanggal, dan bisa dibatasi ke satu `workspaceId`.
+- Sync push menerima `TASK`, `CALENDAR_EVENT`, `PROJECT`, `HABIT`, `HABIT_LOG`, `NOTE`, `WORKSPACE` (buat atau ubah nama), dan `SETTINGS`. `TIME_ENTRY` dan `FOCUS_SESSION` tersedia melalui bootstrap dan pull.
+- Penghapusan project lewat sync memakai `workspaceId` dan revisi project saat ini. Workspace milik akun yang keliru atau revisi usang menghasilkan HTTP 409. Penghapusan yang berhasil melepas project dari task aktif dan menerbitkan perubahan keduanya lewat pull.
+
+## Habit Goals
+
+Target mingguan bisa dibaca dan diubah melalui `/api/workspaces/{workspaceId}/habits/{habitId}/goal`.
+
+- `GET` mengembalikan `weekStart`, `weekEndExclusive`, `effectiveWeek`, `targetCount`, `completedCount`, dan `reached`. Parameter opsional `week=YYYY-MM-DD` memilih minggu yang memuat tanggal tersebut. Default memakai minggu berjalan di zona waktu akun.
+- `PUT` menerima body seperti `{"targetCount":3}` untuk menetapkan target minggu berjalan. Target berkisar dari 1 sampai 7. Field opsional `effectiveWeek` harus berupa tanggal Senin pada minggu berjalan atau berikutnya.
+- `DELETE` menonaktifkan target mulai minggu berjalan. Gunakan `?effectiveWeek=YYYY-MM-DD` untuk menjadwalkan penonaktifan. Target aktif atau nonaktif berlaku sampai ada perubahan berikutnya. Respons `GET` menampilkan `targetCount: null` saat target tidak aktif.
+
+Pekan berlangsung dari Senin sampai Minggu. Progres menghitung check-in berdasarkan tanggal log, termasuk check-in di luar jadwal habit yang sudah tercatat. Check-in bertanggal setelah hari ini di zona akun belum dihitung. Perubahan target tidak mengubah target minggu yang sudah berakhir. Penghapusan check-in langsung memperbarui jumlah progres. Target dikelola lewat REST, sedangkan check-in tetap dapat ditulis lewat REST dan sync.
+
+## Habit Reminders
+
+`GET`, `PUT`, dan `DELETE /api/workspaces/{workspaceId}/habits/{habitId}/reminder` membaca, menetapkan, dan menghapus pengingat. Body PUT seperti `{"localTime":"08:00"}` memakai waktu lokal dan zona akun. Pengingat hanya berlaku pada hari dalam jadwal habit yang aktif dan belum dicentang. Pengiriman FCM bersifat best-effort. Scheduler melewati jadwal yang tertinggal lebih dari 15 menit.
+
+## Notes
+
+`GET /api/notes?q=catatan+pekan&workspaceId=<uuid>` mencari judul dan isi. Semua kata pencarian harus cocok. Parameter workspace opsional dan pencarian dibatasi 100 hasil. Create dan update menerima `bodyFormat` dengan nilai `PLAIN_TEXT` atau `MARKDOWN`. Catatan baru default ke teks biasa dan update yang tidak mengirim format mempertahankan format sebelumnya. Server menyimpan sumber Markdown sebagai teks. Klien yang menampilkan pratinjau perlu merendernya secara aman. Sync `NOTE` menerima field yang sama, dan payload lama menggunakan teks biasa sebagai default.
+
 ## Docker deployment
 
 ```bash
@@ -31,19 +86,29 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-`compose.yaml` root membangun backend dan frontend. Frontend Nginx meneruskan `/api`, `/ws`, dan `/actuator` ke backend. Cloudflare Tunnel meneruskan traffic ke frontend internal pada `http://frontend:80`; atur Public Hostname di Cloudflare Tunnel ke service tersebut. Backend/frontend tidak dipublikasikan langsung ke host. Database eksternal diatur melalui `DATABASE_*`; tidak ada PostgreSQL container pada stack deploy ini.
+`compose.yaml` root membangun backend dan frontend. Frontend Nginx meneruskan `/api` dan `/actuator` ke backend. Cloudflare Tunnel meneruskan traffic ke frontend internal pada `http://frontend:80`; atur Public Hostname di Cloudflare Tunnel ke service tersebut. Backend/frontend tidak dipublikasikan langsung ke host. Database eksternal diatur melalui `DATABASE_*`; tidak ada PostgreSQL container pada stack deploy ini.
 
-FCM opsional: letakkan service-account JSON di luar repo, misalnya `/opt/dayora/secrets/firebase.json` dengan mode `600`, lalu set `FIREBASE_CREDENTIALS_FILE=/opt/dayora/secrets/firebase.json` dan `GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/dayora-firebase.json` di `.env`. File tersebut dipasang read-only ke container.
+FCM opsional. Simpan service-account JSON di luar repo dan isi `FIREBASE_CREDENTIALS_FILE` dengan lokasi file sumber. `deploy.sh` menempatkan file di direktori `secrets` privat pada server, lalu memasangnya secara read-only. Container backend mendapat izin baca melalui `FIREBASE_CREDENTIALS_GID`. Untuk menjalankan Compose secara manual, isi nilai tersebut dengan GID file dan pastikan grup memiliki izin baca.
 
 - `GET /actuator/health`
 - `GET /api/auth/csrf`
 - `POST /api/auth/login` — form fields `username`, `password`, dengan header CSRF.
 - `GET /api/auth/me`
+- `POST /api/auth/activity` memperbarui masa aktif sesi perangkat dan cookie `SESSION` dengan header CSRF.
+- `POST /api/auth/logout` mengakhiri sesi perangkat yang mengirim permintaan.
 - `GET /api/tasks`, `POST /api/tasks`, `GET|PUT|DELETE /api/tasks/{id}`
 - `GET /api/calendar`, `POST /api/calendar`, `PUT|DELETE /api/calendar/{id}`
-- `POST /api/focus`, `GET /api/focus/current`, `GET /api/focus/history`, `POST /api/focus/{id}/{pause|resume|complete|cancel|next}`
+- `POST /api/focus`, `GET /api/focus/status`, `GET /api/focus/current`, `GET /api/focus/history`, `POST /api/focus/{id}/{pause|resume|complete|cancel|next}`
 - `GET|PUT /api/settings`
 - `PUT|DELETE /api/push/token` — JSON body `{"token":"..."}`; authenticated + CSRF protected.
+
+Sesi login disimpan di PostgreSQL dan bertahan selama backend menggunakan database yang sama. Cookie `SESSION` bersifat persisten, `HttpOnly`, dan `SameSite=Lax`. Aktifkan `SESSION_COOKIE_SECURE=true` untuk deployment HTTPS di belakang reverse proxy.
+
+Setiap perangkat harus masuk ulang pada akses berikutnya setelah 24 jam tanpa aktivitas yang tercatat. Membuka kembali Dayora atau berinteraksi di foreground dapat memperpanjang sesi yang masih berlaku. Polling Focus, FCM, dan pekerjaan sinkronisasi background tidak memperpanjangnya. Sesi lama yang tersimpan di memori backend perlu dibuat kembali dengan login satu kali ketika versi ini pertama kali digunakan.
+
+`GET /api/focus/status` membaca `current` (sesi aktif atau `null`), `latest` (sesi terbaru atau `null`), dan `epochMillis` (jam server) dalam satu transaksi per akun. Web dan Android menggunakan respons ini untuk menghitung counter dan mengikuti perubahan sesi dari perangkat lain. Aksi Focus melalui REST memicu FCM setelah commit. Klien yang menerima FCM mengambil status terbaru, termasuk tab web tersembunyi yang masih bisa menerima pesan dari service worker. Scheduler backend memproses fase Pomodoro yang mencapai batas waktu.
+
+Web memakai FCM untuk memperbarui Today, Focus, dan mini player setelah browser berhasil mendaftarkan token. Polling cadangan sekitar 10 detik hanya berjalan ketika FCM belum siap atau status server belum berhasil dimuat. Android tetap mengecek secara berkala saat aplikasi atau layanan timer berjalan.
 
 ## Curl smoke test
 
@@ -60,13 +125,6 @@ curl -b cookies.txt "$BASE/api/auth/me"
 curl -b cookies.txt "$BASE/api/tasks"
 ```
 
-Liquibase is the sole schema creator. JPA uses `ddl-auto=validate`.
-
-## Realtime contract
-Authenticated raw WebSocket: `GET /ws/events`. Session cookie supported. Native `Authorization: Bearer <JWT>` only when optional issuer is configured; URL tokens unsupported. Origins default `http://localhost:4200`; set `DAYORA_WS_ORIGINS`.
-
-Messages only invalidate: `{"type":"INVALIDATE","cursor":42}`. Clients refetch authoritative REST resources; no replay payload or offline outbox. Event published after commit.
-
 ## FCM invalidations
 
 Optional FCM uses Google Application Default Credentials. Set `GOOGLE_APPLICATION_CREDENTIALS` to a protected service-account JSON path and `FIREBASE_PROJECT_ID` to the Firebase project ID (see root `.env.example`). Never put the service-account JSON in `.env`, Git, or the Android app. For deployment, mount it as a read-only secret file and set the path in the environment. Without project ID or valid ADC, startup continues with a warning; push stays disabled.
@@ -76,6 +134,8 @@ After login and each Firebase token refresh, Android registers with authenticate
 Data-only payloads include `cursor`: `focus_invalidated` uses Android HIGH priority; other changes use `sync_invalidated` at NORMAL priority. High priority is reserved for focus invalidations. Android must fetch authoritative focus state, update local block state regardless of FGS start eligibility, and show/update the visible notification for an already-running focus FGS. FCM cannot guarantee delivery or bypass Android background-start policy; priority is subject to platform policy.
 
 Dispatch uses a bounded asynchronous queue after transaction commit. Saturation drops the invalidation and logs owner ID; clients must reconcile through sync. Firebase `UNREGISTERED` tokens are removed. Other send failures log error category only; token values and credentials are never logged.
+
+Untuk uji pengiriman, gunakan project Firebase dan akun Dayora test dengan satu perangkat atau emulator Google Play. Hubungkan aplikasi ke backend test, login, lalu periksa `GET /api/push/status` untuk memastikan FCM aktif dan token terdaftar. Atur reminder habit pada waktu lokal terdekat, biarkan habit belum dicentang, lalu pindahkan aplikasi ke background. Catatan backend `FCM accepted` membuktikan penerimaan oleh Firebase. Verifikasi pengiriman selesai setelah notifikasi terlihat di perangkat.
 
 ## Optional OIDC
 OIDC disabled without provider. Required env: `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_DAYORA_ISSUER_URI`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_DAYORA_CLIENT_ID`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_DAYORA_CLIENT_SECRET`, scopes; JWT resource server requires `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI`. Provider choice, explicit `(issuer, subject) -> Account UUID` provisioning/link UX remain blockers. Email/username auto-link prohibited; existing session login retained.

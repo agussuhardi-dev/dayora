@@ -1,2 +1,4 @@
 .buildx-cache/
 .buildx-cache-next/
+/.env
+/secrets/

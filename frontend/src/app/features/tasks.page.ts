@@ -203,7 +203,7 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
         </div>
       }
       @if(view()==='list'){
-        <div class="filters-bar" role="group" aria-label="Filter tasks by status">
+        <div class="filters-bar" role="group" aria-label="Filter tasks"><mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Project</mat-label><mat-select [(ngModel)]="projectFilter" name="project-filter"><mat-option value="">All projects</mat-option><mat-option value="__none">No project</mat-option>@for(p of projects();track p.id){<mat-option [value]="p.id">{{p.name}}</mat-option>}</mat-select></mat-form-field>
           <button type="button" class="filter-chip" [class.active]="filter === ''" (click)="filter=''">
             <span>All</span>
             <span class="filter-count">{{count('')}}</span>
@@ -269,7 +269,8 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
                 <fieldset class="editor" [id]="'editor-'+t.id" [disabled]="saving().includes(t.id)">
                   <legend class="sr-only">Edit {{t.title}}</legend>
                   <div class="row-grid task-grid">
-                    <mat-form-field class="wide" appearance="outline" subscriptSizing="dynamic">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Project</mat-label><mat-select [(ngModel)]="draft.projectId" [name]="'project-'+t.id"><mat-option [value]="null">No project</mat-option>@for(p of projects();track p.id){<mat-option [value]="p.id">{{p.name}}</mat-option>}</mat-select></mat-form-field>
+                     <mat-form-field class="wide" appearance="outline" subscriptSizing="dynamic">
                       <mat-label>Task title</mat-label>
                       <input matInput [(ngModel)]="draft.title" [name]="'title-'+t.id" required maxlength="240">
                     </mat-form-field>
@@ -333,9 +334,9 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
     </section></main>`,
 })
 export class TasksPage {
-  title=''; filter=''; view=signal<'list'|'board'>(this.readView()); message=signal(''); creating=signal(false); saving=signal<string[]>([]); editing=signal(''); duplicateWarning=signal('');
+  title=''; filter=''; projectFilter=''; projects=signal<import('../api').Project[]>([]); view=signal<'list'|'board'>(this.readView()); message=signal(''); creating=signal(false); saving=signal<string[]>([]); editing=signal(''); duplicateWarning=signal('');
   labels=signal<Label[]>([]); labelsLoading=signal(false); labelsReady=signal(false); labelError=signal(''); private labelGeneration=0;
-  statuses=signal<TaskStatus[]>([]); statusesLoading=signal(false); statusesReady=signal(false); statusError=signal(''); private statusGeneration=0;
+  statuses=signal<TaskStatus[]>([]); statusesLoading=signal(false); statusesReady=signal(false); statusError=signal(''); private statusGeneration=0; private projectGeneration=0;
   private drafts=new Map<string,TaskModel>();
   private dueDates=new WeakMap<TaskModel,{value:string|undefined;date:Date|null}>();
   dueDate(draft:TaskModel){let cached=this.dueDates.get(draft);if(!cached||cached.value!==draft.dueDate){cached={value:draft.dueDate,date:draft.dueDate?new Date(`${draft.dueDate}T00:00:00`):null};this.dueDates.set(draft,cached);}return cached.date;}
@@ -360,13 +361,24 @@ export class TasksPage {
   }
   private deletingDialog=false;
   private dialog=inject(MatDialog);
-  constructor(public store:TaskStore,public workspace:WorkspaceService,public api:Api){void this.store.load();effect(()=>{this.workspace.selectedId();this.drafts.clear();this.editing.set('');this.title='';this.message.set('');void this.store.load();void this.loadLabels();void this.loadStatuses();});}
+  constructor(public store:TaskStore,public workspace:WorkspaceService,public api:Api){void this.store.load();effect(()=>{this.workspace.selectedId();this.drafts.clear();this.editing.set('');this.projectFilter='';this.title='';this.message.set('');void this.store.load();void this.loadLabels();void this.loadStatuses();void this.loadProjects();});}
+  async loadProjects(){
+    const id=this.workspace.selectedId(),generation=++this.projectGeneration;
+    this.projects.set([]);
+    if(!id)return;
+    try{
+      const projects=await firstValueFrom(this.api.projects(id));
+      if(generation===this.projectGeneration&&id===this.workspace.selectedId())this.projects.set(projects);
+    }catch{
+      if(generation===this.projectGeneration&&id===this.workspace.selectedId())this.message.set('Could not load projects.');
+    }
+  }
   async loadStatuses(){const id=this.workspace.selectedId(),generation=++this.statusGeneration;this.statuses.set([]);this.statusesReady.set(false);this.statusesLoading.set(false);this.statusError.set('');this.filter='';if(!id)return;this.statusesLoading.set(true);try{const statuses=await firstValueFrom(this.api.taskStatuses(id));if(generation===this.statusGeneration&&id===this.workspace.selectedId()){this.statuses.set(this.orderedStatuses(statuses));this.statusesReady.set(true);}}catch{if(generation===this.statusGeneration)this.statusError.set('Could not load statuses.');}finally{if(generation===this.statusGeneration)this.statusesLoading.set(false);}}
   private orderedStatuses(statuses:TaskStatus[]){const categories=['UNSTARTED','STARTED','COMPLETED','CANCELED'];return statuses.filter(s=>!s.archived).sort((a,b)=>categories.indexOf(a.category)-categories.indexOf(b.category)||a.position-b.position||a.id.localeCompare(b.id));}
   async loadLabels(){const id=this.workspace.selectedId(),generation=++this.labelGeneration;this.labels.set([]);this.labelsReady.set(false);this.labelsLoading.set(false);this.labelError.set('');if(!id)return;this.labelsLoading.set(true);try{const labels=await firstValueFrom(this.api.labels(id));if(generation===this.labelGeneration&&id===this.workspace.selectedId()){this.labels.set(labels);this.labelsReady.set(true);}}catch{if(generation===this.labelGeneration)this.labelError.set('Could not load labels.');}finally{if(generation===this.labelGeneration)this.labelsLoading.set(false);}}
-  workspaceName(){return this.workspace.workspaces().find(w=>w.id===this.workspace.selectedId())?.name||'No workspace';} status(t:TaskModel){return t.statusId||(typeof t.status==='object'?t.status.id:'');} statusLabel(t:TaskModel){return this.statuses().find(s=>s.id===this.status(t))?.name||(typeof t.status==='object'?t.status.name:'Unavailable status');} statusColor(t:TaskModel){return this.statuses().find(s=>s.id===this.status(t))?.color;} workspaceTasks(){return this.store.tasks().filter(t=>this.workspace.selectedId()&&this.workspace.matches(t));} tasks(){const list=this.workspaceTasks().filter(t=>!this.filter||this.status(t)===this.filter);if(this.labelsReady())list.forEach(t=>this.loadTaskLabels(t));return list;} count(status:string){return this.workspaceTasks().filter(t=>!status||this.status(t)===status).length;}
+  workspaceName(){return this.workspace.workspaces().find(w=>w.id===this.workspace.selectedId())?.name||'No workspace';} status(t:TaskModel){return t.statusId||(typeof t.status==='object'?t.status.id:'');} statusLabel(t:TaskModel){return this.statuses().find(s=>s.id===this.status(t))?.name||(typeof t.status==='object'?t.status.name:'Unavailable status');} statusColor(t:TaskModel){return this.statuses().find(s=>s.id===this.status(t))?.color;} workspaceTasks(){return this.store.tasks().filter(t=>this.workspace.selectedId()&&this.workspace.matches(t)&&(!this.projectFilter||(this.projectFilter==='__none'?!t.projectId:t.projectId===this.projectFilter)));} tasks(){const list=this.workspaceTasks().filter(t=>!this.filter||this.status(t)===this.filter);if(this.labelsReady())list.forEach(t=>this.loadTaskLabels(t));return list;} count(status:string){return this.workspaceTasks().filter(t=>!status||this.status(t)===status).length;}
   toggleEditor(task:TaskModel){this.editing.update(id=>id===task.id?'':task.id);} closeEditor(task:TaskModel){if(this.editing()===task.id)this.editing.set('');} draft(task:TaskModel){let draft=this.drafts.get(task.id);if(!draft||draft.revision!==task.revision){draft={...task,statusId:this.status(task),priority:task.priority||'NONE'};this.drafts.set(task.id,draft);}return draft;}
-  private normalized(task:TaskModel){return {title:(task.title||'').trim(),statusId:task.statusId||this.status(task),priority:task.priority||'NONE',dueDate:task.dueDate||'',notes:task.notes||''};}
+  private normalized(task:TaskModel){return {title:(task.title||'').trim(),statusId:task.statusId||this.status(task),priority:task.priority||'NONE',dueDate:task.dueDate||'',notes:task.notes||'',projectId:task.projectId||''};}
   validDraft(task:TaskModel){const d=this.draft(task);return !!d.title?.trim()&&d.title.trim().length<=240&&(d.notes?.length||0)<=10000&&['NONE','LOW','MEDIUM','HIGH'].includes(d.priority||'NONE')&&this.statuses().some(s=>s.id===d.statusId);}
   canSave(task:TaskModel){if(this.saving().includes(task.id)||!this.validDraft(task))return false;return JSON.stringify(this.normalized(this.draft(task)))!==JSON.stringify(this.normalized({...task,statusId:this.status(task)}));}
   async save(task:TaskModel){if(!this.canSave(task)||!this.workspace.selectedId()||!this.workspace.matches(task))return;const draft={...this.draft(task),title:this.draft(task).title.trim(),workspaceId:task.workspaceId||this.workspace.selectedId()};if(!draft.title||draft.title.length>240||(draft.notes?.length||0)>10000||!['NONE','LOW','MEDIUM','HIGH'].includes(draft.priority||'NONE')||!this.statuses().some(s=>s.id===draft.statusId)){this.message.set('Use a title up to 240 characters and notes up to 10,000 characters.');return;}await this.change(task,()=>this.store.update(draft));}

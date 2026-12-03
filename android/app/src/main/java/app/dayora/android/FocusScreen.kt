@@ -81,7 +81,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             }
             val pomodoro = r.list("settings").firstOrNull()?.optJSONObject("settings")?.optJSONObject("pomodoro")
             if (pomodoro != null && sessions.none { it.optString("state") in listOf("RUNNING", "PAUSED") }) {
-                mode = pomodoro.optString("mode", mode)
+                if(sessions.isEmpty()) mode = pomodoro.optString("mode", mode)
                 minutes = pomodoro.optInt("focusMinutes", minutes)
                 shortBreakMinutes = pomodoro.optInt("shortBreakMinutes", shortBreakMinutes)
                 longBreakMinutes = pomodoro.optInt("longBreakMinutes", longBreakMinutes)
@@ -93,19 +93,14 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         }
     }
     val active = sessions.firstOrNull { it.optString("state") in listOf("RUNNING", "PAUSED") }
-    val completed = sessions.firstOrNull { it.optString("state") == "COMPLETED" }
+    val latest = sessions.firstOrNull()
+    LaunchedEffect(latest?.optString("id"),latest?.optString("state")) {
+        latest?.optString("mode")?.takeIf{it=="NORMAL"||it=="POMODORO"}?.let{mode=it}
+    }
+    val nextPhase = latest?.takeIf { active == null && it.optString("state") == "COMPLETED" && it.optString("mode") == "POMODORO" }
     val runningSinceMs = if (active?.optString("state") == "RUNNING") runCatching { Instant.parse(active.getString("runningSince")).toEpochMilli() }.getOrNull() else null
     LaunchedEffect(active?.optString("state"), runningSinceMs) {
-        var lastClockSync = 0L
         while (true) {
-            val expired = runningSinceMs != null && r.focusNowMs() >= runningSinceMs + ((active?.optLong("durationSeconds") ?: 0L) - (active?.optLong("activeDurationSeconds") ?: 0L)) * 1000
-            val refreshInterval = if (expired) 1_000L else 15_000L
-            if (System.currentTimeMillis() - lastClockSync >= refreshInterval) {
-                lastClockSync = System.currentTimeMillis()
-                try { r.refreshFocus() }
-                catch (e: CancellationException) { throw e }
-                catch (e: Exception) { android.util.Log.w("DayoraFocus", "Session refresh failed", e) }
-            }
             now = r.focusNowMs()
             val network = r.context.getSystemService(ConnectivityManager::class.java)
             online = network.getNetworkCapabilities(network.activeNetwork)
@@ -119,7 +114,10 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         busy = true
         error = ""
         scope.launch {
-            try { r.focusAction(path, body) }
+            try {
+                r.focusAction(path, body)
+                playDayoraSound(context, if (path.endsWith("/complete") || path.endsWith("/next")) R.raw.dayora_phase else R.raw.dayora_switch)
+            }
             catch (e: Exception) {
                 if (e is CancellationException) throw e
                 error = if (e is HttpFailure && e.status in 400..499) e.message.orEmpty().removePrefix("HTTP ${e.status}: ").take(200) else "Request not confirmed. Refresh before retrying; it may have reached the server. ${e.message.orEmpty()}"
@@ -139,6 +137,14 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     }
     val workspaceTasks = tasks.filter { it.optString("workspaceId") == workspaceId }
     val selectedTask = workspaceTasks.firstOrNull { isEligibleFocusTask(it, taskId) }
+    fun startPayload(): JSONObject = JSONObject().put("mode", mode).put("workspaceId", workspaceId).apply {
+        selectedTask?.optString("id")?.takeIf{it.isNotBlank()}?.let{put("taskId",it)}
+        if(mode=="POMODORO"){
+            put("focusDurationMinutes",minutes)
+            put("shortBreakDurationMinutes",shortBreakMinutes)
+            put("longBreakDurationMinutes",longBreakMinutes)
+        }
+    }
     LaunchedEffect(workspaceId, taskId, workspaceTasks) { if (taskId.isNotEmpty() && selectedTask == null) taskId = "" }
     fun countUpSeconds(): Long {
         val now = java.time.LocalDateTime.now()
@@ -161,8 +167,9 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         ) {
             if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
             val running = active?.optString("state") == "RUNNING"
-            val timer = focusTimer(active?.optLong("durationSeconds") ?: minutes * 60L, active?.optLong("activeDurationSeconds") ?: 0L, runningSinceMs, now)
-            val normal = (active?.optString("mode") ?: mode) == "NORMAL"
+            val displayedSession = active ?: latest?.takeIf { it.optString("mode") == mode }
+            val timer = focusTimer(displayedSession?.optLong("durationSeconds") ?: minutes * 60L, displayedSession?.optLong("activeDurationSeconds") ?: 0L, runningSinceMs, now)
+            val normal = (displayedSession?.optString("mode") ?: mode) == "NORMAL"
             val display = if (normal) timer.elapsed else timer.remaining
             val progress by animateFloatAsState(timer.progress.coerceIn(0f, 1f), label = "focus progress")
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -175,9 +182,9 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                         CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize().padding(10.dp).semantics { contentDescription = "${(progress * 100).toInt()} percent complete" }, color = accent, trackColor = accent.copy(alpha = .12f), strokeWidth = 9.dp, strokeCap = StrokeCap.Round)
                         Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Surface(shape = RoundedCornerShape(20.dp), color = accent.copy(.12f)) {
-                                Text(active?.optString("state") ?: "READY", Modifier.padding(horizontal = 12.dp, vertical = 5.dp), color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text(displayedSession?.optString("state") ?: "READY", Modifier.padding(horizontal = 12.dp, vertical = 5.dp), color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             }
-                            Text("${display / 60}:${(display % 60).toString().padStart(2, '0')}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(formatFocusCounter(display, normal), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             val taskTitle = active?.optString("taskId")?.let { id -> tasks.firstOrNull { it.optString("id") == id }?.optString("title") } ?: selectedTask?.optString("title")
                             if (active == null) TextButton({ picking = true }, enabled = !busy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                                 Text(taskTitle ?: "Choose task", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
@@ -188,7 +195,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             }
             Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface.copy(.42f), border = BorderStroke(1.dp, Color.White.copy(.45f))) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(4.dp)) {
-                    listOf("NORMAL" to "Countdown", "POMODORO" to "Pomodoro").forEachIndexed { index, (value, label) ->
+                    listOf("NORMAL" to "Count up", "POMODORO" to "Pomodoro").forEachIndexed { index, (value, label) ->
                         SegmentedButton(selected = (active?.optString("mode") ?: mode) == value, onClick = { mode = value }, enabled = active == null && !busy,
                             shape = SegmentedButtonDefaults.itemShape(index, 2),
                             colors = SegmentedButtonDefaults.colors(activeContainerColor = accent.copy(.18f), inactiveContainerColor = Color.Transparent),
@@ -206,8 +213,8 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             ) {
                 FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Button(onClick = { if (active != null) { if (running) confirmAction = FocusConfirmation(active.getString("id"), "RUNNING", "pause") else request("/api/focus/${active.getString("id")}/resume") } else if (mode == "NORMAL") { countUpTarget = LocalTime.now().plusHours(1).format(DateTimeFormatter.ofPattern("HH:mm")); choosingEndTime = true } else request("/api/focus", JSONObject().put("mode", mode).put("focusDurationMinutes", minutes).put("shortBreakDurationMinutes", shortBreakMinutes).put("longBreakDurationMinutes", longBreakMinutes).put("taskId", selectedTask!!.getString("id")).put("workspaceId", selectedTask!!.getString("workspaceId"))) }, enabled = enabled && (active != null || selectedTask != null), modifier = Modifier.size(68.dp), shape = RoundedCornerShape(22.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary), elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp, pressedElevation = 1.dp), contentPadding = PaddingValues(0.dp)) {
-                            Icon(if (active == null || !running) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (active == null) "Start focus" else if (running) "Pause" else "Resume", Modifier.size(30.dp))
+                        Button(onClick = { if (active != null) { if (running) confirmAction = FocusConfirmation(active.getString("id"), "RUNNING", "pause") else request("/api/focus/${active.getString("id")}/resume") } else if (nextPhase != null && mode == "POMODORO") { request("/api/focus/${nextPhase.getString("id")}/next") } else if (mode == "NORMAL") { countUpTarget = LocalTime.now().plusHours(1).format(DateTimeFormatter.ofPattern("HH:mm")); choosingEndTime = true } else request("/api/focus", startPayload()) }, enabled = enabled && (active != null || workspaceId.isNotBlank()), modifier = Modifier.size(68.dp), shape = RoundedCornerShape(22.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary), elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp, pressedElevation = 1.dp), contentPadding = PaddingValues(0.dp)) {
+                            Icon(if (active == null || !running) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (active == null && nextPhase != null && mode == "POMODORO") "Start next phase" else if (active == null) "Start focus" else if (running) "Pause" else "Resume", Modifier.size(30.dp))
                         }
                     }
                     if (active != null) FilledTonalButton(
@@ -221,6 +228,10 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                     ) {
                         Icon(Icons.Filled.Check, "Finish", Modifier.size(30.dp))
                     }
+                    if(active!=null) TextButton(
+                        onClick={confirmAction=FocusConfirmation(active.getString("id"),active.optString("state"),"cancel")},
+                        enabled=enabled
+                    ){Text("Cancel session")}
                 }
             }
         }
@@ -233,20 +244,20 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         TimePicker(timeState, Modifier.align(Alignment.CenterHorizontally))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton({ choosingEndTime = false }) { Text("Cancel") }
-            Button(onClick = { choosingEndTime = false; request("/api/focus", JSONObject().put("mode", "NORMAL").put("durationSeconds", countUpSeconds()).put("taskId", selectedTask!!.getString("id")).put("workspaceId", selectedTask!!.getString("workspaceId"))) }, enabled = countUpSeconds() > 0) { Text("Start") }
+            Button(onClick = { choosingEndTime = false; request("/api/focus", startPayload().put("durationSeconds", countUpSeconds())) }, enabled = countUpSeconds() > 0) { Text("Start") }
         }
     }
 
     confirmAction?.let { captured -> GlassDialog({ confirmAction = null }) {
-        Text(if (captured.action == "pause") "Pause focus?" else "Finish session?", style = MaterialTheme.typography.headlineSmall)
-        Text(if (captured.action == "pause") "Your progress is safe." else "Save your progress and end this session.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(when(captured.action){"pause"->"Pause focus?";"cancel"->"Cancel session?";else->"Finish session?"}, style = MaterialTheme.typography.headlineSmall)
+        Text(when(captured.action){"pause"->"Resume when you are ready.";"cancel"->"Keep this session in history without adding tracked time.";else->"Save your progress and end this session."}, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton({ confirmAction = null }) { Text("Keep working") }
             Button({
                 val current = sessions.firstOrNull { it.optString("id") == captured.sessionId }
                 confirmAction = null
                 if (captured.matches(current?.optString("id"), current?.optString("state"))) request("/api/focus/${captured.sessionId}/${captured.action}") else error = "Session changed elsewhere. Refresh before retrying."
-            }) { Text(if (captured.action == "pause") "Pause" else "Finish") }
+            }) { Text(when(captured.action){"pause"->"Pause";"cancel"->"Cancel session";else->"Finish"}) }
         }
     } }
 

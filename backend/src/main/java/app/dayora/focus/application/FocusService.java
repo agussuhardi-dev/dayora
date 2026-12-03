@@ -16,9 +16,9 @@ import org.slf4j.LoggerFactory;
 public class FocusService {
   private static final Logger log=LoggerFactory.getLogger(FocusService.class);
   private final FocusRepository repository;
-  private final app.dayora.realtime.AccountEvents events;
+  private final app.dayora.push.AccountEvents events;
   private final app.dayora.workspace.WorkspaceService workspaces;
-  public FocusService(FocusRepository repository, app.dayora.realtime.AccountEvents events, app.dayora.workspace.WorkspaceService workspaces) { this.repository = repository; this.events=events; this.workspaces=workspaces; }
+  public FocusService(FocusRepository repository, app.dayora.push.AccountEvents events, app.dayora.workspace.WorkspaceService workspaces) { this.repository = repository; this.events=events; this.workspaces=workspaces; }
   private FocusSession save(FocusSession session) {
     var saved=repository.save(session);
     events.invalidate(saved.ownerId(), true, saved.mode()==FocusSession.Mode.POMODORO?saved:null);
@@ -37,7 +37,6 @@ public class FocusService {
 
   public FocusSession start(UUID owner, UUID workspace, UUID task, FocusSession.Mode mode, Long duration, Integer focus, Integer shortBreak, Integer longBreak, Integer cycles) {
     events.lock(owner); workspace=workspaces.resolve(owner,workspace); if(task!=null && !repository.ownsTask(owner,task)) throw new NotFound();
-    if (task != null && !repository.ownsTask(owner, task)) throw new NotFound();
     if (task != null && !repository.taskInWorkspace(owner,task,workspace)) throw new IllegalArgumentException("task unavailable in workspace");
     if (duration != null && (duration < 1 || duration > 86400)) throw new IllegalArgumentException("Duration must be 1–86400 seconds");
     int focusMinutes = focus == null ? 25 : focus;
@@ -51,10 +50,23 @@ public class FocusService {
     return save(FocusSession.start(owner, workspace, task, mode == null ? FocusSession.Mode.NORMAL : mode, seconds, focusMinutes, shortBreakMinutes, longBreakMinutes, cycleCount, Instant.now()));
   }
 
-  public FocusSession get(UUID owner, UUID id) { return settle(repository.lock(owner, id).orElseThrow(NotFound::new)); }
+  public FocusSession get(UUID owner, UUID id) { events.lock(owner); return settle(repository.lock(owner, id).orElseThrow(NotFound::new)); }
 
   public Optional<FocusSession> current(UUID owner) {
-    return repository.findActive(owner).map(s -> get(owner, s.id()));
+    events.lock(owner);
+    var active = repository.findActive(owner);
+    if (active.isEmpty()) return active;
+    var settled = settle(repository.lock(owner, active.get().id()).orElseThrow(NotFound::new));
+    if (settled.state() == FocusSession.State.RUNNING || settled.state() == FocusSession.State.PAUSED) return Optional.of(settled);
+    return settled.mode() == FocusSession.Mode.POMODORO ? repository.findActive(owner) : Optional.empty();
+  }
+
+  public record Status(FocusSession current, FocusSession latest, long epochMillis) {}
+
+  public Status status(UUID owner) {
+    var active = current(owner);
+    var latest = active.isPresent() ? active.get() : repository.findHistory(owner, 1).stream().findFirst().orElse(null);
+    return new Status(active.orElse(null), latest, System.currentTimeMillis());
   }
 
   public List<FocusSession> history(UUID owner) { return history(owner,null); }
@@ -73,14 +85,15 @@ public class FocusService {
     if (!session.expired(now)) return session;
     Instant end = session.runningSince().plusSeconds(Math.max(0, session.durationSeconds() - session.activeDurationSeconds()));
     var completed = saveCompletion(session.autoComplete(end));
-    return completed.mode() == FocusSession.Mode.POMODORO ? advance(completed, end) : completed;
+    if (completed.mode() == FocusSession.Mode.POMODORO) advance(completed, now);
+    return completed;
   }
 
   @Scheduled(fixedDelay = 1000)
   public void advanceExpiredPomodoros() {
-    for (var session : repository.findRunningPomodoros()) {
+    for (var session : repository.findRunningPomodoros(Instant.now(), 100)) {
       try {
-        var settled=settle(get(session.ownerId(), session.id()));
+        var settled=get(session.ownerId(), session.id());
         log.info("Pomodoro scheduler checked owner={} session={} phase={} count={} state={}",session.ownerId(),session.id(),settled.phase(),settled.completedFocusCount(),settled.state());
       } catch (FocusSession.Conflict e) {
         log.debug("Pomodoro scheduler skipped conflicting session owner={} session={}",session.ownerId(),session.id());
@@ -94,8 +107,11 @@ public class FocusService {
     events.lock(previous.ownerId());
     var active = repository.findActive(previous.ownerId());
     if (active.isPresent()) return active.get();
+    boolean earnedLongBreak = previous.activeDurationSeconds() >= previous.durationSeconds()
+        && previous.completedFocusCount() > 0
+        && previous.completedFocusCount() % previous.cyclesBeforeLongBreak() == 0;
     var phase = previous.phase() == FocusSession.Phase.FOCUS
-        ? (previous.completedFocusCount() % previous.cyclesBeforeLongBreak() == 0 ? FocusSession.Phase.LONG_BREAK : FocusSession.Phase.SHORT_BREAK)
+        ? (earnedLongBreak ? FocusSession.Phase.LONG_BREAK : FocusSession.Phase.SHORT_BREAK)
         : FocusSession.Phase.FOCUS;
     long duration = 60L * (phase == FocusSession.Phase.FOCUS ? previous.focusDurationMinutes() : phase == FocusSession.Phase.SHORT_BREAK ? previous.shortBreakDurationMinutes() : previous.longBreakDurationMinutes());
     return save(new FocusSession(UUID.randomUUID(), previous.ownerId(), previous.workspaceId(), previous.taskId(), FocusSession.State.RUNNING,

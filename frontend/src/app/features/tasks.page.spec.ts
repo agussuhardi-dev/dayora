@@ -12,7 +12,7 @@ import { TaskLabelPickerComponent } from './task-label-picker.component';
 import { MatDatepicker } from '@angular/material/datepicker';
 
 const defaultStatuses = [{id:'todo',workspaceId:'w1',name:'To do',category:'UNSTARTED',color:'#000000',position:0,isDefault:true,archived:false}];
-const api = {online:signal(true),labels:()=>of([]),createLabel:()=>of({}),deleteLabel:()=>of(null),taskStatuses:()=>of(defaultStatuses)} as unknown as Api;
+const api = {online:signal(true),projects:()=>of([]),labels:()=>of([]),createLabel:()=>of({}),deleteLabel:()=>of(null),taskStatuses:()=>of(defaultStatuses)} as unknown as Api;
 
 describe('TasksPage component integration', () => {
   it('adds a task into the current workspace and clears the input on success', async () => {

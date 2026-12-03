@@ -1,7 +1,7 @@
 package app.dayora.task;
 import java.security.Principal; import java.util.*; import org.springframework.http.*; import org.springframework.jdbc.core.JdbcTemplate; import org.springframework.web.bind.annotation.*;
 @org.springframework.transaction.annotation.Transactional @RestController @RequestMapping("/api/workspaces/{workspaceId}/task-statuses") public class TaskStatusController {
- private final JdbcTemplate jdbc; private final app.dayora.realtime.AccountEvents events; public TaskStatusController(JdbcTemplate j,app.dayora.realtime.AccountEvents e){jdbc=j;events=e;}
+ private final JdbcTemplate jdbc; private final app.dayora.push.AccountEvents events; public TaskStatusController(JdbcTemplate j,app.dayora.push.AccountEvents e){jdbc=j;events=e;}
  record Status(UUID id,UUID workspaceId,String name,String category,String color,int position,boolean isDefault,boolean archived){} record Input(String name,String category,String color,Boolean isDefault){} record Reorder(List<UUID> statusIds){} record Archive(UUID replacementStatusId){}
  private UUID owner(Principal p){return UUID.fromString(p.getName());} private void lock(UUID o){events.lock(o);} private void changed(UUID o){events.invalidate(o);}
  private void workspace(UUID o,UUID w){if(!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from workspace where owner_id=? and id=?)",Boolean.class,o,w)))throw new IllegalArgumentException("workspace unavailable");}

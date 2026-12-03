@@ -61,6 +61,7 @@ import java.time.*
  var query by remember{mutableStateOf("")}
  var enabled by remember{mutableStateOf(FocusBlockerService.enabled(r.context))}
  var keepScreenOn by remember{mutableStateOf(r.context.getSharedPreferences("visual-accessibility",0).getBoolean("keepScreenOn",false))}
+ var effects by remember{mutableStateOf(r.context.getSharedPreferences("visual-accessibility",0).getBoolean("effects",false))}
  var alwaysBackground by remember{mutableStateOf(r.context.getSharedPreferences("focus",0).getBoolean("alwaysBackground",false))}
  val notificationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->if(!granted)error="Notifications disabled. Enable them in Android settings to see the background notification."}
  val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -136,6 +137,14 @@ import java.time.*
   }}
   item{GlassCard{
    Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.PhoneAndroid,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(10.dp));Text("Android",style=MaterialTheme.typography.titleLarge)}
+    Row(Modifier.fillMaxWidth().toggleable(effects,role=androidx.compose.ui.semantics.Role.Switch){value->
+     r.context.getSharedPreferences("visual-accessibility",0).edit().putBoolean("effects",value).apply()
+     effects=value
+     if(value)playDayoraSound(r.context,R.raw.dayora_confirm)
+    }.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+     Column(Modifier.weight(1f)){Text("Sound effects");Text("Play cues for navigation and confirmed actions",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+     Switch(effects,null)
+    }
     Row(Modifier.fillMaxWidth().toggleable(keepScreenOn,role=androidx.compose.ui.semantics.Role.Switch){value->r.context.getSharedPreferences("visual-accessibility",0).edit().putBoolean("keepScreenOn",value).apply();keepScreenOn=value;activity?.applyKeepScreenOn()}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Keep screen on");Text("Prevent sleep while Dayora is open",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(keepScreenOn,null)}
     Row(Modifier.fillMaxWidth().toggleable(alwaysBackground,role=androidx.compose.ui.semantics.Role.Switch){value->try{FocusForegroundService.configureBackground(r.context,value);alwaysBackground=value;if(value&&android.os.Build.VERSION.SDK_INT>=33&&androidx.core.content.ContextCompat.checkSelfPermission(r.context,android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)}catch(e:Exception){error=e.message?:"Could not change background mode"}}.padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Always run in background");Text("Uses a permanent notification and more battery",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};Switch(alwaysBackground,null)}
     if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
