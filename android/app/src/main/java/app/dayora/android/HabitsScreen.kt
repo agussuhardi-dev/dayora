@@ -29,7 +29,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-private data class HabitCheckIn(val habit: JSONObject, val checked: Boolean)
+private data class HabitActivity(val habit: JSONObject, val recorded: Boolean, val trackedSeconds: Long = 0)
 private data class HabitDetails(val streak: Int, val goal: JSONObject, val reminder: JSONObject?)
 
 private fun JSONObject.scheduledDays(): Set<Int> =
@@ -49,15 +49,16 @@ internal fun HabitsScreen(r: Repository) {
     val action = rememberPageAction()
     val result = workspaceResult(r, day to archived) {
         val habits = r.getRecords(route).filter { it.optBoolean("archived") == archived }
-        if (archived) habits.map { HabitCheckIn(it, false) }
+        if (archived) habits.map { HabitActivity(it, false) }
         else coroutineScope {
+            val progress = r.getRecords("$route/daily-progress?date=$day").associateBy { it.getString("habitId") }
             val reads = Semaphore(4)
             habits.map { habit ->
                 async {
                     val checked = reads.withPermit {
                         r.getRecords("$route/${habit.getString("id")}/logs?from=$day&to=$day").isNotEmpty()
                     }
-                    HabitCheckIn(habit, checked)
+                    HabitActivity(habit, checked, progress[habit.getString("id")]?.optLong("trackedSeconds") ?: 0)
                 }
             }.map { it.await() }
         }
@@ -85,7 +86,7 @@ internal fun HabitsScreen(r: Repository) {
         }
         item { WorkspaceStatus(result, action) }
         if (result.data?.isEmpty() == true) item {
-            GlassCard(Modifier.fillMaxWidth()) { Text(if (archived) "No archived routines." else "Add a habit to start checking in.") }
+            GlassCard(Modifier.fillMaxWidth()) { Text(if (archived) "No archived routines." else "Add a habit to start tracking your time.") }
         }
         items(result.data.orEmpty(), key = { it.habit.getString("id") }) { entry ->
             val habit = entry.habit
@@ -93,24 +94,30 @@ internal fun HabitsScreen(r: Repository) {
             Card(Modifier.fillMaxWidth().animateContentSize()) {
                 ListItem(
                     headlineContent = { Text(habit.field("name")) },
-                    supportingContent = { Text(when {
-                        archived -> "Archived"
-                        entry.checked -> "Checked in"
-                        !scheduled -> "Rest day"
-                        habit.field("frequency") == "DAILY" -> "Every day"
-                        else -> "Scheduled for today"
-                    }) },
-                    leadingContent = {
-                        if (archived) Icon(Icons.Filled.Archive, null)
-                        else Checkbox(
-                            checked = entry.checked, enabled = !action.busy && !result.loading && (scheduled || entry.checked),
-                            onCheckedChange = { checked ->
-                                action.run {
-                                    r.workspaceMutation(if (checked) "POST" else "DELETE", "$route/${habit.getString("id")}/logs/$day")
-                                    if (checked) playDayoraSound(r.context, R.raw.dayora_confirm)
+                    supportingContent = {
+                        val target = habit.optInt("dailyTargetMinutes")
+                        val status = when {
+                            archived -> "Archived"
+                            !scheduled -> "Rest day"
+                            entry.recorded -> "Activity recorded"
+                            else -> "Scheduled"
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(status)
+                            if (!archived) {
+                                val duration = formatFocusCounter(entry.trackedSeconds, true)
+                                Text(if (target > 0 && scheduled) "$duration / $target min daily goal" else duration)
+                                if (target > 0 && scheduled) {
+                                    LinearProgressIndicator(progress = { (entry.trackedSeconds / (target * 60f)).coerceIn(0f, 1f) })
                                 }
                             }
-                        )
+                        }
+                    },
+                    leadingContent = {
+                        val emoji = habit.field("emoji")
+                        if (archived) Icon(Icons.Filled.Archive, null)
+                        else if (emoji.isNotEmpty()) Text(emoji, style = MaterialTheme.typography.titleLarge)
+                        else Icon(Icons.Filled.Repeat, null)
                     },
                     trailingContent = { IconButton({ detail = habit }) { Icon(Icons.Filled.Tune, "Habit details") } }
                 )
@@ -134,6 +141,9 @@ private fun HabitEditor(r: Repository, collection: String, habit: JSONObject, cl
     var weekly by rememberSaveable { mutableStateOf(habit.field("frequency") == "WEEKLY") }
     var archived by rememberSaveable { mutableStateOf(habit.optBoolean("archived")) }
     var days by rememberSaveable { mutableStateOf(habit.field("weekdays")) }
+    var emoji by rememberSaveable { mutableStateOf(habit.field("emoji")) }
+    var dailyTarget by rememberSaveable { mutableStateOf(habit.optInt("dailyTargetMinutes").takeIf { it > 0 }?.toString().orEmpty()) }
+    val goalValid = dailyTarget.isBlank() || dailyTarget.toIntOrNull() in 1..1440
     var confirmDelete by remember { mutableStateOf(false) }
     val selected = days.split(',').mapNotNull(String::toIntOrNull).toSet()
     FeatureSheet(if (existing) "Edit habit" else "New habit", action, close) {
@@ -153,6 +163,17 @@ private fun HabitEditor(r: Repository, collection: String, habit: JSONObject, cl
                 }
             }
         }
+        Text("Icon", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(emoji.isEmpty(), { emoji = "" }, { Text("Default") })
+            listOf("🚿" to "Shower", "🏃" to "Exercise", "📚" to "Read", "💧" to "Water", "🧘" to "Meditate",
+                "🛌" to "Sleep", "🧹" to "Clean", "🎵" to "Music").forEach { (symbol, label) ->
+                FilterChip(emoji == symbol, { emoji = symbol }, { Text("$symbol $label") })
+            }
+        }
+        OutlinedTextField(dailyTarget, { dailyTarget = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(),
+            label = { Text("Daily goal (minutes)") }, supportingText = { Text("Optional for scheduled days") },
+            isError = !goalValid, singleLine = true)
         if (existing) Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(archived, { archived = it }, enabled = !action.busy)
             Text("Archived", Modifier.padding(start = 10.dp))
@@ -162,11 +183,12 @@ private fun HabitEditor(r: Repository, collection: String, habit: JSONObject, cl
                 val payload = JSONObject().put("name", name.trim()).put("frequency", if (weekly) "WEEKLY" else "DAILY")
                     .put("weekdays", if (weekly) selected.sorted().joinToString(",") else JSONObject.NULL)
                     .put("color", habit.opt("color") ?: JSONObject.NULL).put("archived", archived)
+                    .put("emoji", emoji).put("dailyTargetMinutes", dailyTarget.toIntOrNull() ?: 0)
                 r.workspaceMutation(if (existing) "PUT" else "POST", if (existing) habit.recordPath(collection) else collection, payload)
                 playDayoraSound(r.context, R.raw.dayora_confirm)
                 close()
             } },
-            enabled = !action.busy && name.isNotBlank() && (!weekly || selected.isNotEmpty()), modifier = Modifier.fillMaxWidth()
+            enabled = !action.busy && goalValid && name.isNotBlank() && (!weekly || selected.isNotEmpty()), modifier = Modifier.fillMaxWidth()
         ) { Text("Save habit") }
         if (existing) TextButton({ confirmDelete = true }, enabled = !action.busy) { Text("Delete habit", color = MaterialTheme.colorScheme.error) }
     }

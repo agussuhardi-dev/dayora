@@ -44,8 +44,11 @@ public class AuthController {
     }
 
     @GetMapping("/me")
-    Map<String, String> me(Authentication authentication) {
-        return Map.of("id", authentication.getName());
+    org.springframework.http.ResponseEntity<Map<String, String>> me(Authentication authentication, HttpServletRequest request) {
+        var session = request.getSession(false);
+        if (session == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(Map.of("id", authentication.getName(), "sessionKey", SignedInDevices.publicId(session.getId())));
     }
 
     @PostMapping("/activity")

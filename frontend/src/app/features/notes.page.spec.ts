@@ -29,4 +29,85 @@ describe('NotesPage', () => {
     expect(api.createNote).toHaveBeenCalledWith(expect.objectContaining({title:'Planning',workspaceId:'w1',bodyFormat:'MARKDOWN'}));
     expect(api.notes).toHaveBeenLastCalledWith('w1','habit notes');
   });
+
+  it('autosaves new and existing notes after typing stops without closing the editor', async () => {
+    vi.useFakeTimers();
+    try {
+      const api = {
+        online: signal(true),
+        notes: vi.fn(() => of([])),
+        createNote: vi.fn((v) => of({ ...v, id: 'n1', revision: 1 })),
+        updateNote: vi.fn((v) => of({ ...v, revision: 2 })),
+      };
+      const workspace = { selectedId: signal('w1'), workspaces: signal([{ id: 'w1', name: 'Personal' }]) };
+      TestBed.configureTestingModule({
+        imports: [NotesPage],
+        providers: [
+          { provide: Api, useValue: api },
+          { provide: WorkspaceService, useValue: workspace },
+        ],
+      });
+      const fixture = TestBed.createComponent(NotesPage);
+      const page = fixture.componentInstance;
+      fixture.detectChanges();
+
+      page.newNote();
+      page.draft.title = 'Draft title';
+      page.draft.body = 'First line';
+      page.scheduleAutosave();
+
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(api.createNote).toHaveBeenCalledWith(expect.objectContaining({ title: 'Draft title', body: 'First line', workspaceId: 'w1' }));
+      expect(page.editing()?.id).toBe('n1');
+      expect(page.editing()?.revision).toBe(1);
+
+      page.draft.body = 'First line updated';
+      page.scheduleAutosave();
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(api.updateNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'n1', revision: 1, body: 'First line updated' }));
+      expect(page.editing()?.revision).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens a clicked note in view mode before switching to edit mode', async () => {
+    const note = {
+      id: 'n1',
+      workspaceId: 'w1',
+      title: 'Meeting',
+      body: '**Agenda**',
+      bodyFormat: 'MARKDOWN' as const,
+      revision: 1,
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-02T14:30:00Z',
+    };
+    const api = { online: signal(true), notes: vi.fn(() => of([note])) };
+    const workspace = { selectedId: signal('w1'), workspaces: signal([{ id: 'w1', name: 'Personal' }]) };
+    TestBed.configureTestingModule({
+      imports: [NotesPage],
+      providers: [
+        { provide: Api, useValue: api },
+        { provide: WorkspaceService, useValue: workspace },
+      ],
+    });
+    const fixture = TestBed.createComponent(NotesPage);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const item = fixture.nativeElement.querySelector('.note-item') as HTMLButtonElement;
+    item.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.note-view-title')?.textContent).toBe('Meeting');
+    expect(fixture.nativeElement.querySelector('.note-timestamps')?.textContent).toContain('Created');
+    expect(fixture.nativeElement.querySelector('.note-timestamps')?.textContent).toContain('Updated');
+    expect(fixture.nativeElement.querySelector('input[name="title"]')).toBeNull();
+
+    fixture.componentInstance.startEdit();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('input[name="title"]')).not.toBeNull();
+  });
 });

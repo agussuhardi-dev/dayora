@@ -1,0 +1,212 @@
+<section class="workspace-feature activity-page">
+  <header class="activity-hero">
+    <div>
+      <h1>Activity</h1>
+      <p>See where your screen time goes, during Focus and throughout the day.</p>
+    </div>
+    <button mat-icon-button type="button" aria-label="Refresh Activity" (click)="load();loadSettings()" [disabled]="loading()"><mat-icon>refresh</mat-icon></button>
+  </header>
+
+  <mat-tab-group animationDuration="180ms" [preserveContent]="true">
+    <mat-tab label="Overview">
+      <div class="filter-bar">
+        <div class="presets">
+          <button mat-stroked-button type="button" (click)="setRange(1)">Today</button>
+          <button mat-stroked-button type="button" (click)="setRange(7)">Last 7 days</button>
+          <button mat-button type="button" aria-controls="activity-filters" [attr.aria-expanded]="filtersOpen()"
+            (click)="filtersOpen.set(!filtersOpen())"><mat-icon>tune</mat-icon>Filters</button>
+        </div>
+        @if(report();as range){
+          <span class="muted">{{range.from+'T00:00:00Z' | date:'MMM d':'UTC'}} – {{range.to+'T00:00:00Z' | date:'MMM d':'UTC'}}</span>
+        }
+      </div>
+      @if(filtersOpen()){
+      <form id="activity-filters" class="dayora-form-row feature-panel filters" (ngSubmit)="load()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>From</mat-label><input matInput [matDatepicker]="fromPicker" [(ngModel)]="from" name="from" required>
+          <mat-datepicker-toggle matIconSuffix [for]="fromPicker"/><mat-datepicker #fromPicker/>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>To</mat-label><input matInput [matDatepicker]="toPicker" [(ngModel)]="to" name="to" required>
+          <mat-datepicker-toggle matIconSuffix [for]="toPicker"/><mat-datepicker #toPicker/>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Device</mat-label>
+          <mat-select [(ngModel)]="device" name="device"><mat-option value="">All devices</mat-option>
+            @for(item of devices();track item.id){<mat-option [value]="item.id">{{item.name}} · {{item.platform}}</mat-option>}
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Category</mat-label>
+          <mat-select [(ngModel)]="category" name="category"><mat-option value="">All categories</mat-option>
+            @for(item of categories;track item){<mat-option [value]="item">{{item}}</mat-option>}
+          </mat-select>
+        </mat-form-field>
+        <button mat-flat-button [disabled]="loading()">Apply</button>
+      </form>
+      }
+
+      @if(reportError()){<p class="activity-alert" role="alert">{{reportError()}}</p>}
+      @if(loading()){<mat-progress-bar mode="indeterminate" aria-label="Loading Activity"/>}
+      @else if(report();as result){
+        <div class="metric-grid">
+          <mat-card class="metric" appearance="outlined"><mat-icon>timelapse</mat-icon><span>Screen time</span><strong>{{format(result.total.totalMillis)}}</strong></mat-card>
+          <mat-card class="metric" appearance="outlined"><mat-icon>center_focus_strong</mat-icon><span>During Focus</span><strong>{{format(result.total.focusMillis)}}</strong></mat-card>
+          <mat-card class="metric" appearance="outlined"><mat-icon>repeat</mat-icon><span>During Habit</span><strong>{{format(result.total.habitMillis)}}</strong></mat-card>
+          <mat-card class="metric" appearance="outlined"><mat-icon>schedule</mat-icon><span>Outside timers</span><strong>{{format(result.total.outsideTimerMillis)}}</strong></mat-card>
+        </div>
+        @if(!result.total.totalMillis && !result.total.blockedAttempts && !timeline().length){
+          <mat-card appearance="outlined" class="empty-card">
+            <mat-icon>monitoring</mat-icon><h2>No activity in this range</h2>
+            <p>Open Activity on Android, allow Usage Access, and enable account sync to see device activity here.</p>
+          </mat-card>
+        }
+        <div class="charts">
+          <mat-card class="chart-card" appearance="outlined">
+            <h2>Daily trend</h2>
+            <div class="bar-list">
+              @for(day of result.days;track day.key){
+                <div class="chart-row">
+                  <time [attr.datetime]="day.key">{{day.key+'T00:00:00Z' | date:'MMM d':'UTC'}}</time>
+                  <div class="bar-track" aria-hidden="true"><div class="bar-fill" [style.width.%]="day.time.totalMillis/maxDay()*100"></div></div>
+                  <strong>{{format(day.time.totalMillis)}}</strong>
+                </div>
+              }
+            </div>
+          </mat-card>
+          <mat-card class="chart-card" appearance="outlined">
+            <h2>Most used apps and sites</h2>
+            @for(target of topTargets();track target.type+target.key){
+              <div class="target-row">
+                <mat-icon>{{target.type==='APP'?'apps':target.type==='DOMAIN'?'language':'play_circle'}}</mat-icon>
+                <span>{{target.key}}</span><strong>{{format(target.time.totalMillis)}}</strong>
+              </div>
+            } @empty {<p>No app or website activity yet.</p>}
+            <p class="muted">{{result.total.blockedAttempts}} blocked attempts</p>
+          </mat-card>
+        </div>
+        <mat-card class="timeline" appearance="outlined">
+          <h2>Timeline</h2>
+          @for(item of timeline();track item.deviceId+item.id){
+            <article class="timeline-row">
+              <mat-icon>{{item.kind==='BLOCKED'?'block':item.kind==='STATE'?'lock_clock':'apps'}}</mat-icon>
+              <div>
+                <strong>{{item.application?item.application+' → ':''}}{{item.target}}</strong>
+                <span>{{deviceName(item.deviceId)}} · {{item.startedAt | date:'MMM d, HH:mm'}}</span>
+                @if(item.kind==='USAGE'){
+                  <span class="item-context">
+                    @if(item.time.focusMillis){<span>Focus {{format(item.time.focusMillis)}}</span>}
+                    @if(item.time.habitMillis){<span>Habit {{format(item.time.habitMillis)}}</span>}
+                    @if(item.time.outsideTimerMillis){<span>Outside timers {{format(item.time.outsideTimerMillis)}}</span>}
+                  </span>
+                }
+              </div>
+              <span>{{item.kind==='BLOCKED'?'Blocked':item.kind==='STATE'?'Device status':format(item.time.totalMillis)}}</span>
+            </article>
+          }@empty{<p>No timeline entries for these filters.</p>}
+          @if(next()){<button mat-stroked-button type="button" (click)="loadMore()" [disabled]="loadingMore()">Load more</button>}
+        </mat-card>
+      }
+    </mat-tab>
+
+    <mat-tab label="Blocking rules">
+      <div class="settings-columns">
+        <mat-card class="settings-card" appearance="outlined">
+          <h2>{{editing?'Edit rule':'Add a rule'}}</h2>
+          <form class="rule-form" (ngSubmit)="save()">
+            <mat-form-field appearance="outline"><mat-label>Target type</mat-label><mat-select [(ngModel)]="draft.targetType" name="targetType">
+              @for(item of targets;track item){<mat-option [value]="item">{{item}}</mat-option>}
+            </mat-select></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Target identifier</mat-label>
+              <input matInput [(ngModel)]="draft.target" name="target" required maxlength="253"
+                [placeholder]="draft.targetType==='APP'?'com.example.app':draft.targetType==='DOMAIN'?'example.com':'youtube.com/shorts'">
+            </mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>When to block</mat-label><mat-select [(ngModel)]="draft.mode" name="mode">
+              @for(mode of modes;track mode.id){<mat-option [value]="mode.id">{{mode.label}}</mat-option>}
+            </mat-select></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Device</mat-label><mat-select [(ngModel)]="draft.deviceId" name="ruleDevice">
+              <mat-option value="">All devices</mat-option>
+              @for(item of devices();track item.id){<mat-option [value]="item.id">{{item.name}}</mat-option>}
+            </mat-select></mat-form-field>
+            @if(draft.mode==='SCHEDULE'){
+              <mat-form-field appearance="outline"><mat-label>Starts at</mat-label><input matInput type="time" [(ngModel)]="draft.startsAt" name="startsAt" required></mat-form-field>
+              <mat-form-field appearance="outline"><mat-label>Ends at</mat-label><input matInput type="time" [(ngModel)]="draft.endsAt" name="endsAt" required></mat-form-field>
+              <mat-form-field appearance="outline"><mat-label>Weekdays</mat-label><mat-select [(ngModel)]="draft.weekdays" name="weekdays" multiple>
+                @for(day of weekdays;track day){<mat-option [value]="$index+1">{{day}}</mat-option>}
+              </mat-select></mat-form-field>
+            }
+            @if(draft.mode==='DAILY_LIMIT'||draft.mode==='SESSION_LIMIT'){
+              <mat-form-field appearance="outline"><mat-label>Allowed minutes</mat-label><input matInput type="number" min="1" max="1440" [(ngModel)]="draft.minutes" name="minutes" required></mat-form-field>
+            }
+            @if(draft.mode==='BLOCK_NOW'){
+              <mat-form-field appearance="outline"><mat-label>End time (optional)</mat-label><input matInput type="datetime-local" [(ngModel)]="draft.until" name="until"></mat-form-field>
+            }
+            <mat-slide-toggle [(ngModel)]="draft.enabled" name="enabled">Enabled</mat-slide-toggle>
+            <div class="form-actions"><button mat-flat-button [disabled]="busy()||!draft.target.trim()">Save rule</button>
+              @if(editing){<button mat-button type="button" (click)="cancelEdit()">Cancel</button>}
+            </div>
+          </form>
+        </mat-card>
+        <mat-card class="settings-card" appearance="outlined">
+          <h2>Saved rules</h2>
+          <p class="muted">Android applies app rules. Domain and feature targets are available for compatible clients.</p>
+          @for(rule of rules();track rule.id){
+            <article class="rule-row">
+              <div><strong>{{rule.target}}</strong><span>{{modeName(rule.mode)}} · {{rule.enabled?'Enabled':'Disabled'}}</span></div>
+              <button mat-icon-button type="button" (click)="edit(rule)" [attr.aria-label]="'Edit '+rule.target"><mat-icon>edit</mat-icon></button>
+              <button mat-icon-button type="button" (click)="confirmRuleDelete.set(rule.id)" [attr.aria-label]="'Remove '+rule.target"><mat-icon>delete_outline</mat-icon></button>
+              @if(confirmRuleDelete()===rule.id){
+                <div class="form-actions"><button mat-button type="button" (click)="confirmRuleDelete.set(null)">Cancel</button>
+                  <button mat-flat-button type="button" (click)="deleteRule(rule)" [disabled]="busy()">Remove rule</button>
+                </div>
+              }
+            </article>
+          }@empty{<p>No blocking rules yet.</p>}
+        </mat-card>
+      </div>
+    </mat-tab>
+
+    <mat-tab label="Privacy">
+      <div class="settings-columns">
+        <mat-card class="settings-card" appearance="outlined">
+          <h2>Excluded targets</h2>
+          <p class="muted">New events for these targets are ignored.</p>
+          <form class="rule-form" (ngSubmit)="addExclusion()">
+            <mat-form-field appearance="outline"><mat-label>Target type</mat-label><mat-select [(ngModel)]="exclusion.targetType" name="type">
+              @for(item of targets;track item){<mat-option [value]="item">{{item}}</mat-option>}
+            </mat-select></mat-form-field>
+            <mat-form-field appearance="outline"><mat-label>Target identifier</mat-label>
+              <input matInput [(ngModel)]="exclusion.target" name="excludeTarget" maxlength="253" required>
+            </mat-form-field>
+            <button mat-stroked-button [disabled]="busy()||!exclusion.target.trim()">Add exclusion</button>
+          </form>
+          @for(target of exclusions();track target.targetType+target.target){
+            <div class="rule-row"><div><strong>{{target.target}}</strong><span>{{target.targetType}}</span></div>
+              <button mat-icon-button type="button" (click)="removeExclusion(target)" [disabled]="busy()"
+                [attr.aria-label]="'Remove exclusion for '+target.target"><mat-icon>close</mat-icon></button>
+            </div>
+          }
+        </mat-card>
+        <mat-card class="settings-card" appearance="outlined">
+          <h2>Synced devices</h2>
+          @for(item of devices();track item.id){
+            <div class="rule-row"><mat-icon>devices</mat-icon><div><strong>{{item.name}}</strong>
+              <span>{{item.platform}} · {{item.syncEnabled?'Sync enabled':'Local only'}}</span></div></div>
+          } @empty {<p>No devices registered yet.</p>}
+          <mat-card-actions>
+            @if(!confirmPurge()){
+              <button mat-stroked-button type="button" (click)="confirmPurge.set(true)" [disabled]="!canPurge()||busy()">Delete synced history in range</button>
+            }@else{
+              <div><p>Delete synced activity for {{historyDevice()}} from {{report()?.from}} through {{report()?.to}}? This applies to all categories.</p>
+                <button mat-button type="button" (click)="confirmPurge.set(false)">Cancel</button>
+                <button mat-flat-button type="button" (click)="purge()" [disabled]="busy()">Delete history</button>
+              </div>
+            }
+          </mat-card-actions>
+        </mat-card>
+      </div>
+    </mat-tab>
+  </mat-tab-group>
+  @if(settingsError()){<p class="activity-alert" role="alert">{{settingsError()}} <button mat-button (click)="loadSettings()">Refresh settings</button></p>}
+  @if(message()){<p role="status">{{message()}}</p>}
+</section>

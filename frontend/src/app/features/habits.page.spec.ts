@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { of, Subject, throwError } from 'rxjs';
 import { Api, Habit } from '../api';
@@ -10,9 +11,9 @@ const habit:Habit={id:'h1',name:'Walk',color:'#7561d8',frequency:'DAILY',weekday
 describe('HabitsPage',()=>{
   let api:any,workspace:any,page:HabitsPage;
   beforeEach(async()=>{
-    api={online:signal(true),habits:vi.fn(()=>of([habit])),habitStreak:vi.fn(()=>of({current:3})),habitLogs:vi.fn(()=>of([])),createHabit:vi.fn(()=>of(habit)),updateHabit:vi.fn(()=>of(habit)),archiveHabit:vi.fn(()=>of({...habit,archived:true})),deleteHabit:vi.fn(()=>of(undefined)),completeHabit:vi.fn(()=>of({})),uncompleteHabit:vi.fn(()=>of(undefined))};
+    api={online:signal(true),habits:vi.fn(()=>of([habit])),habitDailyProgress:vi.fn(()=>of([])),habitStreak:vi.fn(()=>of({current:3})),habitLogs:vi.fn(()=>of([])),createHabit:vi.fn(()=>of(habit)),updateHabit:vi.fn(()=>of(habit)),archiveHabit:vi.fn(()=>of({...habit,archived:true})),deleteHabit:vi.fn(()=>of(undefined)),completeHabit:vi.fn(()=>of({})),uncompleteHabit:vi.fn(()=>of(undefined))};
     workspace={accountId:signal('account1')};
-    TestBed.configureTestingModule({imports:[HabitsPage],providers:[{provide:Api,useValue:api},{provide:WorkspaceService,useValue:workspace}]});
+    TestBed.configureTestingModule({imports:[HabitsPage],providers:[provideRouter([]),{provide:Api,useValue:api},{provide:WorkspaceService,useValue:workspace}]});
     const fixture=TestBed.createComponent(HabitsPage);page=fixture.componentInstance;fixture.detectChanges();await fixture.whenStable();
   });
   it('loads scoped habits, streak and bounded logs',()=>{
@@ -41,13 +42,16 @@ describe('HabitsPage',()=>{
     await page.archive(habit);expect(api.archiveHabit).toHaveBeenCalledWith(habit);
     const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);await page.remove(habit);expect(api.deleteHabit).not.toHaveBeenCalled();confirm.mockReturnValue(true);await page.remove(habit);expect(api.deleteHabit).toHaveBeenCalledWith(habit);confirm.mockRestore();
   });
-  it('completes and uncompletes the selected date',async()=>{
-    page.date='2026-11-20';await page.toggle(habit);expect(api.completeHabit).toHaveBeenCalledWith('h1','2026-11-20');
-    page.details.set({h1:{streak:1,logs:[{habitId:'h1',date:page.date,createdAt:''}]}});await page.toggle(habit);expect(api.uncompleteHabit).toHaveBeenCalledWith('h1','2026-11-20');
+  it('uses the daily duration target when summarizing planned habits',()=>{
+    page.habits.set([{...habit,dailyTargetMinutes:5}]);
+    page.tracked.set({h1:240});
+    expect(page.scheduledProgress()).toEqual({total:1,done:0});
+    page.tracked.set({h1:305});
+    expect(page.scheduledProgress()).toEqual({total:1,done:1});
   });
   it('retains failed edits and blocks offline or foreign mutations',async()=>{
     page.edit(habit);page.name='Run';api.updateHabit.mockReturnValue(throwError(()=>({status:409})));await page.save();expect(page.name).toBe('Run');expect(page.error()).toContain('changed elsewhere');
-    await page.load();api.online.set(false);await page.archive(habit);expect(api.archiveHabit).not.toHaveBeenCalled();api.online.set(true);await page.toggle({...habit,id:'unknown'});expect(api.completeHabit).not.toHaveBeenCalled();
+    await page.load();api.online.set(false);await page.archive(habit);expect(api.archiveHabit).not.toHaveBeenCalled();api.online.set(true);await page.archive({...habit,id:'unknown'});expect(api.archiveHabit).not.toHaveBeenCalled();
   });
   it('ignores stale responses following account changes',async()=>{
     const response=new Subject<Habit[]>();api.habits.mockReturnValueOnce(response);const pending=page.load();workspace.accountId.set('account2');api.habits.mockReturnValue(of([]));await page.load();response.next([habit]);response.complete();await pending;expect(page.habits()).toEqual([]);

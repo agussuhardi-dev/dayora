@@ -44,6 +44,7 @@ public class AnalyticsController {
             - floor(extract(epoch from greatest(started_at, report.start_at) - started_at))), 0)
         from habit_timer cross join (select cast(? as timestamptz) start_at, cast(? as timestamptz) end_at) report
         where owner_id=? and started_at < report.end_at and ended_at > report.start_at
+          and ended_at-started_at > interval '3 minutes'
         """, Long.class, startAt, endAt, owner);
     Object[] manualArgs = workspaceId == null ? new Object[] {startAt, endAt, owner} : new Object[] {startAt, endAt, owner, workspaceId};
     long manualSeconds = jdbc.queryForObject("""
@@ -109,6 +110,7 @@ public class AnalyticsController {
           select coalesce(sum(floor(extract(epoch from least(h.ended_at,d.end_at)-h.started_at))
               - floor(extract(epoch from greatest(h.started_at,d.start_at)-h.started_at))),0) seconds
           from habit_timer h where h.owner_id=s.owner_id and h.started_at<d.end_at and h.ended_at>d.start_at
+            and h.ended_at-h.started_at > interval '3 minutes'
         ) habit_time
         order by d.day
         """).formatted(values), (row,index) -> new Daily(row.getObject(1,LocalDate.class),row.getLong(2),

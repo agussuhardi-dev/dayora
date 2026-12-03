@@ -1,3 +1,4 @@
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TodayPage } from './today.page';
@@ -38,6 +39,7 @@ describe('TodayPage', () => {
 
     const destroy = { onDestroy: vi.fn() } as unknown as DestroyRef;
 
+    TestBed.configureTestingModule({providers:[{provide:ActivatedRoute,useValue:{snapshot:{queryParamMap:convertToParamMap({})}}}]});
     const page = TestBed.runInInjectionContext(
       () => new TodayPage(api, workspace, store, realtime, destroy)
     );

@@ -52,7 +52,7 @@ internal fun HabitCounterScreen(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     habits.data.orEmpty().forEach { habit ->
                         val id = habit.getString("id")
-                        FilterChip(selected == id, { selected = id }, { Text(habit.getString("name")) })
+                        FilterChip(selected == id, { selected = id }, { Text(listOf(habit.field("emoji"), habit.getString("name")).filter(String::isNotBlank).joinToString(" ")) })
                     }
                 }
                 if (habits.data?.isEmpty() == true) Text("Add a habit to use the counter.")
@@ -72,7 +72,9 @@ internal fun HabitCounterScreen(
                     Icon(Icons.Filled.Stop, null)
                     Text("Finish")
                 }
-                Text("Focus stays paused while this counter runs.", style = MaterialTheme.typography.bodySmall)
+                val qualifies = startedAt != null && now.isAfter(startedAt.plusSeconds(180))
+                Text(if (qualifies) "This session will count when you finish." else "Sessions longer than 3 minutes count automatically.",
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
         if (current == null && latest != null) {
@@ -80,10 +82,7 @@ internal fun HabitCounterScreen(
             GlassCard(Modifier.fillMaxWidth()) {
                 Text(latest.getString("name"), style = MaterialTheme.typography.titleMedium)
                 Text("${formatFocusCounter(duration, true)} · ${latest.getString("date")}")
-                if (latest.optBoolean("checkedIn")) Text("Checked in")
-                else OutlinedButton({
-                    action.run { r.workspaceMutation("POST", "/api/habit-counter/${latest.getString("id")}/check-in", JSONObject()) }
-                }, enabled = !action.busy) { Text("Check in habit") }
+                Text(if (latest.optBoolean("counted")) "Recorded automatically" else "Too short to record")
             }
         }
         WorkspaceStatus(counter, action)

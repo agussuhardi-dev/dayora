@@ -16,12 +16,13 @@ public class HabitCheckIns {
     this.events = events;
   }
 
-  public void record(UUID owner, UUID habit, LocalDate date) {
+  public boolean record(UUID owner, UUID habit, LocalDate date) {
     int inserted = jdbc.update("""
         insert into habit_log(habit_id, owner_id, completed_date) values (?, ?, ?)
         on conflict(habit_id, completed_date) do nothing
         """, habit, owner, date);
     if (inserted != 0) events.invalidate(owner);
+    return inserted != 0;
   }
 
   public boolean exists(UUID owner, UUID habit, LocalDate date) {

@@ -17,6 +17,7 @@
 ## Audit backend dan skema
 
 - Sesi login web dan Android memakai PostgreSQL dan bertahan setelah restart backend. Sesi perangkat berakhir setelah 24 jam tanpa aktivitas pengguna. Polling Focus dan sinkronisasi background tidak memperbarui masa aktif.
+- **Settings → Signed-in devices** di web dan Android menampilkan waktu masuk dan aktivitas terakhir. Pengguna dapat mengeluarkan satu perangkat atau semua perangkat lain. Uji HTTP mencakup penolakan sesi yang dicabut, perlindungan sesi saat ini, dan isolasi antar akun. Pengiriman FCM untuk sign-out jarak jauh masih perlu diuji dengan project Firebase dan perangkat aktif.
 - Baseline Liquibase membangun skema aktif dari PostgreSQL kosong. Model domain utama serta infrastruktur sync, JDBC session, FCM, dan Wear dipertahankan.
 - Time Block memakai `calendar_event` dengan `kind` dan referensi project opsional. Relasi workspace divalidasi di database. Timetable bisa membaca rentang Calendar yang sama.
 - Catatan fokus dan manual berbagi `time_entry` dengan atribut `source`. Catatan manual bisa diubah melalui REST. Keduanya tersedia lewat bootstrap dan pull sync.

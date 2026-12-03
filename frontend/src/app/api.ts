@@ -5,6 +5,7 @@ import { Observable, TimeoutError, catchError, map, of, retry, throwError, tap, 
 import { LocalStore } from './local-store';
 
 const CHECKING_SESSION = new HttpContextToken(() => false);
+const VERIFYING_PUSH = new HttpContextToken(() => false);
 
 export interface Workspace { id:string; name:string }
 export interface Label { id:string; workspaceId:string; name:string; color:string }
@@ -14,8 +15,7 @@ export interface Project { id:string; workspaceId:string; name:string; color?:st
 export interface Task { id:string; workspaceId?:string; projectId?:string; statusId?:string; status?:'TODO'|'IN_PROGRESS'|'DONE'|'CANCELED'|TaskStatus; title:string; notes?:string; priority?:string; dueDate?:string; completedAt?:string; revision:number }
 export interface Event { id:string; workspaceId?:string; taskId?:string|null; projectId?:string|null; kind?:'EVENT'|'TIME_BLOCK'; title:string; startsAt:string; endsAt:string; timezone:string; category?:string; color?:string; revision:number }
 export interface Focus { id:string; workspaceId?:string; state:string; durationSeconds:number; activeDurationSeconds:number; runningSince:string|null; taskId?:string|null; habitId?:string|null; mode?:'NORMAL'|'POMODORO'; phase?:'FOCUS'|'SHORT_BREAK'|'LONG_BREAK'; completedFocusCount?:number; focusDurationMinutes?:number; shortBreakDurationMinutes?:number; longBreakDurationMinutes?:number; cyclesBeforeLongBreak?:number }
-export interface FocusHabitCheckIn { sessionId:string; habitId:string; name:string; date:string; checkedIn:boolean }
-export interface Note { id:string; workspaceId?:string; title:string; body:string; bodyFormat?:NoteFormat; revision:number }
+export interface Note { id:string; workspaceId?:string; title:string; body:string; bodyFormat?:NoteFormat; revision:number; createdAt?:string; updatedAt?:string }
 export type NoteFormat = 'PLAIN_TEXT' | 'MARKDOWN';
 export interface AnalyticsSummary { focusSeconds:number; completedSessions:number; completedTasks:number; completedHabits:number; manualSeconds:number; habitSeconds?:number }
 export interface AnalyticsDay extends AnalyticsSummary { date:string }
@@ -25,10 +25,11 @@ export interface TimeEntry extends TimeEntryInput {
 }
 export interface HabitGoal { weekStart:string; weekEndExclusive:string; effectiveWeek:string|null; targetCount:number|null; completedCount:number; reached:boolean }
 export interface HabitReminder { localTime:string; timezone:string }
-export interface Habit { id:string; name:string; color:string|null; frequency:'DAILY'|'WEEKLY'; weekdays:string|null; archived:boolean; revision:number; createdAt:string; updatedAt:string }
-export interface HabitTimer { id:string; habitId:string; name:string; startedAt:string; endedAt:string|null; date:string|null; checkedIn:boolean }
+export interface Habit { id:string; emoji?:string|null; dailyTargetMinutes?:number|null; name:string; color:string|null; frequency:'DAILY'|'WEEKLY'; weekdays:string|null; archived:boolean; revision:number; createdAt:string; updatedAt:string }
+export interface HabitTimer { id:string; habitId:string; name:string; startedAt:string; endedAt:string|null; date:string|null; checkedIn:boolean; counted?:boolean }
 export interface HabitTimerStatus { current:HabitTimer|null; latest:HabitTimer|null; epochMillis:number }
 export interface HabitLog { habitId:string; date:string; createdAt:string }
+export interface SignedInDevice { id:string; name:string; signedInAt:string; lastActivityAt:string; current:boolean }
 
 @Injectable({providedIn:'root'}) export class Api {
   online = signal(navigator.onLine);
@@ -54,6 +55,12 @@ export interface HabitLog { habitId:string; date:string; createdAt:string }
       .pipe(switchMap(user=>this.loadCsrf().pipe(map(()=>user))));
   }
   recordSessionActivity(){return this.http.post<void>('/api/auth/activity',{});}
+  verifyPushSession() {
+    return this.http.get<{sessionKey:string}>('/api/auth/me',{context:new HttpContext().set(VERIFYING_PUSH,true)});
+  }
+  signedInDevices(){return this.http.get<SignedInDevice[]>('/api/auth/sessions');}
+  signOutDevice(id:string){return this.http.delete<void>(`/api/auth/sessions/${encodeURIComponent(id)}`);}
+  signOutOtherDevices(){return this.http.delete<{count:number}>('/api/auth/sessions/others');}
   analyticsSummary(from:string,to:string,timezone:string,workspaceId:string){ return this.http.get<AnalyticsSummary>('/api/analytics/summary',{params:{from,to,timezone,workspaceId}}); }
   analyticsDaily(from:string,to:string,timezone:string,workspaceId:string){ return this.http.get<AnalyticsDay[]>('/api/analytics/daily',{params:{from,to,timezone,workspaceId}}); }
   timeEntries(from:string,to:string,workspaceId:string){return this.http.get<TimeEntry[]>('/api/time-entries',{params:{from,to,workspaceId}});}
@@ -93,29 +100,23 @@ export interface HabitLog { habitId:string; date:string; createdAt:string }
   updateEvent(e:Event){ return this.http.put<Event>(`/api/calendar/${e.id}?baseRevision=${e.revision}`,e); }
   deleteEvent(e:Event){ return this.http.delete(`/api/calendar/${e.id}?baseRevision=${e.revision}`); }
   startFocus(durationSeconds:number,taskId?:string,mode:'NORMAL'|'POMODORO'='NORMAL',config?:Pick<Focus,'focusDurationMinutes'|'shortBreakDurationMinutes'|'longBreakDurationMinutes'|'cyclesBeforeLongBreak'>,workspaceId?:string,habitId?:string){ return this.http.post<Focus>('/api/focus',{mode, ...(workspaceId ? {workspaceId}:{}), ...(taskId ? {taskId}:{}), ...(habitId ? {habitId}:{}), ...(mode==='NORMAL' ? {durationSeconds}: config)}); }
-  focusHabitCheckIn(workspaceId:string){
-    return this.http.get<{checkIn:FocusHabitCheckIn|null}>('/api/focus/habit-check-in',{params:{workspaceId}});
-  }
-  checkInFocusHabit(sessionId:string){
-    return this.http.post<FocusHabitCheckIn>(`/api/focus/${encodeURIComponent(sessionId)}/habit-check-in`,{});
-  }
   focusAction(id:string,action:'pause'|'resume'|'complete'|'cancel'){ return this.http.post<Focus>(`/api/focus/${id}/${action}`,{}); }
   nextFocus(id:string){ return this.http.post<Focus>(`/api/focus/${id}/next`,{}); }
   focus(id:string){ return this.http.get<Focus>(`/api/focus/${id}`); }
   currentFocus(){ return this.http.get<Focus|null>('/api/focus/current'); }
   focusStatus(){ return this.http.get<{current:Focus|null;latest:Focus|null;epochMillis:number;habitCounterRunning?:boolean}>('/api/focus/status'); }
   focusHistory(workspaceId?:string){ return this.http.get<Focus[]>(`/api/focus/history${workspaceId?'?workspaceId='+encodeURIComponent(workspaceId):''}`); }
+  habitDailyProgress(date:string){
+    return this.http.get<{habitId:string;trackedSeconds:number}[]>('/api/habits/daily-progress',{params:{date}});
+  }
   habitCounter(){return this.http.get<HabitTimerStatus>('/api/habit-counter');}
   startHabitTimer(habitId:string){return this.http.post<HabitTimer>('/api/habit-counter',{habitId});}
   finishHabitTimer(id:string){return this.http.post<HabitTimer>(`/api/habit-counter/${encodeURIComponent(id)}/finish`,{});}
-  checkInHabitTimer(id:string){return this.http.post<HabitTimer>(`/api/habit-counter/${encodeURIComponent(id)}/check-in`,{});}
   habits(){return this.http.get<Habit[]>('/api/habits');}
   createHabit(value:Partial<Habit>){return this.http.post<Habit>('/api/habits',value);}
   updateHabit(habit:Habit){return this.http.put<Habit>(this.habitUrl(habit.id),habit,{params:{baseRevision:habit.revision}});}
   archiveHabit(habit:Habit){return this.updateHabit({...habit,archived:true});}
   deleteHabit(habit:Habit){return this.http.delete<void>(this.habitUrl(habit.id),{params:{baseRevision:habit.revision}});}
-  completeHabit(id:string,date:string){return this.http.post<HabitLog>(this.habitUrl(id)+'/logs/'+date,{});}
-  uncompleteHabit(id:string,date:string){return this.http.delete<void>(this.habitUrl(id)+'/logs/'+date);}
   habitLogs(id:string,from:string,to:string){return this.http.get<HabitLog[]>(this.habitUrl(id)+'/logs',{params:{from,to}});}
   habitStreak(id:string,date:string){return this.http.get<{current:number}>(this.habitUrl(id)+'/streak',{params:{date}});}
   private habitUrl(id:string){return `/api/habits/${encodeURIComponent(id)}`;}
@@ -138,7 +139,7 @@ export const authInterceptor: HttpInterceptorFn = (req,next) => {
     if (csrf) req = req.clone({setHeaders:{[csrf.headerName]:csrf.token}});
   }
   return next(req).pipe(catchError((e:HttpErrorResponse)=>{
-    if(e.status===401 && req.url.startsWith('/api/') && !req.url.endsWith('/csrf') && !req.url.endsWith('/login')){
+    if(e.status===401 && !req.context.get(VERIFYING_PUSH) && req.url.startsWith('/api/') && !req.url.endsWith('/csrf') && !req.url.endsWith('/login')){
       api.csrf.set(null);
       store.setOwner(null);
       if(!req.context.get(CHECKING_SESSION))void router.navigateByUrl('/login');

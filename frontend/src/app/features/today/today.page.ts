@@ -1,5 +1,5 @@
-import { Component, effect, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, effect, inject, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { HabitCounterComponent } from './habit-counter.component';
@@ -26,7 +26,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
         <div><strong>{{events().length}}</strong><span>Schedule</span></div>
       </div>
     </header>
-    <mat-tab-group [preserveContent]="true" animationDuration="160ms">
+    <mat-tab-group [selectedIndex]="counterTab()" [preserveContent]="true" animationDuration="160ms">
       <mat-tab label="Focus"><app-focus /></mat-tab>
       <mat-tab label="Habit"><ng-template matTabContent><app-habit-counter /></ng-template></mat-tab>
     </mat-tab-group>
@@ -115,6 +115,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
   `]
 })
 export class TodayPage {
+  readonly counterTab=signal(inject(ActivatedRoute).snapshot.queryParamMap.get('tab')==='habits'?1:0);
   readonly today = new Intl.DateTimeFormat('en-US',{day:'numeric',month:'long',year:'numeric'}).format(new Date());
   readonly tasks=signal<Task[]>([]); readonly events=signal<Event[]>([]); readonly scheduleError=signal(''); readonly loading=signal(true); readonly error=signal(''); private request=0;
   constructor(private api:Api, public workspace:WorkspaceService, private store:TaskStore, invalidation:InvalidationService, private destroy:DestroyRef){

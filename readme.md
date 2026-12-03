@@ -36,5 +36,9 @@ tambahkan audio reminder nya
 untuk goald habbit hausnya juga ada day kan seperti mandi, olahraga, dan lainnya
 di android, block app delay  setelah di start/resume dari web
 saat membuat habit lebih bagus jika ada bisa pilih icon/emogi nya
-fe, hapsus button logiut dan setting di bagan kiri bawah
-buat dan tambahkan footer componet
+
+saya ingin tambahkan feature seperti https://stayfreeapps.com/
+-  see spen time apps
+- block directing apps & website
+- bisa blokir hanya feature app seperti story, sort video, dan lainnya
+tolong cek feature https://stayfreeapps.com/ untuk detail nya sebelum kita tambahkan feature nya

@@ -96,6 +96,9 @@ FCM opsional. Simpan service-account JSON di luar repo dan isi `FIREBASE_CREDENT
 - `GET /api/auth/me`
 - `POST /api/auth/activity` memperbarui masa aktif sesi perangkat dan cookie `SESSION` dengan header CSRF.
 - `POST /api/auth/logout` mengakhiri sesi perangkat yang mengirim permintaan.
+- `GET /api/auth/sessions` mengembalikan sesi aktif akun, termasuk nama perangkat, waktu masuk, waktu aktivitas terakhir, dan penanda sesi saat ini.
+- `DELETE /api/auth/sessions/{id}` mencabut satu sesi lain milik akun dan mengembalikan `204`. ID pada daftar bersifat publik dan berbeda dari nilai cookie. Aksi pada sesi saat ini mendapat `400`, dan sesi yang tidak tersedia mendapat `404`.
+- `DELETE /api/auth/sessions/others` mencabut semua sesi aktif lainnya dan mengembalikan `{"count":…}`. Kedua aksi pencabutan memerlukan header CSRF.
 - `GET /api/tasks`, `POST /api/tasks`, `GET|PUT|DELETE /api/tasks/{id}`
 - `GET /api/calendar`, `POST /api/calendar`, `PUT|DELETE /api/calendar/{id}`
 - `POST /api/focus`, `GET /api/focus/status`, `GET /api/focus/current`, `GET /api/focus/history`, `POST /api/focus/{id}/{pause|resume|complete|cancel|next}`
@@ -105,6 +108,8 @@ FCM opsional. Simpan service-account JSON di luar repo dan isi `FIREBASE_CREDENT
 Sesi login disimpan di PostgreSQL dan bertahan selama backend menggunakan database yang sama. Cookie `SESSION` bersifat persisten, `HttpOnly`, dan `SameSite=Lax`. Aktifkan `SESSION_COOKIE_SECURE=true` untuk deployment HTTPS di belakang reverse proxy.
 
 Setiap perangkat harus masuk ulang pada akses berikutnya setelah 24 jam tanpa aktivitas yang tercatat. Membuka kembali Dayora atau berinteraksi di foreground dapat memperpanjang sesi yang masih berlaku. Polling Focus, FCM, dan pekerjaan sinkronisasi background tidak memperpanjangnya. Sesi lama yang tersimpan di memori backend perlu dibuat kembali dengan login satu kali ketika versi ini pertama kali digunakan.
+
+Web dan Android menyediakan pengelolaan sesi di **Settings → Signed-in devices**. Pencabutan berlaku di server segera setelah transaksi selesai. FCM bertindak sebagai pemberitahuan ke perangkat yang token push-nya sudah tertaut ke sesi itu. Klien mengonfirmasi status sesi ke server sebelum kembali ke halaman login. Jika push tertunda atau perangkat sedang offline, permintaan terautentikasi berikutnya akan ditolak. Migrasi mempertahankan sesi JDBC yang sudah ada, dan label perangkat sesi lama bisa tampil sebagai `Unknown device` hingga login berikutnya.
 
 `GET /api/focus/status` membaca `current` (sesi aktif atau `null`), `latest` (sesi terbaru atau `null`), dan `epochMillis` (jam server) dalam satu transaksi per akun. Web dan Android menggunakan respons ini untuk menghitung counter dan mengikuti perubahan sesi dari perangkat lain. Aksi Focus melalui REST memicu FCM setelah commit. Klien yang menerima FCM mengambil status terbaru, termasuk tab web tersembunyi yang masih bisa menerima pesan dari service worker. Scheduler backend memproses fase Pomodoro yang mencapai batas waktu.
 
@@ -139,3 +144,44 @@ Untuk uji pengiriman, gunakan project Firebase dan akun Dayora test dengan satu 
 
 ## Optional OIDC
 OIDC disabled without provider. Required env: `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_DAYORA_ISSUER_URI`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_DAYORA_CLIENT_ID`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_DAYORA_CLIENT_SECRET`, scopes; JWT resource server requires `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI`. Provider choice, explicit `(issuer, subject) -> Account UUID` provisioning/link UX remain blockers. Email/username auto-link prohibited; existing session login retained.
+
+## Activity dan Screen Time
+
+Semua endpoint di bawah memakai autentikasi akun Dayora. Data Activity berlaku untuk akun, dengan filter perangkat opsional. Workspace tetap tersedia pada interval Focus untuk membuka aktivitas dari sesi terkait.
+
+| Endpoint | Kegunaan |
+| --- | --- |
+| `PUT /api/activity/devices/{id}` dan `GET /api/activity/devices` | Daftarkan UUID perangkat yang stabil dengan `name`, `platform` dan pilihan eksplisit `syncEnabled`. Platform yang tersedia adalah `ANDROID`, `MACOS`, `WINDOWS`, `LINUX`, dan `BROWSER`. |
+| `POST /api/activity/devices/{id}/events` | Kirim maksimal 500 event per batch ketika sinkronisasi diaktifkan. Respons berisi jumlah `stored`, `duplicates`, dan `ignored`. |
+| `GET /api/activity/timeline` | Gunakan `from` dan `to` sebagai waktu ISO 8601. Filter opsionalnya `deviceId` dan `category`. Gunakan `after` dari `nextCursor` untuk halaman berikutnya. |
+| `GET /api/activity/contexts` | Ambil interval Focus dan Habit sesuai rentang waktu ISO 8601. Pakai hasilnya untuk memberi konteks pada timeline. |
+| `GET /api/activity/report` | Gunakan `from` dan `to` sebagai tanggal inklusif. Filter opsionalnya `timezone`, `deviceId`, dan `category`. Zona waktu bawaan mengikuti akun. |
+| `GET/POST/DELETE /api/activity/exclusions` | Kelola pengecualian berdasarkan `targetType` dan `target`. Pengecualian domain juga berlaku pada subdomain dan fitur di domain itu. |
+| `DELETE /api/activity/history` | Hapus event yang beririsan dengan rentang waktu ISO 8601 `from` sampai `to`, dengan `deviceId` opsional. Tanpa rentang, hapus riwayat hingga waktu permintaan. Backend juga mengabaikan pengiriman ulang yang beririsan dengan rentang yang dihapus. |
+| `GET/POST /api/activity/rules` dan `PUT/DELETE /api/activity/rules/{id}?baseRevision=…` | Kelola aturan akun atau perangkat dengan revisi untuk mencegah penimpaan perubahan antarperangkat. |
+| `GET /api/activity/devices/{id}/policy` | Ambil pengecualian, status Focus, dan aturan untuk perangkat. Aturan batas durasi bertanda `requiresLocalUsage` agar perangkat bisa menerapkannya berdasarkan data lokal saat offline. |
+
+Contoh batch penggunaan browser yang masih bisa dikelompokkan ke aplikasi desktop.
+
+```json
+{
+  "events": [
+    {
+      "id": "7bd372a9-4af9-45d2-b51d-e6cbb40314f9",
+      "kind": "USAGE",
+      "targetType": "FEATURE",
+      "target": "youtube.com/shorts",
+      "application": "com.google.chrome",
+      "category": "ENTERTAINMENT",
+      "startedAt": "2026-12-02T09:00:00Z",
+      "endedAt": "2026-12-02T09:03:00Z"
+    }
+  ]
+}
+```
+
+- Gunakan `USAGE` untuk interval penggunaan, `BLOCKED` untuk percobaan yang diblokir pada satu waktu, dan `STATE` dengan tipe `DEVICE` untuk interval `idle`, `locked`, dan `paused`. Pecah interval di atas 24 jam. ID event stabil saat retry. Isi berbeda dengan ID yang sama menghasilkan HTTP 409 dan membatalkan batch. Klien browser dapat memakai UUID perangkat fisik yang sama untuk mengaitkan penggunaan browser dan desktop.
+- Ringkasan durasi menggunakan milidetik dan menggabungkan interval yang tumpang tindih untuk total unik. Kelompok perangkat, kategori, aplikasi, dan situs masing-masing tetap bisa dibandingkan. Interval tidak aktif mengurangi durasi penggunaan perangkat tersebut. Percobaan blokir dihitung terpisah.
+- Ambil aplikasi dari ID paket atau executable, situs dari domain, dan fitur dari pengenal seperti `youtube.com/shorts`. Payload tidak memerlukan URL penuh, judul dokumen, isi pesan, atau ketikan. Pengecualian menghentikan penerimaan event berikutnya. Gunakan penghapusan riwayat untuk data yang sudah tersimpan.
+- Aturan mendukung `BLOCK_NOW` dengan `until` opsional, `SCHEDULE` dengan `schedule` berisi `timezone`, `startsAt`, `endsAt`, dan `weekdays` (Senin bernilai 1), `DAILY_LIMIT` dengan `limitSeconds` dan `limitTimezone` opsional, `SESSION_LIMIT` dengan `limitSeconds`, serta `FOCUS` selama fase kerja berjalan. Perangkat menjalankan pemblokiran; API menyediakan konfigurasinya dan status aturan berbasis waktu.
+- Interval Focus mulai direkam saat migrasi 012, termasuk fase kerja yang sedang berjalan. Riwayat jeda pada sesi yang telah selesai sebelum migrasi tidak direkonstruksi.

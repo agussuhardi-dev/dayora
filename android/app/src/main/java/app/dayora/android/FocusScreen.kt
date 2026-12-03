@@ -50,9 +50,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     val tick by r.changed.collectAsState()
     val workspaceChanges by r.workspaceChanges.collectAsState()
     var habits by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var habitCheckIn by remember { mutableStateOf<JSONObject?>(null) }
     var habitError by remember { mutableStateOf("") }
-    var checkingIn by remember { mutableStateOf(false) }
     var sessions by remember { mutableStateOf(emptyList<JSONObject>()) }
     var tasks by remember { mutableStateOf(emptyList<JSONObject>()) }
     var workspaces by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -116,7 +114,6 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     }
     LaunchedEffect(workspaceId, online) {
         habits = emptyList()
-        habitCheckIn = null
         habitError = ""
     }
     LaunchedEffect(workspaceId, online, workspaceChanges) {
@@ -128,15 +125,6 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             habitError = "Could not load habits. Refresh to retry."
         }
     }
-    LaunchedEffect(workspaceId, online, workspaceChanges, latest?.optString("id"), latest?.optString("state")) {
-        if (workspaceId.isBlank() || !online) return@LaunchedEffect
-        try {
-            habitCheckIn = r.getRecord("/api/focus/habit-check-in?workspaceId=$workspaceId").optJSONObject("checkIn")
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            habitError = "Could not load the habit check-in. Refresh to retry."
-        }
-    }
     fun request(path: String, body: JSONObject = JSONObject()) {
         if (path == "/api/focus" && android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         if (busy || !online) return
@@ -146,7 +134,6 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             try {
                 r.focusAction(path, body)
                 if (path == "/api/focus") activityChanged = false
-                if (path.endsWith("/complete")) r.invalidateWorkspace()
                 playDayoraSound(context, if (path.endsWith("/complete") || path.endsWith("/next")) R.raw.dayora_phase else R.raw.dayora_switch)
             }
             catch (e: Exception) {
@@ -234,33 +221,6 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                             shape = SegmentedButtonDefaults.itemShape(index, 2),
                             colors = SegmentedButtonDefaults.colors(activeContainerColor = accent.copy(.18f), inactiveContainerColor = Color.Transparent),
                             icon = { Icon(if (value == "NORMAL") Icons.Filled.Timer else Icons.Filled.AvTimer, null, Modifier.size(18.dp)) }) { Text(label) }
-                    }
-                }
-            }
-            habitCheckIn?.let { candidate ->
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(candidate.optString("name"), fontWeight = FontWeight.SemiBold)
-                            Text(candidate.optString("date"), style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (candidate.optBoolean("checkedIn")) Text("Checked in")
-                        else OutlinedButton(enabled = online && !checkingIn, onClick = {
-                            val selectedWorkspace = workspaceId
-                            checkingIn = true
-                            habitError = ""
-                            scope.launch {
-                                try {
-                                    r.workspaceMutation("POST", "/api/focus/${candidate.getString("sessionId")}/habit-check-in", JSONObject())
-                                    if (workspaceId == selectedWorkspace && habitCheckIn === candidate) {
-                                        habitCheckIn = JSONObject(candidate.toString()).put("checkedIn", true)
-                                    }
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-                                    habitError = "Could not check in this habit. Try again."
-                                } finally { checkingIn = false }
-                            }
-                        }) { Text("Check in habit") }
                     }
                 }
             }

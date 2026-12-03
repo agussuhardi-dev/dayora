@@ -5,7 +5,7 @@ import { Subscription } from 'rxjs';
 import { TaskStore } from '../../task-store.service';
 import { FormsModule } from '@angular/forms';
 import { finalize, timeout } from 'rxjs';
-import { Api, Focus, FocusHabitCheckIn, Habit, Task } from '../../api';
+import { Api, Focus, Habit, Task } from '../../api';
 import { InvalidationService } from '../../invalidation.service';
 import { SettingsService } from '../../settings.service';
 import { WorkspaceService } from '../../workspace.service';
@@ -47,17 +47,6 @@ import { PushService } from '../../push.service';
     </mat-autocomplete>
   </div>
 }
-@if(habitCheckIn(); as checkIn){
-  <div class="habit-check-in">
-    <div><strong>{{checkIn.name}}</strong><small>{{checkIn.date}}</small></div>
-    @if(checkIn.checkedIn){<span role="status">Checked in</span>}
-    @else {
-      <button mat-stroked-button type="button" (click)="checkInHabit(checkIn)" [disabled]="!api.online()||checkingIn()">
-        <mat-icon>check</mat-icon>Check in habit
-      </button>
-    }
-  </div>
-}
 @if(habitError()){<p role="alert">{{habitError()}}</p>}
 
 @if(habitCounterRunning()){<p role="status">Finish the Habit to resume Focus.</p>}
@@ -67,7 +56,7 @@ import { PushService } from '../../push.service';
 <div class="timer-wrap"><div class="timer-ring" role="timer" [attr.aria-label]="progressAriaLabel()" [style.--progress]="progress()" [class.break-ring]="isBreak()"><div class="timer-core"><span class="timer-state">{{session()?.state ?? 'READY'}}</span><strong>{{display()}}</strong><span class="timer-caption">{{activityName()}}</span></div></div></div>
 <div class="timer-actions" aria-label="Focus controls">@if(!active() && !canContinuePomodoro()){<button class="primary start-icon" (click)="start()" [attr.aria-label]="mode()==='POMODORO'?'Start focus':'Start count up'" [matTooltip]="mode()==='POMODORO'?'Start focus':'Start count up'" matTooltipPosition="above" [disabled]="busy()||loading()||!recovered()||!api.online()||habitCounterRunning()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(session()?.state==='RUNNING'){<button class="primary timer-ctrl-btn" (click)="requestAction('pause')" aria-label="Pause focus" matTooltip="Pause focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">pause</mat-icon></button>} @if(session()?.state==='PAUSED'){<button class="primary timer-ctrl-btn" (click)="action('resume')" aria-label="Resume focus" matTooltip="Resume focus" matTooltipPosition="above" [disabled]="busy()||!api.online()||habitCounterRunning()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(active()){<button class="secondary timer-ctrl-btn" (click)="requestAction('complete')" aria-label="Finish session" matTooltip="Finish session" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">check</mat-icon></button><button class="secondary timer-ctrl-btn" type="button" (click)="requestAction('cancel')" aria-label="Cancel session" matTooltip="Cancel session" [disabled]="unavailable()"><mat-icon aria-hidden="true">close</mat-icon></button>} @if(canContinuePomodoro()){<button class="primary start-icon" (click)="next()" [attr.aria-label]="nextLabel()" [matTooltip]="nextLabel()" matTooltipPosition="above" [disabled]="busy()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>}</div><p class="notice" role="status">{{notice()}}</p></section>
 @if(actionRequest){<div class="settings-backdrop" (click)="cancelAction()"><div class="settings-modal" role="alertdialog" aria-modal="true" aria-labelledby="action-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelAction();$event.stopPropagation()" (click)="$event.stopPropagation()"><h3 id="action-title">{{actionRequest==='pause'?'Pause focus?':actionRequest==='cancel'?'Cancel session?':'Finish session?'}}</h3>@if(actionRequest==='cancel'){<p>The session will appear as cancelled in history.</p>}<div class="timer-actions"><button class="secondary" type="button" (click)="cancelAction()">Keep working</button><button class="primary" type="button" (click)="confirmAction()" [disabled]="unavailable()">{{actionRequest==='pause'?'Pause':actionRequest==='cancel'?'Cancel session':'Finish'}}</button></div></div></div>}
-</div>`, styles:[`.habit-check-in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-block:12px;padding:10px 12px;border:1px solid var(--dayora-glass-border);border-radius:12px}.habit-check-in small{display:block;color:var(--dayora-muted)}`,`
+</div>`, styles:[`
 :host{display:block}.start-icon{width:76px;height:76px;padding:0;border-radius:50%;display:inline-grid;place-items:center}.start-icon mat-icon{font-size:42px;width:42px;height:42px}.focus-page{max-width:1040px;margin:auto;padding:34px 8px 54px}.focus-heading{display:flex;justify-content:space-between;gap:24px;align-items:start;margin:0 4px 24px}.eyebrow{margin:0 0 9px;color:var(--dayora-primary);font-size:.72rem;font-weight:800;letter-spacing:.12em}.focus-heading h1{margin:0;font-size:clamp(2rem,4.5vw,3.35rem);letter-spacing:-.055em;line-height:1.03}.focus-heading em{color:var(--dayora-primary);font-style:normal;font-weight:500}.subtitle{margin:11px 0 0;color:var(--dayora-muted);font-size:1rem}.connection{display:inline-flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--dayora-glass-border);border-radius:999px;background:var(--dayora-glass-strong);font-size:.82rem;color:#396f59}.connection i{width:7px;height:7px;border-radius:50%;background:#57b582;box-shadow:0 0 0 3px #57b58225}.connection.offline{color:#a35c5c}.connection.offline i{background:#d87d7d}.focus-stage{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:1fr minmax(245px,310px);gap:24px;align-items:center;padding:42px;border-radius:32px}.stage-copy h2{max-width:470px;margin:0 0 12px;font-size:clamp(1.6rem,3.3vw,2.45rem);letter-spacing:-.045em;line-height:1.08}.stage-copy>p:not(.eyebrow){max-width:450px;color:var(--dayora-muted);line-height:1.6}.mode-picker{display:flex;flex-wrap:wrap;gap:8px;margin:27px 0 20px}.settings-trigger{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:9px;border:1px solid var(--dayora-glass-border);border-radius:12px;background:#ffffffa8;color:var(--dayora-primary);font:inherit;font-weight:750;cursor:pointer}.settings-backdrop{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:16px;background:#27213c80;backdrop-filter:blur(7px)}.settings-modal{width:min(580px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:26px;border:1px solid #ffffffa8;border-radius:24px;background:#f5f2ff;box-shadow:0 28px 80px #20183455}.settings-head{display:flex;justify-content:space-between;align-items:start;gap:20px;margin-bottom:18px}.settings-head h3{margin:0;font-size:1.45rem}.settings-close{width:36px;height:36px;border:0;border-radius:50%;background:#ffffffb8;color:var(--dayora-primary);font-size:1.5rem;cursor:pointer}.durations{display:flex;flex-wrap:wrap;gap:10px;margin:0}.duration-card{display:grid;gap:7px;min-width:156px;padding:12px;border:1px solid var(--dayora-glass-border);border-radius:15px;background:#ffffff55;box-shadow:0 6px 18px #7760d110}.duration-card>span{color:var(--dayora-muted);font-size:.72rem;font-weight:800;letter-spacing:.04em}.duration-card small{color:var(--dayora-muted);font-size:.72rem}.stepper{display:grid;grid-template-columns:30px 1fr 30px;align-items:center;gap:7px}.stepper>div{display:flex;justify-content:center;align-items:baseline;gap:3px}.duration-card input{width:48px;padding:2px 0;border:0;border-bottom:2px solid var(--dayora-primary);outline:0;background:transparent;color:var(--dayora-text);font:700 1.2rem inherit;text-align:center}.duration-card input:focus{box-shadow:0 3px 0 var(--dayora-primary)}.stepper button{width:30px;height:30px;padding:0;border:1px solid var(--dayora-glass-border);border-radius:50%;background:#ffffffa8;color:var(--dayora-primary);font-size:1.15rem;font-weight:800;line-height:1;cursor:pointer;transition:transform .15s,background .15s}.stepper button:hover:not(:disabled){transform:scale(1.08);background:#fff}.stepper button:disabled{opacity:.45;cursor:not-allowed}.mode-picker button{padding:10px 13px;border:1px solid var(--dayora-glass-border);border-radius:14px;background:#ffffff70;color:var(--dayora-text);cursor:pointer;text-align:left}.mode-picker button[aria-pressed=true]{color:var(--dayora-primary);background:#fff;box-shadow:0 5px 18px #7760d125}.mode-picker small{color:var(--dayora-muted)}label{display:grid;gap:8px;color:var(--dayora-muted);font-size:.85rem}.task-picker{position:relative;max-width:360px;display:grid;gap:8px}.task-picker input{box-sizing:border-box;width:100%;padding:12px 40px 12px 14px;border:1px solid var(--dayora-glass-border);border-radius:14px;background:#ffffff85;color:var(--dayora-text);font:inherit;backdrop-filter:blur(18px);box-shadow:0 3px 12px #3324500c}.task-picker input:focus-visible{outline:2px solid var(--dayora-primary);outline-offset:2px}.task-picker>mat-icon{position:absolute;right:12px;bottom:11px;color:var(--dayora-muted);pointer-events:none}::ng-deep .focus-task-panel.mat-mdc-autocomplete-panel{border:1px solid var(--dayora-glass-border);border-radius:16px;background:#f8f6ffdb;backdrop-filter:blur(24px);box-shadow:0 12px 32px #33245025;padding:6px}::ng-deep .focus-task-panel .mat-mdc-option{border-radius:10px;color:var(--dayora-text)}::ng-deep .focus-task-panel .mdc-list-item__primary-text{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}::ng-deep .focus-task-panel .mat-pseudo-checkbox{display:none}.timer-wrap{display:grid;place-items:center}.timer-ring{display:grid;place-items:center;width:min(290px,75vw);aspect-ratio:1;border:7px solid #ffffff90;border-radius:50%;box-shadow:0 0 0 12px #ffffff30,0 24px 50px #6752a12b,inset 0 2px 12px #fff;background:conic-gradient(from -35deg,#baa8ff 0,#765bda calc(var(--progress,1)*1turn),#ffffff55 0);padding:7px}.timer-core{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;border:1px solid #ffffffc0;border-radius:50%;background:linear-gradient(145deg,#ffffffc9,#ebe7fa9e);box-shadow:inset 0 2px 15px #fff;text-align:center}.timer-state{color:var(--dayora-primary);font-size:.68rem;font-weight:800;letter-spacing:.16em}.timer-core strong{margin:9px 0 5px;font-size:clamp(3rem,7vw,4.25rem);letter-spacing:-.07em;font-variant-numeric:tabular-nums;font-weight:550;line-height:1}.timer-caption{color:var(--dayora-muted);font-size:.8rem}.timer-actions{grid-column:1/-1;display:flex;justify-content:center;flex-wrap:wrap;gap:9px}.timer-actions button,.refresh{min-height:42px;padding:0 18px;border:1px solid transparent;border-radius:14px;font:inherit;font-weight:750;cursor:pointer}.primary{background:linear-gradient(135deg,#9a84f9,#6952ca);color:white;box-shadow:0 8px 20px #6952ca35}.secondary,.refresh{background:#ffffffa8;color:var(--dayora-primary);border-color:var(--dayora-glass-border)!important}button:disabled{opacity:.55;cursor:not-allowed}.notice{grid-column:1/-1;margin:0;text-align:center;color:var(--dayora-muted);font-size:.85rem}.refresh{grid-column:1/-1;justify-self:center}.history{margin-top:22px;padding:28px 32px;border-radius:28px}.history-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.history-head h2{margin:0;font-size:1.4rem}.history-head>span{color:var(--dayora-muted);font-size:.85rem}.history ul{list-style:none;margin:20px 0 0;padding:0}.history li{display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #ffffff80}.history li>span:nth-child(2){display:grid;gap:4px}.history li small,.history time,.empty{color:var(--dayora-muted);font-size:.85rem}.history time{margin-left:auto}.history-dot{width:9px;height:9px;border-radius:50%;background:#c6bfda}.history-dot.complete{background:#72b993}@media(max-width:700px){.focus-heading{flex-wrap:wrap}.focus-stage{grid-template-columns:1fr;padding:28px 22px}.timer-wrap{grid-row:1}.history{padding:24px}}
 
 .task-create-modal{max-width:460px;box-shadow:var(--dayora-glass-shadow)}.task-create-modal>p{color:var(--dayora-muted);line-height:1.6}.task-create-modal mat-form-field{width:100%;margin-top:22px;--mat-form-field-outlined-container-shape:14px}.task-create-modal input[matInput]{padding:0;border:0;background:transparent;color:var(--dayora-text);box-sizing:border-box}.task-create-status{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;color:var(--dayora-primary);background:var(--dayora-hover);font-size:.8rem;font-weight:700}.task-create-status mat-icon{font-size:18px;width:18px;height:18px}.task-create-modal .timer-actions{justify-content:flex-end;margin-top:22px}
@@ -86,11 +75,8 @@ export class FocusPage implements OnDestroy {
  habits=signal<Habit[]>([]);
  habitId='';
  habitCounterRunning=signal(false);
- habitCheckIn=signal<FocusHabitCheckIn|null>(null);
  habitError=signal('');
- checkingIn=signal(false);
  private habitListRequest?:Subscription;
- private habitCheckInRequest?:Subscription;
  soundEnabled=true; tickingEnabled=true;
  private audioContext?:AudioContext; private tickTimer?:ReturnType<typeof setInterval>; private alarm?:HTMLAudioElement;
  actionRequest:'pause'|'complete'|'cancel'|null=null; actionSessionId:string|null=null; actionState:string|null=null;
@@ -176,7 +162,6 @@ export class FocusPage implements OnDestroy {
  private validAccount(owner:string|undefined){return !this.destroyed&&!!owner&&owner===this.workspace.accountId();}
  loadHistory(){
    this.historyRequest?.unsubscribe();this.history.set([]);
-   this.loadHabitCheckIn();
    const workspaceId=this.workspace.selectedId(),owner=this.workspace.accountId();
    if(!owner||!this.api.online())return;
    this.historyRequest=this.api.focusHistory(workspaceId||undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({next:h=>{if(this.validAccount(owner)&&workspaceId===this.workspace.selectedId())this.history.set(h)},error:()=>{if(this.validAccount(owner)&&workspaceId===this.workspace.selectedId())this.notice.set('History could not be loaded; refresh to retry.')}});
@@ -190,7 +175,7 @@ export class FocusPage implements OnDestroy {
  constructor(public api:Api, private store:TaskStore, invalidation:InvalidationService, public settings:SettingsService, public workspace:WorkspaceService){
      effect(()=>{this.session();untracked(()=>this.restartClock());});
      this.account=this.workspace.accountId();
-     effect(()=>{this.workspace.selectedId();untracked(()=>{if(!this.opened)return;this.taskId='';this.habitId='';this.taskQuery='';this.habits.set([]);this.habitCheckIn.set(null);this.taskGeneration++;this.loadTasks();this.loadHabits();this.loadHistory();});});
+     effect(()=>{this.workspace.selectedId();untracked(()=>{if(!this.opened)return;this.taskId='';this.habitId='';this.taskQuery='';this.habits.set([]);this.taskGeneration++;this.loadTasks();this.loadHabits();this.loadHistory();});});
      effect(()=>{const s=settings.settings();if(s&&!this.active()&&!this.settingsOpen){this.soundEnabled=s.sound.enabled;this.tickingEnabled=s.sound.breakTicking;this.focusMinutes=s.pomodoro.focusMinutes;this.shortBreakMinutes=s.pomodoro.shortBreakMinutes;this.longBreakMinutes=s.pomodoro.longBreakMinutes;this.cyclesBeforeLongBreak=s.pomodoro.cyclesBeforeLongBreak??4;this.mode.set(s.pomodoro.mode as 'NORMAL'|'POMODORO')}});
     invalidation.invalidated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(()=>{this.taskGeneration++;this.loadTasks();this.loadHabits();this.scheduleRecovery();});
    this.previousOnline=api.online();
@@ -202,7 +187,7 @@ export class FocusPage implements OnDestroy {
      const account=this.workspace.accountId();
      untracked(()=>{
        this.taskGeneration++;
-       if(this.account!==account){this.account=account;this.session.set(null);this.sessionTaskTitle='';this.tasks.set([]);this.history.set([]);this.habits.set([]);this.habitCheckIn.set(null);this.habitCounterRunning.set(false);this.habitId='';this.taskId='';this.taskQuery='';this.recovered.set(false);this.recoveryRequest?.unsubscribe();this.recoveryRequest=undefined;this.busy.set(false);this.stopTicks();this.loadHistory();if(this.opened)this.recover();}
+       if(this.account!==account){this.account=account;this.session.set(null);this.sessionTaskTitle='';this.tasks.set([]);this.history.set([]);this.habits.set([]);this.habitCounterRunning.set(false);this.habitId='';this.taskId='';this.taskQuery='';this.recovered.set(false);this.recoveryRequest?.unsubscribe();this.recoveryRequest=undefined;this.busy.set(false);this.stopTicks();this.loadHistory();if(this.opened)this.recover();}
        const reconnected=online&&!this.previousOnline; this.previousOnline=online;
        if(!online){
          this.taskRequest?.unsubscribe(); this.taskRequest=undefined;
@@ -265,34 +250,6 @@ export class FocusPage implements OnDestroy {
         }
       },
       error:()=>{if(this.validAccount(owner)&&workspace===this.workspace.selectedId())this.habitError.set('Could not load habits. Refresh to retry.');}
-    });
-  }
-  private loadHabitCheckIn(){
-    this.habitCheckInRequest?.unsubscribe();
-    const workspace=this.workspace.selectedId(), owner=this.workspace.accountId();
-    if(!workspace||!owner||!this.api.online())return;
-    this.habitCheckInRequest=this.api.focusHabitCheckIn(workspace).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next:result=>{
-        if(this.validAccount(owner)&&workspace===this.workspace.selectedId())this.habitCheckIn.set(result.checkIn);
-      },
-      error:()=>{if(this.validAccount(owner)&&workspace===this.workspace.selectedId())this.habitError.set('Could not load the habit check-in. Refresh to retry.');}
-    });
-  }
-  checkInHabit(candidate:FocusHabitCheckIn){
-    if(candidate.checkedIn||this.checkingIn()||!this.api.online())return;
-    const workspace=this.workspace.selectedId(), owner=this.workspace.accountId();
-    this.habitCheckInRequest?.unsubscribe();
-    this.checkingIn.set(true);
-    this.habitError.set('');
-    this.api.checkInFocusHabit(candidate.sessionId).pipe(
-      takeUntilDestroyed(this.destroyRef),finalize(()=>this.checkingIn.set(false))
-    ).subscribe({
-      next:result=>{
-        if(!this.validAccount(owner)||workspace!==this.workspace.selectedId())return;
-        if(this.habitCheckIn()?.sessionId===result.sessionId)this.habitCheckIn.set(result);
-        this.loadHabitCheckIn();
-      },
-      error:()=>{if(this.validAccount(owner)&&workspace===this.workspace.selectedId())this.habitError.set('Could not check in this habit. Try again.');}
     });
   }
   active(){return ['RUNNING','PAUSED'].includes(this.session()?.state??'')}
@@ -368,7 +325,7 @@ export class FocusPage implements OnDestroy {
    this.busy.set(true);
    this.api.focusAction(s.id,a).pipe(finalize(()=>this.finishAction())).subscribe({next:x=>{
      this.restore(x);this.notice.set(a==='complete'?'Session finished.':a==='cancel'?'Session cancelled.':a==='pause'?'Session paused.':'Session resumed.');
-     if(x.state==='COMPLETED'){this.loadHabitCheckIn();this.pip.notifyCompletion(x);this.api.focusHistory(this.workspace.selectedId()).subscribe({next:h=>this.history.set(h),error:()=>this.notice.set('Session finished. History could not be loaded; refresh to retry.')});}
+     if(x.state==='COMPLETED'){this.pip.notifyCompletion(x);this.api.focusHistory(this.workspace.selectedId()).subscribe({next:h=>this.history.set(h),error:()=>this.notice.set('Session finished. History could not be loaded; refresh to retry.')});}
    },error:()=>{this.uncertainMutation=true;this.notice.set('Checking server state…');}});
  }
  nextLabel(){const s=this.session();if(!s)return 'Start focus';if(s.phase==='FOCUS'&&s.activeDurationSeconds<s.durationSeconds)return 'Start next phase';if(s.phase==='FOCUS')return (s.completedFocusCount??0)>0&&(s.completedFocusCount??0)%(s.cyclesBeforeLongBreak??4)===0?'Start long break':'Start short break';return 'Start focus';}

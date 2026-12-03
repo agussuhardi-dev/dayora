@@ -4,6 +4,7 @@ import app.dayora.focus.application.FocusService;
 import app.dayora.focus.domain.FocusSession;
 import app.dayora.push.AccountEvents;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -18,7 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class HabitCounter {
-  public record Entry(UUID id, UUID habitId, String name, Instant startedAt, Instant endedAt, LocalDate date, boolean checkedIn) {}
+  public record Entry(UUID id, UUID habitId, String name, Instant startedAt, Instant endedAt, LocalDate date, boolean checkedIn) {
+    public boolean counted() {
+      return endedAt != null && Duration.between(startedAt, endedAt).compareTo(Duration.ofMinutes(3)) > 0;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonProperty("counted")
+    public boolean getCounted() { return counted(); }
+  }
   public record Status(Entry current, Entry latest, long epochMillis) {}
 
   private static final String ENTRIES = """
@@ -81,8 +89,8 @@ public class HabitCounter {
     Entry entry = get(owner, id);
     if (entry.endedAt() == null) {
       jdbc.update("update habit_timer set ended_at=greatest(started_at,clock_timestamp()) where owner_id=? and id=?", owner, id);
-      events.invalidate(owner);
       entry = get(owner, id);
+      if (!entry.counted() || !logs.record(owner, entry.habitId(), entry.date())) events.invalidate(owner);
     }
     return withCheckIn(owner, entry);
   }
@@ -90,7 +98,7 @@ public class HabitCounter {
   public Entry checkIn(UUID owner, UUID id) {
     events.lock(owner);
     Entry entry = get(owner, id);
-    if (entry.endedAt() == null) throw new FocusSession.Conflict();
+    if (!entry.counted()) throw new FocusSession.Conflict();
     if (!Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from habit where owner_id=? and id=? and deleted_at is null and not archived)",
         Boolean.class, owner, entry.habitId()))) throw new NoSuchElementException("habit unavailable");

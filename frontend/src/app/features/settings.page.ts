@@ -5,10 +5,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { SettingsService } from '../settings.service';
 import { FocusPipService } from './focus/focus-pip.service';
 import { PushService } from '../push.service';
+import { SignedInDevicesComponent } from './signed-in-devices.component';
+import { SessionLogoutService } from '../session-logout.service';
 
 @Component({
   standalone: true,
-  imports: [FormsModule, MatButtonModule, MatIconModule],
+  imports: [FormsModule, MatButtonModule, MatIconModule, SignedInDevicesComponent],
   template: `
     <main class="settings-page">
       <header class="heading">
@@ -95,15 +97,27 @@ import { PushService } from '../push.service';
           <div class="save-actions"><button mat-button type="button" (click)="resetDefaults()" [disabled]="s.saving()"><mat-icon aria-hidden="true">restart_alt</mat-icon>Reset defaults</button><button mat-flat-button type="submit" [disabled]="!valid() || s.saving()"><mat-icon aria-hidden="true">check</mat-icon>{{ s.saving() ? 'Saving…' : 'Save changes' }}</button></div>
         </footer>
       </form>
+      <app-signed-in-devices />
+      <div class="session-actions">
+        @if (sessionLogout.error()) { <p role="alert">{{ sessionLogout.error() }}</p> }
+        <button mat-stroked-button type="button" class="sign-out" [disabled]="sessionLogout.pending()" (click)="sessionLogout.signOut()">
+          <mat-icon aria-hidden="true">logout</mat-icon>
+          {{ sessionLogout.pending() ? 'Signing out…' : 'Sign out' }}
+        </button>
+      </div>
     </main>
   `,
   styles: [`
+    .session-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:12px; margin-top:20px; }
+    .session-actions p { margin:0; font-size:.85rem; color:var(--mat-sys-error); }
+    .sign-out { min-height:44px; color:var(--mat-sys-error); }
     :host{display:block}.settings-page{max-width:1080px;margin:auto;padding:34px 8px 54px}.heading{margin:0 4px 28px}.heading h1{margin:0;font-size:clamp(2rem,4vw,2.8rem);letter-spacing:-.04em}.muted{color:var(--dayora-muted);line-height:1.6}.surface{background:var(--dayora-glass);border:1px solid var(--dayora-glass-border);border-radius:24px;box-shadow:0 12px 32px rgb(64 57 95 / .05);backdrop-filter:blur(16px)}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:24px}.duration{padding:22px 16px}.focus-card{border-color:color-mix(in srgb,var(--dayora-primary) 38%,var(--dayora-glass-border))}.card-top{display:flex;align-items:center;margin-bottom:18px}.icon-tile{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;color:var(--dayora-primary-dark);background:color-mix(in srgb,var(--dayora-primary) 12%,transparent)}.duration label{font-size:.95rem;font-weight:700;display:block;margin-bottom:14px;min-height:2.4em}.stepper{display:flex;align-items:center;gap:2px;background:var(--dayora-glass-strong);border:1px solid var(--dayora-glass-border);border-radius:16px;padding:4px}.stepper button{flex-shrink:0;width:44px;height:44px;padding:10px}.stepper input{width:100%;min-width:0;border:0;background:transparent;color:var(--dayora-text);text-align:center;font:inherit;font-size:1.7rem;font-weight:650;appearance:textfield;-moz-appearance:textfield}.stepper input::-webkit-inner-spin-button,.stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}.stepper input:focus-visible{outline:2px solid var(--dayora-primary);outline-offset:2px;border-radius:4px}.unit{text-align:center;font-size:.7rem;margin:10px 0 0}.options-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:24px}.option-card{padding:22px 20px}.option-header{display:flex;align-items:center;gap:14px;margin-bottom:18px}.option-header h2{margin:0;font-size:1.15rem;letter-spacing:-.02em}.option-list{display:grid;gap:12px}.toggle-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;border:1px solid var(--dayora-glass-border);border-radius:16px;background:var(--dayora-glass-strong);cursor:pointer}.toggle-row.disabled{opacity:.5;cursor:not-allowed}.toggle-info{display:grid;gap:3px}.toggle-info strong{font-size:.9rem}.toggle-info .muted{font-size:.78rem;line-height:1.4}.toggle-row input[type="checkbox"]{width:20px;height:20px;flex:none;accent-color:var(--dayora-primary);cursor:pointer}.toggle-row.disabled input[type="checkbox"]{cursor:not-allowed}.notif-action{display:flex;align-items:center;gap:8px;flex-shrink:0}.badge-granted{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;font-weight:700;color:#2e7d32}.badge-granted mat-icon{font-size:18px;width:18px;height:18px}.badge-denied{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;font-weight:700;color:var(--mat-sys-error)}.badge-denied mat-icon{font-size:18px;width:18px;height:18px}.notif-btn{min-height:36px;padding:0 12px;font-size:.82rem}.save-bar{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 4px}.save-bar p{font-size:.82rem;margin:0}.save-bar button{min-height:46px;flex-shrink:0}.error{display:flex;align-items:center;gap:12px;padding:12px 18px;margin-top:20px;color:var(--mat-sys-error)}.error p{flex:1;font-size:.85rem}.error mat-icon{flex-shrink:0}@media(max-width:1000px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.options-grid{grid-template-columns:1fr}}@media(max-width:540px){.settings-page{padding:22px 0 36px}.cards{grid-template-columns:1fr;gap:12px}.duration{padding:20px}.duration label{min-height:0}.toggle-row{flex-direction:column;align-items:flex-start;gap:10px}.save-bar{align-items:stretch;flex-direction:column;gap:14px}.error{flex-wrap:wrap}}
   `],
 })
 export class SettingsPage {
   readonly pip = inject(FocusPipService);
   readonly push = inject(PushService);
+  readonly sessionLogout = inject(SessionLogoutService);
   focus = 25; short = 5; long = 15; cycles = 4;
   soundEnabled = true; tickingEnabled = true;
   submitted = false;

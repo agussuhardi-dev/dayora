@@ -52,6 +52,11 @@ class MainActivity : ComponentActivity() {
  private var focusEvent by mutableIntStateOf(0)
  private var habitEvent by mutableIntStateOf(0)
  private var blockerEnabled by mutableStateOf(false)
+ private var usageAccess by mutableStateOf(false)
+ private fun refreshDevicePermissions() {
+  blockerEnabled = FocusBlockerService.enabled(this)
+  usageAccess = repository.activityUsage.hasPermission()
+ }
  private fun consumeNotification(intent: Intent) {
   if (intent.getBooleanExtra("openToday", false)) focusEvent++
   if (intent.getBooleanExtra("openHabits", false) || intent.getStringExtra("type") == "habit_reminder") habitEvent++
@@ -59,12 +64,12 @@ class MainActivity : ComponentActivity() {
  override fun onCreate(state: Bundle?) {
   super.onCreate(state)
   DeviceOwnerFocus.recover(this)
-  blockerEnabled = FocusBlockerService.enabled(this)
+  refreshDevicePermissions()
   consumeNotification(intent)
-  setContent { DayoraTheme { App(repository, foregroundToken, focusEvent, blockerEnabled, habitEvent) } }
+  setContent { DayoraTheme { DayoraEntry(repository, foregroundToken, focusEvent, habitEvent, blockerEnabled, usageAccess) } }
  }
  override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); consumeNotification(intent) }
- override fun onResume() { super.onResume(); blockerEnabled = FocusBlockerService.enabled(this); applyKeepScreenOn() }
+ override fun onResume() { super.onResume(); refreshDevicePermissions(); applyKeepScreenOn() }
  override fun onStart() { super.onStart(); foregroundToken++; repository.setForeground(true) }
  override fun onStop() { repository.setForeground(false); super.onStop() }
  override fun onUserInteraction() { super.onUserInteraction(); repository.recordSessionActivity() }
@@ -85,12 +90,12 @@ private val destinations = listOf(
  Destination("Planner", Icons.Filled.CalendarToday), Destination("Habits", Icons.Filled.Repeat),
  Destination("More", Icons.Filled.MoreHoriz)
 )
-private val workspacePages = setOf("Notes", "Projects", "Analytics", "Time entries", "Settings", "Workspace settings", "Habits")
+private val workspacePages = setOf("Notes", "Projects", "Analytics", "Time entries", "Settings", "Workspace settings", "Habits", "Activity")
 private val photoPages = setOf("Tasks", "Planner", "Notes", "Projects", "Analytics", "Time entries", "Workspace settings", "Sessions")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(r: Repository, foregroundToken: Int, focusEvent: Int = 0, blockerEnabled: Boolean = true, habitEvent: Int = 0) {
+fun App(r: Repository, foregroundToken: Int, focusEvent: Int = 0, habitEvent: Int = 0) {
  val tick by r.changed.collectAsState()
  val auth by r.authenticated.collectAsState()
  var workspaces by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -168,8 +173,7 @@ fun App(r: Repository, foregroundToken: Int, focusEvent: Int = 0, blockerEnabled
   }, enabled = !workspaceAction.busy && name.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Create workspace") }
  }
 
- if (!auth) Login(r)
- else Scaffold(
+ Scaffold(
   containerColor = MaterialTheme.colorScheme.background,
   topBar = {
    val label = workspaces.firstOrNull { it.field("id") == workspaceId }?.field("name") ?: "Workspace"
@@ -189,10 +193,11 @@ fun App(r: Repository, foregroundToken: Int, focusEvent: Int = 0, blockerEnabled
   bottomBar = { DayoraBottomBar(if (page in workspacePages) "More" else if (page == "Sessions") "Today" else page, ::open) }
  ) { padding ->
   Crossfade(page, modifier = Modifier.fillMaxSize().padding(padding), label = "page") { selected ->
-   key(if (selected == "Today" || selected == "Habits") selected else workspaceId) {
+   key(if (selected == "Today" || selected == "Habits" || selected == "Activity") selected else workspaceId) {
     when (selected) {
-     "Today" -> Today(r, ::open, blockerEnabled)
+     "Today" -> Today(r, ::open)
      "Habits" -> HabitsScreen(r)
+     "Activity" -> ActivityScreen(r)
      "Settings" -> SettingsScreen(r)
      "More" -> MoreScreen(workspaces.firstOrNull { it.field("id") == workspaceId }?.field("name").orEmpty(), ::open)
      else -> if (workspaceId.isBlank()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -233,6 +238,7 @@ private fun MoreScreen(workspace: String, open: (String) -> Unit) {
  val pages = listOf(
   Triple("Notes", "Capture ideas and reference material", Icons.Filled.Description),
   Triple("Projects", "Organize work and see task progress", Icons.Filled.FolderOpen),
+  Triple("Activity", "Screen time, app history, and blocking rules", Icons.Filled.BarChart),
   Triple("Analytics", "Review focus time and completed work", Icons.Filled.Insights),
   Triple("Time entries", "Review or add tracked time", Icons.Filled.EditCalendar),
   Triple("Workspace settings", "Manage labels and task statuses", Icons.Filled.Workspaces),

@@ -155,6 +155,7 @@ import java.time.*
    Text("${selected.size} apps · blocked during focus",style=MaterialTheme.typography.bodyMedium)
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button({query="";showApps=true},Modifier.weight(1f)){Text("Choose apps")};if(!enabled)OutlinedButton({r.context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}){Text("Enable")}}
   }}
+  item{SignedInDevicesSection(r)}
   item{OutlinedButton({scope.launch{try{FocusForegroundService.stop(r.context);r.logout()}catch(e:Exception){error=e.message?:"Could not sign out"}}},Modifier.fillMaxWidth(),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Sign out")}}
  }
  if(showPomodoro)GlassDialog({if(!busy)showPomodoro=false}){

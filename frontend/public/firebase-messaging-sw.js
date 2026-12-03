@@ -21,6 +21,11 @@ if (Object.values(config).every(Boolean)) {
   firebase.messaging().onBackgroundMessage(async payload => {
     console.info('[DayoraPush] FCM background message received', {messageId:payload.messageId, browser:self.navigator.userAgent});
     const type = payload.data?.type;
+    if (type === 'session_revoked') {
+      const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
+      for (const client of windows) client.postMessage({type:'DAYORA_SESSION_REVOKED', sessionKey:payload.data.sessionKey});
+      return;
+    }
     if (type === 'focus_invalidated' || type === 'pomodoro_phase_changed') {
       // The messaging worker has its own scope, so include tabs controlled by Angular's worker.
       const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});

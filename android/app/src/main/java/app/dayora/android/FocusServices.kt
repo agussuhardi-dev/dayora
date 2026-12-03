@@ -132,52 +132,72 @@ class FocusBlockerService:AccessibilityService(){
  private var lastBlockedPackage=""
  private var lastBlockAt=0L
  private var foregroundPackage=""
+ private var sessionPackage=""
+ private var sessionStarted=0L
  private val handler=Handler(Looper.getMainLooper())
+ private val policyScope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+ private lateinit var usage:ActivityUsage
+ private lateinit var blocking:ActivityBlocking
+ private var policyJob:kotlinx.coroutines.Job?=null
+ private val recheck=Runnable{checkForeground()}
  private val preferenceListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
-  if(key=="blockedEnabled"||key=="blockedUntil"||key=="blocked")handler.post{checkForeground();handler.postDelayed({checkForeground()},150)}
+  if(key=="blockedEnabled"||key=="blockedUntil"||key=="blocked")handler.post{checkForeground()}
  }
  override fun onServiceConnected(){
   super.onServiceConnected()
+  usage=Repository.get(applicationContext).activityUsage
+  blocking=ActivityBlocking(this,usage)
   focusPrefs(this).registerOnSharedPreferenceChangeListener(preferenceListener)
-  android.util.Log.i("DayoraFocus","Accessibility connected; manufacturer=${Build.MANUFACTURER}, model=${Build.MODEL}, android=${Build.VERSION.RELEASE}")
-  checkForeground()
+  policyScope.launch { usage.policyChanges.collect { checkForeground() } }
   try{PushSyncWorker.enqueue(this,false)}catch(e:Exception){android.util.Log.w("DayoraFocus","Initial sync enqueue failed",e)}
  }
- override fun onDestroy(){focusPrefs(this).unregisterOnSharedPreferenceChangeListener(preferenceListener);handler.removeCallbacksAndMessages(null);super.onDestroy()}
+ override fun onDestroy(){
+  focusPrefs(this).unregisterOnSharedPreferenceChangeListener(preferenceListener)
+  handler.removeCallbacksAndMessages(null);policyScope.cancel();super.onDestroy()
+ }
  override fun onAccessibilityEvent(event:AccessibilityEvent){
   if(event.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED&&event.eventType!=AccessibilityEvent.TYPE_WINDOWS_CHANGED)return
   val eventPackage=event.packageName?.toString().orEmpty()
   if(eventPackage.isBlank())return
   foregroundPackage=foregroundPackage(foregroundPackage,eventPackage)
-  android.util.Log.d("DayoraFocus","Foreground event package=$eventPackage cached=$foregroundPackage")
+  if(foregroundPackage!=packageName&&sessionPackage!=foregroundPackage){
+   sessionPackage=foregroundPackage
+   sessionStarted=System.currentTimeMillis()
+  }
   checkForeground()
  }
  private fun checkForeground(){
+  if(!::blocking.isInitialized)return
+  handler.removeCallbacks(recheck)
+  policyJob?.cancel()
   val pkg=foregroundPackage
-  val active=activeFocus(this)
-  if(!shouldBlockPackage(active,pkg,packageName,focusPrefs(this).getStringSet("blocked",emptySet()).orEmpty())){
-   android.util.Log.d("DayoraFocus","Foreground check skipped active=$active package=$pkg")
-   return
+  val legacy=shouldBlockPackage(activeFocus(this),pkg,packageName,focusPrefs(this).getStringSet("blocked",emptySet()).orEmpty())
+  if(legacy){showBlockPage(pkg,null);return}
+  if(blocking.rulesFor(pkg).isEmpty())return
+  val started=sessionStarted
+  policyJob=policyScope.launch {
+   val reason=try{blocking.reason(pkg,started)}catch(e:CancellationException){throw e}catch(e:Exception){
+    android.util.Log.w("DayoraFocus","Activity rule could not be evaluated",e);null
+   }
+   if(pkg!=foregroundPackage)return@launch
+   if(reason!=null)showBlockPage(pkg,reason)
+   else handler.postDelayed(recheck,1000)
   }
-  android.util.Log.d("DayoraFocus","Foreground package selected package=$pkg")
-  val now=System.currentTimeMillis()
-  if(pkg==lastBlockedPackage&&now-lastBlockAt<300)return
-  lastBlockedPackage=pkg;lastBlockAt=now
-  showBlockPage(pkg)
  }
- private fun showBlockPage(expected:String){
-  val pkg=delayedBlockPackage(expected,foregroundPackage)
-  if(pkg==null){android.util.Log.d("DayoraFocus","Delayed block skipped; foreground changed expected=$expected current=$foregroundPackage");return}
-  val active=activeFocus(this)
-  if(!shouldBlockPackage(active,pkg,packageName,focusPrefs(this).getStringSet("blocked",emptySet()).orEmpty())){
-   android.util.Log.d("DayoraFocus","Delayed block skipped active=$active package=$pkg");return
-  }
+ private fun showBlockPage(expected:String,reason:String?){
+  val pkg=delayedBlockPackage(expected,foregroundPackage)?:return
+  val now=System.currentTimeMillis()
+  if(pkg==lastBlockedPackage&&now-lastBlockAt<500)return
+  lastBlockedPackage=pkg;lastBlockAt=now
+  policyScope.launch { usage.logBlocked(pkg) }
   android.util.Log.i("DayoraFocus","Block activation package=$pkg")
-  try{startActivity(Intent(this,FocusBlockActivity::class.java).putExtra("blockedPackage",pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))}
-  catch(_:Exception){performGlobalAction(GLOBAL_ACTION_HOME);Toast.makeText(this,"This app is blocked while Dayora focus is active.",Toast.LENGTH_LONG).show()}
+  try{startActivity(Intent(this,FocusBlockActivity::class.java).putExtra("blockedPackage",pkg).putExtra("activityRule",reason).putExtra("activityStarted",sessionStarted)
+   .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))}
+  catch(_:Exception){performGlobalAction(GLOBAL_ACTION_HOME);Toast.makeText(this,reason?:"This app is blocked while Dayora focus is active.",Toast.LENGTH_LONG).show()}
  }
  override fun onInterrupt(){}
  companion object {fun enabled(c:Context):Boolean{
+  if(!c.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isEnabled)return false
   val component=ComponentName(c,FocusBlockerService::class.java)
   return Settings.Secure.getString(c.contentResolver,Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').any{ComponentName.unflattenFromString(it)==component}
  }}

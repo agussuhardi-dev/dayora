@@ -27,6 +27,7 @@ public class SecurityConfiguration {
                 .formLogin(form -> form.loginProcessingUrl("/api/auth/login")
                         .successHandler((request, response, authentication) -> {
                             LoginSessionConfiguration.active(request.getSession());
+                            SignedInDevices.remember(request);
                             response.setStatus(HttpServletResponse.SC_NO_CONTENT);
                         })
                         .failureHandler((request, response, exception) -> response.sendError(HttpServletResponse.SC_UNAUTHORIZED))

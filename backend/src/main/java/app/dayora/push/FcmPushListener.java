@@ -57,17 +57,45 @@ public class FcmPushListener {
       log.warn("FCM queue full; habit reminder dropped for owner {}",event.ownerId());
     }
   }
+  @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+  public void sessionRevoked(PushTokenService.SessionRevoked event) {
+    if (messaging == null) return;
+    try {
+      executor.execute(() -> {
+        for (var target : event.targets()) {
+          try {
+            var message = Message.builder().setToken(target.token()).putData("type", "session_revoked")
+                .putData("sessionKey", event.publicSessionId())
+                .setAndroidConfig(AndroidConfig.builder().setTtl(Duration.ofMinutes(5).toMillis()).build())
+                .setWebpushConfig(WebpushConfig.builder().putHeader("TTL","300").build()).build();
+            messaging.send(message);
+          } catch (FirebaseMessagingException e) {
+            log.debug("Session revocation hint could not be delivered ({})",e.getMessagingErrorCode());
+          }
+        }
+      });
+    } catch (RejectedExecutionException e) {
+      log.debug("FCM queue full; session revocation hint could not be queued");
+    }
+  }
   private List<Token> tokens(UUID owner) {
     return jdbc.query("select token_key,token,platform from push_device_token where owner_id=?",
         (rs,n)->new Token(rs.getString(1),rs.getString(2),rs.getString(3)),owner);
   }
   private void sendReminder(HabitReminders.Due event) {
     for (var token : tokens(event.ownerId())) {
-      var message = Message.builder().setToken(token.value())
-          .setNotification(Notification.builder().setTitle("Dayora").setBody("It's time to check in on your habit.").build())
-          .setAndroidConfig(AndroidConfig.builder().setTtl(Duration.ofMinutes(15).toMillis()).build())
-          .setWebpushConfig(WebpushConfig.builder().putHeader("TTL","900").build())
-          .putData("type","habit_reminder").putData("habitId",event.habitId().toString()).putData("date",event.date().toString());
+      String title = "Dayora";
+      String body = "It’s time for your habit. Open Habit Counter to begin.";
+      var message = Message.builder().setToken(token.value()).putData("type","habit_reminder")
+          .putData("habitId",event.habitId().toString()).putData("date",event.date().toString())
+          .putData("title",title).putData("body",body);
+      if ("WEB".equals(token.platform())) {
+        message.setWebpushConfig(WebpushConfig.builder().putHeader("TTL","900").build())
+            .setNotification(Notification.builder().setTitle(title).setBody(body).build());
+      } else {
+        message.setAndroidConfig(AndroidConfig.builder().setPriority(AndroidConfig.Priority.HIGH)
+            .setTtl(Duration.ofMinutes(15).toMillis()).build());
+      }
       deliver(token,event.ownerId(),"habit_reminder",message);
     }
   }

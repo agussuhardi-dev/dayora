@@ -10,20 +10,21 @@ import { MatInputModule } from '@angular/material/input';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
-import { firstValueFrom, Observable } from 'rxjs';
+import { firstValueFrom, forkJoin, Observable } from 'rxjs';
+import { RouterLink } from '@angular/router';
 import { Api, Habit, HabitLog } from '../api';
 import { WorkspaceService } from '../workspace.service';
 import { HabitPreferences } from './habit-preferences.component';
 
 @Component({
-  imports:[FormsModule,HabitPreferences,MatButtonModule,MatCheckboxModule,MatFormFieldModule,MatIconModule,MatInputModule,MatMenuModule,MatProgressBarModule,MatSelectModule],
+  imports:[FormsModule,RouterLink,HabitPreferences,MatButtonModule,MatCheckboxModule,MatFormFieldModule,MatIconModule,MatInputModule,MatMenuModule,MatProgressBarModule,MatSelectModule],
   template:`<section class="workspace-feature">
     <header class="feature-heading">
       <div><p class="feature-context">Account habits</p><h1>Habits</h1></div>
       <div class="dayora-form-row check-in-date">
         <button mat-button type="button" (click)="changeDate(today())" [disabled]="date===today()||busy()">Today</button>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Check-in date</mat-label>
+          <mat-label>Activity date</mat-label>
           <input matInput type="date" [ngModel]="date" (ngModelChange)="changeDate($event)" [disabled]="busy()">
         </mat-form-field>
         <button mat-icon-button type="button" aria-label="Refresh habits" (click)="load()"
@@ -39,7 +40,7 @@ import { HabitPreferences } from './habit-preferences.component';
       <section class="feature-panel habit-progress" aria-labelledby="habit-progress-title">
         <div class="progress-heading">
           <div><h2 id="habit-progress-title">{{date===today() ? 'Today’s habits' : 'Scheduled habits'}}</h2><p>{{formattedDate()}}</p></div>
-          @if(progress.total){<strong>{{progress.done}} of {{progress.total}} done</strong>}
+          @if(progress.total){<strong>{{progress.done}} of {{progress.total}} reached</strong>}
           @else {<span>No habits scheduled for this date</span>}
         </div>
         @if(progress.total){<mat-progress-bar mode="determinate" [value]="100*progress.done/progress.total" aria-label="Scheduled habits completed" />}
@@ -56,6 +57,18 @@ import { HabitPreferences } from './habit-preferences.component';
           <mat-select name="frequency" [(ngModel)]="frequency" [disabled]="!canChange()">
             <mat-option value="DAILY">Daily</mat-option><mat-option value="WEEKLY">Selected weekdays</mat-option>
           </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Icon</mat-label>
+          <mat-select name="emoji" [(ngModel)]="emoji" [disabled]="!canChange()">
+            <mat-option value="">Default</mat-option>
+            @for(icon of icons;track icon.emoji){<mat-option [value]="icon.emoji">{{icon.emoji}} {{icon.label}}</mat-option>}
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Daily goal (minutes)</mat-label><input matInput type="number" name="dailyTargetMinutes"
+            [(ngModel)]="dailyTargetMinutes" min="1" max="1440" step="1" [disabled]="!canChange()">
+          <mat-hint>Optional for scheduled days</mat-hint>
         </mat-form-field>
         <label class="habit-color">Color <input type="color" name="color" [(ngModel)]="color" [disabled]="!canChange()"></label>
         @if(frequency==='WEEKLY'){
@@ -77,7 +90,7 @@ import { HabitPreferences } from './habit-preferences.component';
       @for(h of visibleHabits();track h.id){
         <article class="feature-panel habit-card" [style.--habit-color]="h.color || 'var(--dayora-primary)'" [attr.aria-labelledby]="'habit-'+h.id">
           <div class="habit-heading">
-            <span class="habit-icon"><mat-icon>{{completed(h) ? 'check_circle' : 'repeat'}}</mat-icon></span>
+            <span class="habit-icon" aria-hidden="true">@if(h.emoji){ {{h.emoji}} }@else{<mat-icon>repeat</mat-icon>}</span>
             <div class="habit-name"><h2 [id]="'habit-'+h.id">{{h.name}}</h2><p>{{schedule(h)}}</p></div>
             <button mat-icon-button type="button" [matMenuTriggerFor]="actions" [attr.aria-label]="'Manage '+h.name"><mat-icon>more_vert</mat-icon></button>
             <mat-menu #actions="matMenu">
@@ -87,21 +100,29 @@ import { HabitPreferences } from './habit-preferences.component';
             </mat-menu>
           </div>
           <div class="habit-status">
-            <span>{{h.archived?'Archived':completed(h)?'Checked in':scheduled(h)?'Scheduled':'Off schedule'}}</span>
+            <span>{{h.archived?'Archived':completed(h)?'Activity recorded':scheduled(h)?'Scheduled':'Off schedule'}}</span>
             @if(details()[h.id];as detail){<span class="streak"><mat-icon>local_fire_department</mat-icon>{{detail.streak}} in a row</span>}
           </div>
           <div class="habit-actions">
-            <button [matButton]="completed(h) ? 'outlined' : 'filled'" type="button" (click)="toggle(h)"
-              [disabled]="!canChange()||!details()[h.id]||h.archived">
-              <mat-icon>{{completed(h)?'undo':'check'}}</mat-icon>{{completed(h)?'Undo check-in':'Check in'}}
-            </button>
+            @if(!h.archived){<a mat-stroked-button routerLink="/today" [queryParams]="{tab:'habits', habit:h.id}">
+              <mat-icon>timer</mat-icon>Open counter
+            </a>}
             <button mat-button type="button" (click)="preferences.set(preferences()===h.id ? null : h.id)"
               [attr.aria-expanded]="preferences()===h.id">Goal and reminder</button>
           </div>
+          @if(ready() && !h.archived){
+            <div class="daily-goal">
+              <span>{{formatDuration(tracked()[h.id] ?? 0)}}</span>
+              @if(h.dailyTargetMinutes && scheduled(h)){
+                <span> / {{h.dailyTargetMinutes}} min daily goal</span>
+                <mat-progress-bar mode="determinate" [value]="dailyPercentage(h)" [attr.aria-label]="h.name+' daily goal progress'" />
+              }
+            </div>
+          }
           @if(details()[h.id];as detail){
-            <details><summary>Check-in history · {{detail.logs.length}}</summary>
+            <details><summary>Activity history · {{detail.logs.length}}</summary>
               <ul>@for(log of detail.logs;track log.date){<li><time [attr.datetime]="log.date">{{log.date}}</time></li>}
-                @empty {<li>No check-ins from {{fromDate()}} to {{date}}.</li>}
+                @empty {<li>No activity from {{fromDate()}} to {{date}}.</li>}
               </ul>
             </details>
           }
@@ -109,7 +130,7 @@ import { HabitPreferences } from './habit-preferences.component';
         </article>
       } @empty {
         @if(!loading()&&workspace.accountId()){
-          <div class="feature-panel feature-empty"><mat-icon>repeat</mat-icon><p>{{hasArchived()?'No active habits.':'Add a habit to start tracking your check-ins.'}}</p></div>
+          <div class="feature-panel feature-empty"><mat-icon>repeat</mat-icon><p>{{hasArchived()?'No active habits.':'Add a habit to start tracking your time.'}}</p></div>
         }
       }
     </div>
@@ -120,6 +141,7 @@ import { HabitPreferences } from './habit-preferences.component';
     .progress-heading h2,.progress-heading p{margin:0}.progress-heading p{color:var(--dayora-muted);margin-top:4px}
     .habit-progress mat-progress-bar{margin-top:14px;border-radius:8px}
     .habit-editor>summary{font-weight:650;color:var(--dayora-text)}.habit-editor[open]>summary{margin-bottom:14px}
+    .daily-goal{margin:8px 0 12px}.daily-goal mat-progress-bar{margin-top:6px}.habit-icon{font-size:1.35rem}
     .archive-filter{display:block;margin-top:10px}
     .check-in-date,.habit-editor form{margin:0}.habit-color{display:grid;gap:4px;color:var(--dayora-muted);font-size:.8rem}
     .habit-color input{width:48px;height:36px;padding:2px;border:1px solid var(--feature-border);border-radius:8px;background:var(--dayora-solid)}
@@ -149,6 +171,14 @@ export class HabitsPage {
   showArchived=signal(false);
   habits=signal<Habit[]>([]); details=signal<Record<string,{streak:number;logs:HabitLog[]}>>({});
   loading=signal(false); busy=signal(false); ready=signal(false); error=signal(''); message=signal('');
+  readonly icons=[
+    {emoji:'🚿',label:'Shower'}, {emoji:'🏃',label:'Exercise'}, {emoji:'📚',label:'Read'},
+    {emoji:'💧',label:'Water'}, {emoji:'🧘',label:'Meditate'}, {emoji:'🛌',label:'Sleep'},
+    {emoji:'🧹',label:'Clean'}, {emoji:'🎵',label:'Music'}
+  ];
+  emoji='';
+  dailyTargetMinutes:number|null=null;
+  tracked=signal<Record<string,number>>({});
   name=''; color='#7561d8'; frequency:Habit['frequency']='DAILY'; weekdays:number[]=[]; editing:Habit|null=null;
   readonly days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
   date=this.localDate(new Date()); private generation=0;
@@ -164,7 +194,12 @@ export class HabitsPage {
   }
   scheduledProgress(){
     const scheduled=this.habits().filter(habit=>!habit.archived&&this.scheduled(habit));
-    return {total:scheduled.length,done:scheduled.filter(habit=>this.completed(habit)).length};
+    return {total:scheduled.length,done:scheduled.filter(habit=>habit.dailyTargetMinutes ? (this.tracked()[habit.id]??0)>=habit.dailyTargetMinutes*60 : this.completed(habit)).length};
+  }
+  dailyPercentage(habit:Habit){return Math.min(100,100*(this.tracked()[habit.id]??0)/((habit.dailyTargetMinutes??1)*60));}
+  formatDuration(seconds:number){
+    const minutes=Math.floor(seconds/60);
+    return minutes ? `${minutes}m ${seconds%60}s` : `${seconds}s`;
   }
   hasArchived(){return this.habits().some(habit=>habit.archived);}
   visibleHabits(){
@@ -179,19 +214,20 @@ export class HabitsPage {
   changeDate(value:string){if(this.busy()||!this.validDate(value))return;this.date=value;void this.load();}
   async load(){
     const id=this.workspace.accountId(),generation=++this.generation,date=this.date,from=this.fromDate();
-    this.details.set({});this.ready.set(false);this.loading.set(false);this.busy.set(false);this.error.set('');
+    this.details.set({});this.tracked.set({});this.ready.set(false);this.loading.set(false);this.busy.set(false);this.error.set('');
     if(!id||!this.api.online()||!this.validDate(date))return;
     this.loading.set(true);
     try{
-      const habits=await firstValueFrom(this.api.habits());if(!this.current(id,generation))return;
+      const {habits,progress}=await firstValueFrom(forkJoin({habits:this.api.habits(),progress:this.api.habitDailyProgress(date)}));if(!this.current(id,generation))return;
+      this.tracked.set(Object.fromEntries(progress.map(item=>[item.habitId,item.trackedSeconds])));
       this.habits.set(habits);
       await Promise.all(this.habits().map(async h=>{const [streak,logs]=await Promise.all([firstValueFrom(this.api.habitStreak(h.id,date)),firstValueFrom(this.api.habitLogs(h.id,from,date))]);if(this.current(id,generation))this.details.update(v=>({...v,[h.id]:{streak:streak.current,logs}}));}));
       if(this.current(id,generation))this.ready.set(true);
     }catch{if(this.current(id,generation))this.error.set('Could not load habits or logs. Refresh to retry.');}
     finally{if(this.current(id,generation))this.loading.set(false);}
   }
-  resetEditor(){this.editing=null;this.name='';this.color='#7561d8';this.frequency='DAILY';this.weekdays=[];}
-  edit(h:Habit){if(!this.canChange()||!this.owns(h))return;this.editing=h;this.name=h.name;this.color=h.color||'#7561d8';this.frequency=h.frequency;this.weekdays=h.weekdays?.split(',').map(Number)||[];}
+  resetEditor(){this.editing=null;this.emoji='';this.dailyTargetMinutes=null;this.name='';this.color='#7561d8';this.frequency='DAILY';this.weekdays=[];}
+  edit(h:Habit){if(!this.canChange()||!this.owns(h))return;this.editing=h;this.name=h.name;this.emoji=h.emoji??'';this.dailyTargetMinutes=h.dailyTargetMinutes??null;this.color=h.color||'#7561d8';this.frequency=h.frequency;this.weekdays=h.weekdays?.split(',').map(Number)||[];}
   openEditor(h:Habit,editor:HTMLDetailsElement){
     this.edit(h);
     if(this.editing?.id!==h.id)return;
@@ -206,10 +242,13 @@ export class HabitsPage {
     const name=this.name.trim(),h=this.editing;
     if(!this.canChange()||(h&&!this.owns(h)))return;
     if(!name||name.length>200||!/^#[0-9a-f]{6}$/i.test(this.color)||!['DAILY','WEEKLY'].includes(this.frequency)||(this.frequency==='WEEKLY'&&(!this.weekdays.length||this.weekdays.some(d=>!Number.isInteger(d)||d<1||d>7)))){this.error.set('Enter a name, valid color, and at least one weekday for a weekly habit.');return;}
-    const value={name,color:this.color,frequency:this.frequency,weekdays:this.frequency==='DAILY'?null:[...new Set(this.weekdays)].sort().join(',')};
+    const target=this.dailyTargetMinutes;
+    if(target!==null&&(!Number.isInteger(target)||target<1||target>1440)){
+      this.error.set('Enter a daily goal between 1 and 1,440 minutes.');return;
+    }
+    const value={name,emoji:this.emoji,dailyTargetMinutes:target??0,color:this.color,frequency:this.frequency,weekdays:this.frequency==='DAILY'?null:[...new Set(this.weekdays)].sort().join(',')};
     await this.mutate(()=>h?this.api.updateHabit({...h,...value}):this.api.createHabit({...value,archived:false}),true);
   }
-  async toggle(h:Habit){if(!this.owns(h)||h.archived||!this.details()[h.id]||!this.validDate(this.date))return;await this.mutate(()=>this.completed(h)?this.api.uncompleteHabit(h.id,this.date):this.api.completeHabit(h.id,this.date));}
   async archive(h:Habit){if(!this.owns(h)||h.archived)return;await this.mutate(()=>this.api.archiveHabit(h));}
   async remove(h:Habit){if(!this.canChange()||!this.owns(h)||!confirm(`Delete habit “${h.name}” and its history? This cannot be undone.`))return;await this.mutate(()=>this.api.deleteHabit(h),this.editing?.id===h.id);}
   private async mutate(action:()=>Observable<unknown>,reset=false){

@@ -175,8 +175,9 @@ class TimeEntryIntegrationTest {
     UUID personal = workspaces.personal(owner), work = workspaces.create(owner, "Work").id();
     Principal principal = owner::toString;
     var created = mvc.perform(post("/api/habits").principal(principal).contentType(MediaType.APPLICATION_JSON)
-        .content("{\"name\":\"Read\",\"frequency\":\"DAILY\"}"))
-        .andExpect(status().isCreated()).andReturn().getResponse();
+        .content("{\"name\":\"Read\",\"frequency\":\"DAILY\",\"emoji\":\"📚\",\"dailyTargetMinutes\":5}"))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.emoji").value("📚"))
+        .andExpect(jsonPath("$.dailyTargetMinutes").value(5)).andReturn().getResponse();
     String habit = json.readTree(created.getContentAsString()).get("id").asText();
     mvc.perform(get("/api/workspaces/{workspace}/habits", work).principal(principal))
         .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(habit));
@@ -200,9 +201,10 @@ class TimeEntryIntegrationTest {
         .andExpect(jsonPath("$.habitCounterRunning").value(true));
     mvc.perform(post("/api/focus/{id}/resume", pomodoro.id()).principal(principal)).andExpect(status().isConflict());
 
-    jdbc.update("update habit_timer set started_at=clock_timestamp()-interval '120 seconds' where id=?", UUID.fromString(timer));
+    jdbc.update("update habit_timer set started_at=clock_timestamp()-interval '240 seconds' where id=?", UUID.fromString(timer));
     var finished = mvc.perform(post("/api/habit-counter/{id}/finish", timer).principal(principal))
-        .andExpect(status().isOk()).andReturn().getResponse();
+        .andExpect(status().isOk()).andExpect(jsonPath("$.counted").value(true))
+        .andExpect(jsonPath("$.checkedIn").value(true)).andReturn().getResponse();
     String date = json.readTree(finished.getContentAsString()).get("date").asText();
     mvc.perform(get("/api/focus/status").principal(principal)).andExpect(status().isOk())
         .andExpect(jsonPath("$.current.state").value("PAUSED"))
@@ -212,13 +214,25 @@ class TimeEntryIntegrationTest {
       mvc.perform(post("/api/habit-counter/{id}/check-in", timer).principal(principal))
           .andExpect(status().isOk()).andExpect(jsonPath("$.checkedIn").value(true));
     }
+    var shortStart = mvc.perform(post("/api/habit-counter").principal(principal)
+        .contentType(MediaType.APPLICATION_JSON).content(start)).andExpect(status().isOk()).andReturn().getResponse();
+    String shortTimer = json.readTree(shortStart.getContentAsString()).get("id").asText();
+    mvc.perform(post("/api/habit-counter/{id}/finish", shortTimer).principal(principal))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.counted").value(false));
+    mvc.perform(post("/api/habit-counter/{id}/check-in", shortTimer).principal(principal)).andExpect(status().isConflict());
+    jdbc.update("update habit_timer set ended_at=started_at+interval '3 minutes' where id=?", UUID.fromString(shortTimer));
+    mvc.perform(post("/api/habit-counter/{id}/finish", shortTimer).principal(principal))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.counted").value(false));
+    var dailyGoal = mvc.perform(get("/api/habits/daily-progress").principal(principal).param("date", date))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].habitId").value(habit)).andReturn().getResponse();
+    assertTrue(json.readTree(dailyGoal.getContentAsString()).get(0).get("trackedSeconds").asLong() < 300);
     for (UUID workspace : new UUID[]{personal, work}) {
       var report = mvc.perform(get("/api/analytics/summary").principal(principal)
           .param("workspaceId",workspace.toString()).param("from",LocalDate.parse(date).minusDays(1).toString())
           .param("to",date).param("timezone","UTC"))
           .andExpect(status().isOk()).andExpect(jsonPath("$.completedHabits").value(1))
           .andExpect(jsonPath("$.focusSeconds").value(0)).andReturn().getResponse();
-      assertTrue(json.readTree(report.getContentAsString()).get("habitSeconds").asLong() >= 120);
+      assertTrue(json.readTree(report.getContentAsString()).get("habitSeconds").asLong() >= 240);
     }
   }
 

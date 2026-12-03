@@ -1,6 +1,6 @@
 import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { firstValueFrom, forkJoin, fromEvent, Observable } from 'rxjs';
@@ -20,7 +20,7 @@ import { WorkspaceService } from '../../workspace.service';
         <div class="habits" role="group" aria-label="Choose a habit">
           @for(habit of habits();track habit.id){
             <button mat-stroked-button type="button" [attr.aria-pressed]="selection()===habit.id" (click)="selection.set(habit.id)">
-              @if(selection()===habit.id){<mat-icon>check</mat-icon>}{{habit.name}}
+              @if(selection()===habit.id){<mat-icon>check</mat-icon>}@if(habit.emoji){<span aria-hidden="true">{{habit.emoji}} </span>}{{habit.name}}
             </button>
           } @empty {
             @if(!loading()){<p>Add a habit to use the counter.</p>}
@@ -31,13 +31,12 @@ import { WorkspaceService } from '../../workspace.service';
         </button>
       } @else {
         <button mat-flat-button type="button" [disabled]="busy()||!api.online()" (click)="finish()"><mat-icon>stop</mat-icon>Finish</button>
-        <p>Focus stays paused while this counter runs.</p>
+        <p>{{now()-parseStart(current()!)>180000 ? 'This session will count when you finish.' : 'Sessions longer than 3 minutes count automatically.'}}</p>
       }
       @if(!current() && latest(); as entry){
         <div class="finished">
           <span><strong>{{entry.name}}</strong> · {{formatDuration(seconds(entry))}}</span>
-          @if(entry.checkedIn){<span role="status">Checked in</span>}
-          @else {<button mat-stroked-button type="button" [disabled]="busy()||!api.online()" (click)="checkIn(entry)">Check in habit</button>}
+          <span role="status">{{entry.counted ? 'Recorded automatically' : 'Too short to record'}}</span>
         </div>
       }
       @if(error()){<p role="alert">{{error()}} <button mat-button type="button" (click)="refresh()">Retry</button></p>}
@@ -59,7 +58,7 @@ export class HabitCounterComponent {
   private readonly destroy=inject(DestroyRef);
   private readonly invalidation=inject(InvalidationService);
   readonly habits=signal<Habit[]>([]);
-  readonly selection=signal('');
+  readonly selection=signal(inject(ActivatedRoute).snapshot.queryParamMap.get('habit')??'');
   readonly current=signal<HabitTimer|null>(null);
   readonly latest=signal<HabitTimer|null>(null);
   readonly now=signal(Date.now());
@@ -115,15 +114,15 @@ export class HabitCounterComponent {
     }
   }
 
+  parseStart(entry:HabitTimer){return Date.parse(entry.startedAt);}
   elapsed(){const entry=this.current();return this.formatDuration(entry?this.seconds(entry):0);}
-  seconds(entry:HabitTimer){return Math.max(0,Math.floor(((entry.endedAt?Date.parse(entry.endedAt):this.now())-Date.parse(entry.startedAt))/1000));}
+  seconds(entry:HabitTimer){return Math.max(0,Math.floor(((entry.endedAt?Date.parse(entry.endedAt):this.now())-this.parseStart(entry))/1000));}
   formatDuration(total:number){
     return [Math.floor(total/3600),Math.floor(total/60)%60,total%60].map(value=>String(value).padStart(2,'0')).join(':');
   }
 
   start(){if(this.selection())void this.mutate(this.api.startHabitTimer(this.selection()));}
   finish(){const active=this.current();if(active)void this.mutate(this.api.finishHabitTimer(active.id));}
-  checkIn(entry:HabitTimer){void this.mutate(this.api.checkInHabitTimer(entry.id));}
 
   private apply(status:HabitTimerStatus){
     this.clockOffset=status.epochMillis-Date.now();

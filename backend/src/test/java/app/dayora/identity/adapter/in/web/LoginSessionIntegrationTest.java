@@ -21,6 +21,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
@@ -30,6 +31,7 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 class LoginSessionIntegrationTest {
     @Autowired AccountService accounts;
     @Autowired SessionRepository<? extends Session> sessions;
+    @Autowired ObjectMapper json;
     @LocalServerPort int port;
 
     @Test void persistsLoginAndExpiresAnInactiveClientEvenWithPolling() throws Exception {
@@ -68,6 +70,58 @@ class LoginSessionIntegrationTest {
         assertEquals(401, phone.get("/api/auth/me").statusCode());
     }
 
+    @Test void revokesIndividualAndOtherSessionsWithServerEnforcement() throws Exception {
+        var username = "devices-" + UUID.randomUUID();
+        var foreign = "devices-" + UUID.randomUUID();
+        accounts.create(username, "integration-password", "UTC", Account.Role.USER);
+        accounts.create(foreign, "integration-password", "UTC", Account.Role.USER);
+
+        var browser = new Client();
+        var android = new Client();
+        var otherAccount = new Client();
+        assertPersistentCookie(browser.login(username));
+        assertPersistentCookie(android.login(username, "Pixel 9"));
+        assertPersistentCookie(otherAccount.login(foreign));
+        String androidSession = android.sessionId();
+        assertEquals(204, browser.registerPush());
+        assertEquals(204, android.registerPush());
+        var listing = browser.get("/api/auth/sessions");
+        var devices = json.readTree(listing.body());
+        assertEquals(200, listing.statusCode());
+        assertEquals("no-store", listing.headers().firstValue("Cache-Control").orElseThrow());
+        assertEquals(2, devices.size());
+        assertTrue(devices.get(0).get("current").asBoolean());
+        assertEquals("Chrome · macOS", devices.get(0).get("name").asString());
+        assertFalse(devices.get(1).get("current").asBoolean());
+        assertEquals("Pixel 9 · Android", devices.get(1).get("name").asString());
+        assertFalse(listing.body().contains(androidSession));
+        assertFalse(listing.body().contains(browser.sessionId()));
+        assertNotNull(Instant.parse(devices.get(1).get("signedInAt").asString()));
+        assertNotNull(Instant.parse(devices.get(1).get("lastActivityAt").asString()));
+
+        var current = devices.get(0).get("id").asString();
+        var target = devices.get(1).get("id").asString();
+        assertEquals(target, json.readTree(android.get("/api/auth/me").body()).get("sessionKey").asString());
+        assertEquals(400, browser.delete("/api/auth/sessions/" + current).statusCode());
+        assertEquals(404, otherAccount.delete("/api/auth/sessions/" + target).statusCode());
+        assertEquals(204, browser.delete("/api/auth/sessions/" + target).statusCode());
+        assertNull(sessions.findById(androidSession));
+        assertEquals(401, android.get("/api/auth/me").statusCode());
+        assertEquals(200, browser.get("/api/auth/me").statusCode());
+        assertEquals(1, json.readTree(browser.get("/api/push/status").body()).get("tokenCount").asInt());
+
+        assertPersistentCookie(android.login(username, "Pixel 9"));
+        var tablet = new Client();
+        assertPersistentCookie(tablet.login(username));
+        var removed = browser.delete("/api/auth/sessions/others");
+        assertEquals(200, removed.statusCode());
+        assertEquals(2, json.readTree(removed.body()).get("count").asInt());
+        assertEquals(401, android.get("/api/auth/me").statusCode());
+        assertEquals(401, tablet.get("/api/auth/me").statusCode());
+        assertEquals(200, browser.get("/api/auth/me").statusCode());
+        assertEquals(200, otherAccount.get("/api/auth/me").statusCode());
+    }
+
     private Instant lastActivity(String id) {
         return sessions.findById(id).getAttribute(LoginSessionConfiguration.LAST_ACTIVITY);
     }
@@ -90,8 +144,26 @@ class LoginSessionIntegrationTest {
         private final HttpClient http = HttpClient.newBuilder().cookieHandler(cookies).build();
 
         HttpResponse<String> login(String username) throws Exception {
-            return send("/api/auth/login", "username=" + username + "&password=integration-password",
-                "application/x-www-form-urlencoded", csrf());
+            return login(username, null);
+        }
+
+        HttpResponse<String> login(String username, String model) throws Exception {
+            var request = request("/api/auth/login").header("Content-Type", "application/x-www-form-urlencoded")
+                .header("X-XSRF-TOKEN", csrf());
+            if (model != null) request.header("X-Dayora-Android-Model", model);
+            return http.send(request.POST(HttpRequest.BodyPublishers.ofString("username=" + username + "&password=integration-password"))
+                .build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        int registerPush() throws Exception {
+            return http.send(request("/api/push/token").header("X-XSRF-TOKEN", csrf())
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + UUID.randomUUID() + "\"}"))
+                .build(), HttpResponse.BodyHandlers.ofString()).statusCode();
+        }
+
+        HttpResponse<String> delete(String path) throws Exception {
+            return http.send(request(path).header("X-XSRF-TOKEN", csrf()).DELETE().build(), HttpResponse.BodyHandlers.ofString());
         }
 
         HttpResponse<String> post(String path) throws Exception {
@@ -109,7 +181,8 @@ class LoginSessionIntegrationTest {
         }
 
         private HttpRequest.Builder request(String path) {
-            return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).timeout(Duration.ofSeconds(10));
+            return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).timeout(Duration.ofSeconds(10))
+                .header("User-Agent", "Mozilla/5.0 (Macintosh) Chrome/131.0.0.0 Safari/537.36");
         }
 
         private String csrf() throws Exception {

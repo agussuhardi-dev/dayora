@@ -6,10 +6,10 @@ import { WorkspaceService } from '../../workspace.service';
 import { HabitCounterComponent } from './habit-counter.component';
 
 describe('Habit', () => {
-  it('selects a habit, starts its timer, and confirms a check-in after finishing', async () => {
+  it('selects a habit, starts its timer, and shows automatic recording on finish', async () => {
     const now=Date.now();
-    const running:HabitTimer={id:'timer',habitId:'read',name:'Read',startedAt:new Date(now-2000).toISOString(),endedAt:null,date:null,checkedIn:false};
-    const finished:HabitTimer={...running,endedAt:new Date(now).toISOString(),date:'2026-12-03'};
+    const running:HabitTimer={id:'timer',habitId:'read',name:'Read',startedAt:new Date(now-181000).toISOString(),endedAt:null,date:null,checkedIn:false};
+    const finished:HabitTimer={...running,endedAt:new Date(now).toISOString(),date:'2026-12-03',counted:true,checkedIn:true};
     let status:HabitTimerStatus={current:null,latest:null,epochMillis:now};
     const api={
       online:()=>true,
@@ -22,11 +22,6 @@ describe('Habit', () => {
       finishHabitTimer:vi.fn(()=>{
         status={...status,current:null,latest:finished};
         return of(finished);
-      }),
-      checkInHabitTimer:vi.fn(()=>{
-        const latest={...finished,checkedIn:true};
-        status={...status,latest};
-        return of(latest);
       }),
     };
     TestBed.configureTestingModule({imports:[HabitCounterComponent],providers:[
@@ -47,15 +42,12 @@ describe('Habit', () => {
     await vi.waitFor(()=>expect(fixture.componentInstance.busy()).toBe(false));
     await render();
     expect(api.startHabitTimer).toHaveBeenCalledWith('read');
-    expect(fixture.componentInstance.elapsed()).toBe('00:00:02');
+    expect(fixture.componentInstance.elapsed()).toBe('00:03:01');
     button('Finish').click();
     await vi.waitFor(()=>expect(fixture.componentInstance.busy()).toBe(false));
     await render();
     expect(api.finishHabitTimer).toHaveBeenCalledWith('timer');
-    button('Check in habit').click();
-    await vi.waitFor(()=>expect(fixture.componentInstance.busy()).toBe(false));
-    await render();
-    expect(api.checkInHabitTimer).toHaveBeenCalledWith('timer');
-    expect(fixture.nativeElement.textContent).toContain('Checked in');
+    expect(fixture.nativeElement.textContent).toContain('Recorded automatically');
+    expect(button('Check in habit')).toBeUndefined();
   });
 });

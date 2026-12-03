@@ -1,6 +1,7 @@
 package app.dayora.android
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -39,6 +40,7 @@ data class Record(val owner:String,val kind:String,val id:String,val json:String
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND deleted=0") suspend fun list(owner:String,kind:String):List<Record>
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND pending=1") suspend fun pending(owner:String,kind:String):List<Record>
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND id=:id") suspend fun get(owner:String,kind:String,id:String):Record?
+ @Query("DELETE FROM Record WHERE owner=:owner AND kind=:kind") suspend fun deleteKind(owner:String,kind:String)
  @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun put(record:Record)
  @Insert suspend fun enqueue(operation:Operation)
  @Query("SELECT * FROM Operation WHERE owner=:owner ORDER BY rowid") suspend fun queue(owner:String):List<Operation>
@@ -68,6 +70,7 @@ class Repository private constructor(val context:Context) {
  val workspaceChanges=MutableStateFlow(0)
  val appearance=MutableStateFlow("system" to "#7561d8")
  val db=Room.databaseBuilder(context,Database::class.java,"dayora.db").build()
+ internal val activityUsage by lazy { ActivityUsage(this) }
  private val client=OkHttpClient.Builder().followRedirects(false).build()
  private val syncMutex=Mutex()
  @Volatile var focusClockOffsetMs=0L
@@ -153,6 +156,11 @@ class Repository private constructor(val context:Context) {
   require(path.startsWith("/api/"))
   val requestSession=session
   val request=Request.Builder().url(requestSession.optString("origin")+path).header("Cookie",requestSession.optString("cookies"))
+  if(path=="/api/auth/login"){
+   val model=listOf(Build.MANUFACTURER,Build.MODEL).distinctBy{it.lowercase()}.joinToString(" ")
+    .replace(Regex("[^ -~]")," ").trim().take(72).trim()
+   if(model.isNotBlank())request.header("X-Dayora-Android-Model",model)
+  }
   if(method!="GET"){request.header(requestSession.optString("csrfHeader","X-CSRF-TOKEN"),requestSession.optString("csrf"));if(key!=null)request.header("Idempotency-Key",key)}
   request.method(method,if(method=="GET")null else (body?:"{}").toRequestBody((if(path.endsWith("/login"))"application/x-www-form-urlencoded" else "application/json").toMediaType()))
   val call=client.newCall(request.build());if(focused)call.timeout().timeout(6,java.util.concurrent.TimeUnit.SECONDS)
@@ -203,7 +211,16 @@ class Repository private constructor(val context:Context) {
   csrf();if(register)request("POST","/api/auth/register",JSONObject().put("username",user).put("password",password).put("timezone",java.time.ZoneId.systemDefault().id).toString())
   request("POST","/api/auth/login","username=${java.net.URLEncoder.encode(user,"UTF-8")}&password=${java.net.URLEncoder.encode(password,"UTF-8")}");csrf()
   // Origin is part of the account namespace: identical UUIDs on distinct servers never share records.
-  session.put("owner",normalized+"|"+JSONObject(request("GET","/api/auth/me")).getString("id"));persist();message.value="";authenticated.value=true;schedule()
+  val account=JSONObject(request("GET","/api/auth/me"))
+  session.put("owner",normalized+"|"+account.getString("id")).put("sessionKey",account.optString("sessionKey"))
+  persist();message.value="";authenticated.value=true;schedule()
+ }
+ suspend fun confirmRevokedSession(sessionKey:String){
+  if(sessionKey.isBlank()||!authenticated.value)return
+  val currentKey=session.optString("sessionKey")
+  if(currentKey.isNotBlank()&&currentKey!=sessionKey)return
+  try{request("GET","/api/auth/me",focused=true)}
+  catch(e:HttpFailure){if(e.status!=401)throw e}
  }
  private val pushPrefs=context.getSharedPreferences("push",Context.MODE_PRIVATE)
  fun cachePushToken(token:String){pushPrefs.edit().putString("token",token).apply()}
@@ -236,6 +253,16 @@ class Repository private constructor(val context:Context) {
   return applyFocusState(account,snapshot.optJSONObject("current"),snapshot.optJSONObject("latest"))
  }
  private suspend fun applyFocusState(account:String,current:JSONObject?,latest:JSONObject?):Boolean{
+  if(!authenticated.value||owner!=account)return false
+  val state="$account|${current?.toString().orEmpty()}"
+  val firstOrChanged=appliedFocusState!=state
+  if(firstOrChanged){
+   appliedFocusState=state
+   if(current==null)FocusForegroundService.stop(context) else updateFocusService(current)
+  }else if(current?.optString("state")=="RUNNING"){
+   val end=focusDeadlineOnDevice(current)
+   if(kotlin.math.abs(FocusForegroundService.deadline(context)-end)>1_000)updateFocusService(current)
+  }
   val removedOrUpdated=db.withTransaction {
    val stale=db.store().list(account,"focus").filter{
     JSONObject(it.json).optString("state") in listOf("RUNNING","PAUSED") && it.id!=current?.optString("id")
@@ -248,16 +275,6 @@ class Repository private constructor(val context:Context) {
    if(db.store().get(account,"focus",id)?.json==json)return@withTransaction stale.isNotEmpty()
    db.store().put(Record(account,"focus",id,json))
    true
-  }
-  if(!authenticated.value||owner!=account)return false
-  val state="$account|${current?.toString().orEmpty()}"
-  val firstOrChanged=appliedFocusState!=state
-  if(firstOrChanged){
-   appliedFocusState=state
-   if(current==null)FocusForegroundService.stop(context) else updateFocusService(current)
-  }else if(current?.optString("state")=="RUNNING"){
-   val end=focusDeadlineOnDevice(current)
-   if(kotlin.math.abs(FocusForegroundService.deadline(context)-end)>1_000)updateFocusService(current)
   }
   if(removedOrUpdated)changed.value++
   return removedOrUpdated||firstOrChanged
