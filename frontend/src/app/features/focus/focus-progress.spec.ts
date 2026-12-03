@@ -42,7 +42,7 @@ describe('Focus ring progress', () => {
     Object.assign(page,{
       api:{online:()=>true,focusStatus},workspace:{accountId:()=> 'account',selectedId:()=> 'work'},destroyRef:{onDestroy:()=>()=>{}},
       recoveryGeneration:0,session:signal(running),mode:signal('NORMAL'),now:signal(0),notice:signal(''),
-      busy:signal(false),loading:signal(false),recovered:signal(true),loadHistory:vi.fn(),taskDisplay:()=>'',
+      busy:signal(false),loading:signal(false),recovered:signal(true),habitCounterRunning:signal(false),loadHistory:vi.fn(),taskDisplay:()=>'',
     });
     page.recover(false);
     expect(page.display()).toBe('00:00:45');

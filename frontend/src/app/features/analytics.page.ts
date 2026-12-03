@@ -47,10 +47,11 @@ import { WorkspaceService } from '../workspace.service';
         <div class="feature-panel"><dt><mat-icon>timer</mat-icon>Focus time</dt><dd>{{duration(data.focusSeconds)}}</dd><small>{{data.completedSessions}} completed sessions</small></div>
         <div class="feature-panel"><dt><mat-icon>schedule</mat-icon>Manual time</dt><dd>{{duration(data.manualSeconds)}}</dd></div>
         <div class="feature-panel"><dt><mat-icon>task_alt</mat-icon>Tasks done</dt><dd>{{data.completedTasks}}</dd></div>
-        <div class="feature-panel"><dt><mat-icon>check_circle</mat-icon>Habit check-ins</dt><dd>{{data.completedHabits}}</dd></div>
+        <div class="feature-panel"><dt><mat-icon>check_circle</mat-icon>Habit check-ins · account</dt><dd>{{data.completedHabits}}</dd></div>
+        <div class="feature-panel"><dt><mat-icon>timelapse</mat-icon>Habit time · account</dt><dd>{{duration(data.habitSeconds ?? 0)}}</dd></div>
       </dl>
       <section class="feature-panel activity" aria-labelledby="activity-chart-title">
-        <h2 id="activity-chart-title">Time tracked</h2>
+        <h2 id="activity-chart-title">Focus and manual time</h2>
         @if (data.focusSeconds || data.manualSeconds) {
           <div class="legend"><span><i class="focus"></i> Focus</span><span><i class="manual"></i> Manual</span></div>
           <div class="chart" aria-hidden="true">
@@ -62,13 +63,13 @@ import { WorkspaceService } from '../workspace.service';
             }
           </div>
           <div class="chart-dates"><span>{{daily()[0]?.date}}</span><span>{{daily().at(-1)?.date}}</span></div>
-        } @else { <div class="feature-empty"><mat-icon>bar_chart</mat-icon><p>No time tracked in this period.</p></div> }
+        } @else { <div class="feature-empty"><mat-icon>bar_chart</mat-icon><p>No focus or manual time in this period.</p></div> }
       </section>
       <div class="report feature-panel" tabindex="0" aria-label="Daily activity table"><table><caption>Daily activity</caption>
-        <thead><tr><th scope="col">Date</th><th scope="col">Focus time</th><th scope="col">Manual time</th><th scope="col">Sessions</th><th scope="col">Tasks</th><th scope="col">Habit check-ins</th></tr></thead>
+        <thead><tr><th scope="col">Date</th><th scope="col">Focus time</th><th scope="col">Manual time</th><th scope="col">Sessions</th><th scope="col">Tasks</th><th scope="col">Habit check-ins</th><th scope="col">Habit time</th></tr></thead>
         <tbody>@for(day of visibleDays();track day.date){
           <tr><th scope="row">{{day.date}}</th><td>{{duration(day.focusSeconds)}}</td><td>{{duration(day.manualSeconds)}}</td>
-            <td>{{day.completedSessions}}</td><td>{{day.completedTasks}}</td><td>{{day.completedHabits}}</td></tr>
+            <td>{{day.completedSessions}}</td><td>{{day.completedTasks}}</td><td>{{day.completedHabits}}</td><td>{{duration(day.habitSeconds ?? 0)}}</td></tr>
         }</tbody>
       </table></div>
       <mat-paginator aria-label="Daily activity pagination" [length]="daily().length"

@@ -38,14 +38,14 @@ private fun JSONObject.scheduledDays(): Set<Int> =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HabitsScreen(r: Repository, workspaceId: String) {
+internal fun HabitsScreen(r: Repository) {
     val today = LocalDate.now()
     var dayText by rememberSaveable { mutableStateOf(today.toString()) }
     val day = LocalDate.parse(dayText)
     var archived by rememberSaveable { mutableStateOf(false) }
     var editor by remember { mutableStateOf<JSONObject?>(null) }
     var detail by remember { mutableStateOf<JSONObject?>(null) }
-    val route = "/api/workspaces/$workspaceId/habits"
+    val route = "/api/habits"
     val action = rememberPageAction()
     val result = workspaceResult(r, day to archived) {
         val habits = r.getRecords(route).filter { it.optBoolean("archived") == archived }

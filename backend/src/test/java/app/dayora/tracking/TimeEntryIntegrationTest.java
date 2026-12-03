@@ -11,6 +11,7 @@ import app.dayora.identity.domain.Account;
 import app.dayora.workspace.WorkspaceService;
 import java.security.Principal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -102,13 +103,13 @@ class TimeEntryIntegrationTest {
     UUID owner = accounts.create("habit-focus-" + UUID.randomUUID(), "integration-password",
         "Asia/Makassar", Account.Role.USER).id();
     UUID workspace = workspaces.personal(owner), habit = UUID.randomUUID();
-    jdbc.update("insert into habit(id,owner_id,workspace_id,name,frequency) values (?,?,?,'Read','DAILY')",
-        habit, owner, workspace);
+    jdbc.update("insert into habit(id,owner_id,name,frequency) values (?,?,'Read','DAILY')",
+        habit, owner);
     Principal principal = owner::toString;
     String start = """
         {"workspaceId":"%s","habitId":"%s","durationSeconds":60}
         """.formatted(workspace, habit);
-    UUID otherWorkspace = workspaces.create(owner, "Work").id();
+    UUID otherWorkspace = workspaces.personal(owner());
     mvc.perform(post("/api/focus").principal(principal).contentType(MediaType.APPLICATION_JSON)
         .content(start.replace(workspace.toString(), otherWorkspace.toString()))).andExpect(status().isBadRequest());
 
@@ -139,8 +140,8 @@ class TimeEntryIntegrationTest {
   @Test
   void pomodoroKeepsHabitAcrossPhasesButBreaksAndCanceledSessionsCannotCheckIn() throws Exception {
     UUID owner = owner(), workspace = workspaces.personal(owner), habit = UUID.randomUUID();
-    jdbc.update("insert into habit(id,owner_id,workspace_id,name,frequency) values (?,?,?,'Read','DAILY')",
-        habit, owner, workspace);
+    jdbc.update("insert into habit(id,owner_id,name,frequency) values (?,?,'Read','DAILY')",
+        habit, owner);
     Principal principal = owner::toString;
     String body = """
         {"workspaceId":"%s","habitId":"%s","mode":"POMODORO","focusDurationMinutes":1}
@@ -166,6 +167,59 @@ class TimeEntryIntegrationTest {
     mvc.perform(post("/api/focus/{id}/next", rest).principal(principal))
         .andExpect(status().isCreated()).andExpect(jsonPath("$.phase").value("FOCUS"))
         .andExpect(jsonPath("$.habitId").value(habit.toString()));
+  }
+
+  @Test
+  void accountHabitCounterPausesPomodoroAndReportsAcrossWorkspaces() throws Exception {
+    UUID owner = owner(), other = owner();
+    UUID personal = workspaces.personal(owner), work = workspaces.create(owner, "Work").id();
+    Principal principal = owner::toString;
+    var created = mvc.perform(post("/api/habits").principal(principal).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"name\":\"Read\",\"frequency\":\"DAILY\"}"))
+        .andExpect(status().isCreated()).andReturn().getResponse();
+    String habit = json.readTree(created.getContentAsString()).get("id").asText();
+    mvc.perform(get("/api/workspaces/{workspace}/habits", work).principal(principal))
+        .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(habit));
+
+    var pomodoro = focus.start(owner, personal, null, FocusSession.Mode.POMODORO, null, 25, 5, 15);
+    String start = "{\"habitId\":\"" + habit + "\"}";
+    mvc.perform(post("/api/habit-counter").principal(other::toString).contentType(MediaType.APPLICATION_JSON).content(start))
+        .andExpect(status().isNotFound());
+    String timer;
+    try (var clients = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = clients.submit(() -> mvc.perform(post("/api/habit-counter").principal(principal)
+          .contentType(MediaType.APPLICATION_JSON).content(start)));
+      var second = clients.submit(() -> mvc.perform(post("/api/habit-counter").principal(principal)
+          .contentType(MediaType.APPLICATION_JSON).content(start)));
+      var firstResponse = first.get(5, TimeUnit.SECONDS).andExpect(status().isOk()).andReturn().getResponse();
+      timer = json.readTree(firstResponse.getContentAsString()).get("id").asText();
+      second.get(5, TimeUnit.SECONDS).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(timer));
+    }
+    mvc.perform(get("/api/focus/status").principal(principal)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.current.state").value("PAUSED"))
+        .andExpect(jsonPath("$.habitCounterRunning").value(true));
+    mvc.perform(post("/api/focus/{id}/resume", pomodoro.id()).principal(principal)).andExpect(status().isConflict());
+
+    jdbc.update("update habit_timer set started_at=clock_timestamp()-interval '120 seconds' where id=?", UUID.fromString(timer));
+    var finished = mvc.perform(post("/api/habit-counter/{id}/finish", timer).principal(principal))
+        .andExpect(status().isOk()).andReturn().getResponse();
+    String date = json.readTree(finished.getContentAsString()).get("date").asText();
+    mvc.perform(get("/api/focus/status").principal(principal)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.current.state").value("PAUSED"))
+        .andExpect(jsonPath("$.habitCounterRunning").value(false));
+    mvc.perform(post("/api/focus/{id}/resume", pomodoro.id()).principal(principal)).andExpect(status().isOk());
+    for (int retry=0; retry<2; retry++) {
+      mvc.perform(post("/api/habit-counter/{id}/check-in", timer).principal(principal))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.checkedIn").value(true));
+    }
+    for (UUID workspace : new UUID[]{personal, work}) {
+      var report = mvc.perform(get("/api/analytics/summary").principal(principal)
+          .param("workspaceId",workspace.toString()).param("from",LocalDate.parse(date).minusDays(1).toString())
+          .param("to",date).param("timezone","UTC"))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.completedHabits").value(1))
+          .andExpect(jsonPath("$.focusSeconds").value(0)).andReturn().getResponse();
+      assertTrue(json.readTree(report.getContentAsString()).get("habitSeconds").asLong() >= 120);
+    }
   }
 
   private UUID owner() {

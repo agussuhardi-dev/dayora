@@ -37,7 +37,7 @@ public class HabitReminders {
 
   @Transactional(readOnly = true)
   public Reminder get(UUID owner, UUID workspace, UUID habit) {
-    ZoneId zone = timezone(owner,workspace,habit);
+    ZoneId zone = timezone(owner,habit);
     return jdbc.query("select local_time from habit_reminder where owner_id=? and habit_id=?",
         (row,index) -> new Reminder(row.getObject(1,LocalTime.class),zone.getId()),owner,habit)
         .stream().findFirst().orElseThrow(NoSuchElementException::new);
@@ -49,7 +49,7 @@ public class HabitReminders {
       throw new IllegalArgumentException("reminders use minute precision");
     }
     events.lock(owner);
-    ZoneId zone = timezone(owner,workspace,habit);
+    ZoneId zone = timezone(owner,habit);
     jdbc.update("""
         insert into habit_reminder (habit_id,owner_id,local_time,next_fire_at) values (?,?,?,?)
         on conflict (habit_id) do update set local_time=excluded.local_time,next_fire_at=excluded.next_fire_at
@@ -61,7 +61,7 @@ public class HabitReminders {
   @Transactional
   public void delete(UUID owner, UUID workspace, UUID habit) {
     events.lock(owner);
-    timezone(owner,workspace,habit);
+    timezone(owner,habit);
     jdbc.update("delete from habit_reminder where owner_id=? and habit_id=?",owner,habit);
   }
 
@@ -112,11 +112,11 @@ public class HabitReminders {
     publisher.publishEvent(new Due(owner,habit,date));
   }
 
-  private ZoneId timezone(UUID owner, UUID workspace, UUID habit) {
+  private ZoneId timezone(UUID owner, UUID habit) {
     return jdbc.query("""
         select u.timezone from habit h join app_user u on u.id=h.owner_id
-        where h.owner_id=? and h.workspace_id=? and h.id=? and h.deleted_at is null
-        """,(row,index) -> ZoneId.of(row.getString(1)),owner,workspace,habit)
+        where h.owner_id=? and h.id=? and h.deleted_at is null
+        """,(row,index) -> ZoneId.of(row.getString(1)),owner,habit)
         .stream().findFirst().orElseThrow(NoSuchElementException::new);
   }
 

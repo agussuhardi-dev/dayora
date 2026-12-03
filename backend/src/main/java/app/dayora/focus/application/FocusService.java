@@ -43,8 +43,8 @@ public class FocusService {
                             Long duration, Integer focus, Integer shortBreak, Integer longBreak, Integer cycles) {
     events.lock(owner); workspace=workspaces.resolve(owner,workspace); if(task!=null && !repository.ownsTask(owner,task)) throw new NotFound();
     if (task != null && !repository.taskInWorkspace(owner,task,workspace)) throw new IllegalArgumentException("task unavailable in workspace");
-    if (habit != null && (task != null || !repository.activeHabit(owner, workspace, habit))) {
-      throw new IllegalArgumentException("select an active habit in the workspace or a task");
+    if (habit != null && (task != null || !repository.activeHabit(owner, habit))) {
+      throw new IllegalArgumentException("select an active habit or a task");
     }
     if (duration != null && (duration < 1 || duration > 86400)) throw new IllegalArgumentException("Duration must be 1–86400 seconds");
     int focusMinutes = focus == null ? 25 : focus;
@@ -53,7 +53,7 @@ public class FocusService {
     int cycleCount = cycles == null ? 4 : cycles;
     if (cycleCount < 1 || cycleCount > 12) throw new IllegalArgumentException("Cycles must be 1–12");
     if (focusMinutes < 1 || focusMinutes > 1440 || shortBreakMinutes < 1 || shortBreakMinutes > 1440 || longBreakMinutes < 1 || longBreakMinutes > 1440) throw new IllegalArgumentException("Pomodoro durations must be 1–1440 minutes");
-    if (current(owner).isPresent()) throw new FocusSession.Conflict();
+    if (repository.habitCounterRunning(owner) || current(owner).isPresent()) throw new FocusSession.Conflict();
     long seconds = mode == FocusSession.Mode.POMODORO ? focusMinutes * 60L : duration == null ? 86400 : duration;
     return save(FocusSession.start(owner, workspace, task, habit, mode == null ? FocusSession.Mode.NORMAL : mode, seconds, focusMinutes, shortBreakMinutes, longBreakMinutes, cycleCount, Instant.now()));
   }
@@ -69,12 +69,12 @@ public class FocusService {
     return settled.mode() == FocusSession.Mode.POMODORO ? repository.findActive(owner) : Optional.empty();
   }
 
-  public record Status(FocusSession current, FocusSession latest, long epochMillis) {}
+  public record Status(FocusSession current, FocusSession latest, long epochMillis, boolean habitCounterRunning) {}
 
   public Status status(UUID owner) {
     var active = current(owner);
     var latest = active.isPresent() ? active.get() : repository.findHistory(owner, 1).stream().findFirst().orElse(null);
-    return new Status(active.orElse(null), latest, System.currentTimeMillis());
+    return new Status(active.orElse(null), latest, System.currentTimeMillis(), repository.habitCounterRunning(owner));
   }
 
   public List<FocusSession> history(UUID owner) { return history(owner,null); }
@@ -134,6 +134,7 @@ public class FocusService {
 
   public FocusSession transition(UUID owner, UUID id, FocusSession.Action action) {
     var current = get(owner, id);
+    if (action == FocusSession.Action.RESUME && repository.habitCounterRunning(owner)) throw new FocusSession.Conflict();
     var next = current.transition(action, Instant.now());
     if (next == current) return current;
     if (next.state() == FocusSession.State.COMPLETED) return saveCompletion(next);
@@ -142,7 +143,7 @@ public class FocusService {
 
   public FocusSession next(UUID owner, UUID id) {
     var previous = get(owner, id);
-    if (previous.mode() != FocusSession.Mode.POMODORO) throw new FocusSession.Conflict();
+    if (repository.habitCounterRunning(owner) || previous.mode() != FocusSession.Mode.POMODORO) throw new FocusSession.Conflict();
     var active = repository.findActive(owner);
     if (active.isPresent()) return active.get();
     if (previous.state() != FocusSession.State.COMPLETED || !repository.findHistory(owner).getFirst().id().equals(id)) throw new FocusSession.Conflict();

@@ -17,7 +17,7 @@ export interface Focus { id:string; workspaceId?:string; state:string; durationS
 export interface FocusHabitCheckIn { sessionId:string; habitId:string; name:string; date:string; checkedIn:boolean }
 export interface Note { id:string; workspaceId?:string; title:string; body:string; bodyFormat?:NoteFormat; revision:number }
 export type NoteFormat = 'PLAIN_TEXT' | 'MARKDOWN';
-export interface AnalyticsSummary { focusSeconds:number; completedSessions:number; completedTasks:number; completedHabits:number; manualSeconds:number }
+export interface AnalyticsSummary { focusSeconds:number; completedSessions:number; completedTasks:number; completedHabits:number; manualSeconds:number; habitSeconds?:number }
 export interface AnalyticsDay extends AnalyticsSummary { date:string }
 export interface TimeEntryInput { workspaceId?:string; taskId?:string|null; startedAt:string; endedAt:string }
 export interface TimeEntry extends TimeEntryInput {
@@ -25,7 +25,9 @@ export interface TimeEntry extends TimeEntryInput {
 }
 export interface HabitGoal { weekStart:string; weekEndExclusive:string; effectiveWeek:string|null; targetCount:number|null; completedCount:number; reached:boolean }
 export interface HabitReminder { localTime:string; timezone:string }
-export interface Habit { id:string; workspaceId:string; name:string; color:string|null; frequency:'DAILY'|'WEEKLY'; weekdays:string|null; archived:boolean; revision:number; createdAt:string; updatedAt:string }
+export interface Habit { id:string; name:string; color:string|null; frequency:'DAILY'|'WEEKLY'; weekdays:string|null; archived:boolean; revision:number; createdAt:string; updatedAt:string }
+export interface HabitTimer { id:string; habitId:string; name:string; startedAt:string; endedAt:string|null; date:string|null; checkedIn:boolean }
+export interface HabitTimerStatus { current:HabitTimer|null; latest:HabitTimer|null; epochMillis:number }
 export interface HabitLog { habitId:string; date:string; createdAt:string }
 
 @Injectable({providedIn:'root'}) export class Api {
@@ -101,24 +103,28 @@ export interface HabitLog { habitId:string; date:string; createdAt:string }
   nextFocus(id:string){ return this.http.post<Focus>(`/api/focus/${id}/next`,{}); }
   focus(id:string){ return this.http.get<Focus>(`/api/focus/${id}`); }
   currentFocus(){ return this.http.get<Focus|null>('/api/focus/current'); }
-  focusStatus(){ return this.http.get<{current:Focus|null;latest:Focus|null;epochMillis:number}>('/api/focus/status'); }
+  focusStatus(){ return this.http.get<{current:Focus|null;latest:Focus|null;epochMillis:number;habitCounterRunning?:boolean}>('/api/focus/status'); }
   focusHistory(workspaceId?:string){ return this.http.get<Focus[]>(`/api/focus/history${workspaceId?'?workspaceId='+encodeURIComponent(workspaceId):''}`); }
-  habits(workspaceId:string){return this.http.get<Habit[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/habits`);}
-  createHabit(workspaceId:string,v:Partial<Habit>){return this.http.post<Habit>(`/api/workspaces/${encodeURIComponent(workspaceId)}/habits`,v);}
-  updateHabit(workspaceId:string,h:Habit){return this.http.put<Habit>(`/api/workspaces/${encodeURIComponent(workspaceId)}/habits/${encodeURIComponent(h.id)}?baseRevision=${h.revision}`,h);}
-  archiveHabit(workspaceId:string,h:Habit){return this.updateHabit(workspaceId,{...h,archived:true});}
-  deleteHabit(workspaceId:string,h:Habit){return this.http.delete<void>(`/api/workspaces/${encodeURIComponent(workspaceId)}/habits/${encodeURIComponent(h.id)}?baseRevision=${h.revision}`);}
-  completeHabit(workspaceId:string,id:string,date:string){return this.http.post<HabitLog>(`/api/workspaces/${encodeURIComponent(workspaceId)}/habits/${encodeURIComponent(id)}/logs/${date}`,{});}
-  uncompleteHabit(workspaceId:string,id:string,date:string){return this.http.delete<void>(`/api/workspaces/${encodeURIComponent(workspaceId)}/habits/${encodeURIComponent(id)}/logs/${date}`);}
-  habitLogs(workspaceId:string,id:string,from:string,to:string){return this.http.get<HabitLog[]>(`/api/workspaces/${encodeURIComponent(workspaceId)}/habits/${encodeURIComponent(id)}/logs?from=${from}&to=${to}`);}
-  habitStreak(workspaceId:string,id:string,date?:string){return this.http.get<{current:number}>(`/api/workspaces/${encodeURIComponent(workspaceId)}/habits/${encodeURIComponent(id)}/streak${date?'?date='+date:''}`);}
-  private habitUrl(workspaceId:string,id:string){return `/api/workspaces/${encodeURIComponent(workspaceId)}/habits/${encodeURIComponent(id)}`;}
-  habitGoal(workspaceId:string,id:string,week?:string){return this.http.get<HabitGoal>(this.habitUrl(workspaceId,id)+'/goal',{params:week?{week}:{}});}
-  setHabitGoal(workspaceId:string,id:string,targetCount:number,effectiveWeek?:string){return this.http.put<HabitGoal>(this.habitUrl(workspaceId,id)+'/goal',{targetCount,effectiveWeek});}
-  clearHabitGoal(workspaceId:string,id:string,effectiveWeek?:string){return this.http.delete<void>(this.habitUrl(workspaceId,id)+'/goal',{params:effectiveWeek?{effectiveWeek}:{}});}
-  habitReminder(workspaceId:string,id:string){return this.http.get<HabitReminder>(this.habitUrl(workspaceId,id)+'/reminder');}
-  setHabitReminder(workspaceId:string,id:string,localTime:string){return this.http.put<HabitReminder>(this.habitUrl(workspaceId,id)+'/reminder',{localTime});}
-  clearHabitReminder(workspaceId:string,id:string){return this.http.delete<void>(this.habitUrl(workspaceId,id)+'/reminder');}
+  habitCounter(){return this.http.get<HabitTimerStatus>('/api/habit-counter');}
+  startHabitTimer(habitId:string){return this.http.post<HabitTimer>('/api/habit-counter',{habitId});}
+  finishHabitTimer(id:string){return this.http.post<HabitTimer>(`/api/habit-counter/${encodeURIComponent(id)}/finish`,{});}
+  checkInHabitTimer(id:string){return this.http.post<HabitTimer>(`/api/habit-counter/${encodeURIComponent(id)}/check-in`,{});}
+  habits(){return this.http.get<Habit[]>('/api/habits');}
+  createHabit(value:Partial<Habit>){return this.http.post<Habit>('/api/habits',value);}
+  updateHabit(habit:Habit){return this.http.put<Habit>(this.habitUrl(habit.id),habit,{params:{baseRevision:habit.revision}});}
+  archiveHabit(habit:Habit){return this.updateHabit({...habit,archived:true});}
+  deleteHabit(habit:Habit){return this.http.delete<void>(this.habitUrl(habit.id),{params:{baseRevision:habit.revision}});}
+  completeHabit(id:string,date:string){return this.http.post<HabitLog>(this.habitUrl(id)+'/logs/'+date,{});}
+  uncompleteHabit(id:string,date:string){return this.http.delete<void>(this.habitUrl(id)+'/logs/'+date);}
+  habitLogs(id:string,from:string,to:string){return this.http.get<HabitLog[]>(this.habitUrl(id)+'/logs',{params:{from,to}});}
+  habitStreak(id:string,date:string){return this.http.get<{current:number}>(this.habitUrl(id)+'/streak',{params:{date}});}
+  private habitUrl(id:string){return `/api/habits/${encodeURIComponent(id)}`;}
+  habitGoal(id:string,week?:string){return this.http.get<HabitGoal>(this.habitUrl(id)+'/goal',{params:week?{week}:{}});}
+  setHabitGoal(id:string,targetCount:number,effectiveWeek?:string){return this.http.put<HabitGoal>(this.habitUrl(id)+'/goal',{targetCount,effectiveWeek});}
+  clearHabitGoal(id:string,effectiveWeek?:string){return this.http.delete<void>(this.habitUrl(id)+'/goal',{params:effectiveWeek?{effectiveWeek}:{}});}
+  habitReminder(id:string){return this.http.get<HabitReminder>(this.habitUrl(id)+'/reminder');}
+  setHabitReminder(id:string,localTime:string){return this.http.put<HabitReminder>(this.habitUrl(id)+'/reminder',{localTime});}
+  clearHabitReminder(id:string){return this.http.delete<void>(this.habitUrl(id)+'/reminder');}
 
 }
 

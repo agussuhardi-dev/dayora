@@ -14,7 +14,8 @@ public interface FocusRepository {
   List<FocusSession> findHistorySince(UUID owner, java.time.Instant since);
   Optional<FocusSession> lock(UUID owner, UUID id);
   FocusSession save(FocusSession session);
-  boolean activeHabit(UUID owner, UUID workspace, UUID habit);
+  boolean activeHabit(UUID owner, UUID habit);
+  boolean habitCounterRunning(UUID owner);
   void createTimeEntry(TimeEntry entry);
   boolean ownsTask(UUID owner, UUID task);
   boolean taskInWorkspace(UUID owner, UUID task, UUID workspace);

@@ -21,7 +21,7 @@ public class AnalyticsController {
   private final JdbcTemplate jdbc;
   public AnalyticsController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-  public record Summary(long focusSeconds, long completedSessions, long completedTasks, long completedHabits, long manualSeconds) {}
+  public record Summary(long focusSeconds, long completedSessions, long completedTasks, long completedHabits, long manualSeconds, long habitSeconds) {}
 
   @GetMapping("/summary")
   Summary summary(@RequestParam LocalDate from, @RequestParam LocalDate to,
@@ -36,8 +36,15 @@ public class AnalyticsController {
     Object[] args = workspaceId == null ? new Object[] {owner, startAt, endAt} : new Object[] {owner, workspaceId, startAt, endAt};
     long[] focus = jdbc.queryForObject("select coalesce(sum(duration_seconds),0),count(*) from time_entry where owner_id=? and source='FOCUS' and deleted_at is null" + scope + " and started_at>=? and started_at<?", (r,n) -> new long[] {r.getLong(1),r.getLong(2)}, args);
     long tasks = jdbc.queryForObject("select count(*) from task where owner_id=?" + scope + " and deleted_at is null and completed_at>=? and completed_at<?", Long.class, args);
-    long habits = jdbc.queryForObject("select count(*) from habit_log l join habit h on h.id=l.habit_id where l.owner_id=?" + (workspaceId == null ? "" : " and h.workspace_id=?") + " and l.completed_date>=? and l.completed_date<=?", Long.class,
-        workspaceId == null ? new Object[] {owner, from, to} : new Object[] {owner, workspaceId, from, to});
+    long habits = jdbc.queryForObject(
+        "select count(*) from habit_log where owner_id=? and completed_date between ? and ?",
+        Long.class, owner, from, to);
+    long habitSeconds = jdbc.queryForObject("""
+        select coalesce(sum(floor(extract(epoch from least(ended_at, report.end_at) - started_at))
+            - floor(extract(epoch from greatest(started_at, report.start_at) - started_at))), 0)
+        from habit_timer cross join (select cast(? as timestamptz) start_at, cast(? as timestamptz) end_at) report
+        where owner_id=? and started_at < report.end_at and ended_at > report.start_at
+        """, Long.class, startAt, endAt, owner);
     Object[] manualArgs = workspaceId == null ? new Object[] {startAt, endAt, owner} : new Object[] {startAt, endAt, owner, workspaceId};
     long manualSeconds = jdbc.queryForObject("""
         select coalesce(sum(floor(extract(epoch from least(ended_at, report.end_at) - started_at))
@@ -46,11 +53,11 @@ public class AnalyticsController {
         where owner_id=? and source='MANUAL' and deleted_at is null
             and started_at < report.end_at and ended_at > report.start_at
         """ + scope, Long.class, manualArgs);
-    return new Summary(focus[0], focus[1], tasks, habits, manualSeconds);
+    return new Summary(focus[0], focus[1], tasks, habits, manualSeconds, habitSeconds);
   }
 
   public record Daily(LocalDate date, long focusSeconds, long completedSessions, long completedTasks,
-                      long completedHabits, long manualSeconds) {}
+                      long completedHabits, long manualSeconds, long habitSeconds) {}
 
   @GetMapping("/daily")
   List<Daily> daily(@RequestParam LocalDate from, @RequestParam LocalDate to,
@@ -73,7 +80,7 @@ public class AnalyticsController {
     return jdbc.query(("""
         with scope as (select cast(? as uuid) owner_id, cast(? as uuid) workspace_id),
              days(day, start_at, end_at) as (values %s)
-        select d.day, focus.seconds, focus.sessions, tasks.completed, habits.completed, manual.seconds
+        select d.day, focus.seconds, focus.sessions, tasks.completed, habits.completed, manual.seconds, habit_time.seconds
         from days d cross join scope s
         cross join lateral (
           select coalesce(sum(e.duration_seconds),0) seconds, count(*) sessions
@@ -88,9 +95,8 @@ public class AnalyticsController {
             and t.completed_at>=d.start_at and t.completed_at<d.end_at
         ) tasks
         cross join lateral (
-          select count(*) completed from habit_log l join habit h on h.id=l.habit_id and h.owner_id=l.owner_id
-          where l.owner_id=s.owner_id and (s.workspace_id is null or h.workspace_id=s.workspace_id)
-            and l.completed_date=d.day
+          select count(*) completed from habit_log l
+          where l.owner_id=s.owner_id and l.completed_date=d.day
         ) habits
         cross join lateral (
           select coalesce(sum(floor(extract(epoch from least(e.ended_at,d.end_at)-e.started_at))
@@ -99,9 +105,14 @@ public class AnalyticsController {
             and (s.workspace_id is null or e.workspace_id=s.workspace_id)
             and e.started_at<d.end_at and e.ended_at>d.start_at
         ) manual
+        cross join lateral (
+          select coalesce(sum(floor(extract(epoch from least(h.ended_at,d.end_at)-h.started_at))
+              - floor(extract(epoch from greatest(h.started_at,d.start_at)-h.started_at))),0) seconds
+          from habit_timer h where h.owner_id=s.owner_id and h.started_at<d.end_at and h.ended_at>d.start_at
+        ) habit_time
         order by d.day
         """).formatted(values), (row,index) -> new Daily(row.getObject(1,LocalDate.class),row.getLong(2),
-        row.getLong(3),row.getLong(4),row.getLong(5),row.getLong(6)),args.toArray());
+        row.getLong(3),row.getLong(4),row.getLong(5),row.getLong(6),row.getLong(7)),args.toArray());
   }
 
   private ZoneId validate(LocalDate from, LocalDate to, String timezone, UUID workspaceId, UUID owner) {

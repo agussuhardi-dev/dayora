@@ -45,7 +45,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     !task.isNull("completedAt") && task.optString("completedAt").isNotEmpty(), task.optBoolean("_pending"))
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-@Composable fun FocusScreen(r: Repository, openSessions: () -> Unit, modifier: Modifier = Modifier) {
+@Composable fun FocusScreen(r: Repository, openSessions: () -> Unit, modifier: Modifier = Modifier, habitCounterRunning: Boolean = false) {
     val scope = rememberCoroutineScope()
     val tick by r.changed.collectAsState()
     val workspaceChanges by r.workspaceChanges.collectAsState()
@@ -67,7 +67,6 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     var shortBreakMinutes by rememberSaveable { mutableIntStateOf(5) }
     var longBreakMinutes by rememberSaveable { mutableIntStateOf(15) }
     var taskId by rememberSaveable { mutableStateOf("") }
-    var habitId by rememberSaveable { mutableStateOf("") }
     var activityChanged by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -123,8 +122,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     LaunchedEffect(workspaceId, online, workspaceChanges) {
         if (workspaceId.isBlank() || !online) return@LaunchedEffect
         try {
-            habits = r.getRecords("/api/workspaces/$workspaceId/habits").filter { !it.optBoolean("archived") }
-            if (habits.none { it.optString("id") == habitId }) habitId = ""
+            habits = r.getRecords("/api/habits").filter { !it.optBoolean("archived") }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             habitError = "Could not load habits. Refresh to retry."
@@ -170,10 +168,8 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     }
     val workspaceTasks = tasks.filter { it.optString("workspaceId") == workspaceId }
     val selectedTask = workspaceTasks.firstOrNull { isEligibleFocusTask(it, taskId) }
-    val selectedHabit = habits.firstOrNull { it.optString("workspaceId") == workspaceId && it.optString("id") == habitId }
     fun startPayload(): JSONObject = JSONObject().put("mode", mode).put("workspaceId", workspaceId).apply {
-        if (selectedHabit != null) put("habitId", selectedHabit.getString("id"))
-        else selectedTask?.optString("id")?.takeIf{it.isNotBlank()}?.let{put("taskId",it)}
+        selectedTask?.optString("id")?.takeIf{it.isNotBlank()}?.let{put("taskId",it)}
         if(mode=="POMODORO"){
             put("focusDurationMinutes",minutes)
             put("shortBreakDurationMinutes",shortBreakMinutes)
@@ -220,7 +216,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                                 Text(displayedSession?.optString("state") ?: "READY", Modifier.padding(horizontal = 12.dp, vertical = 5.dp), color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             }
                             Text(formatFocusCounter(display, normal), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            val activityTitle = if (active == null) selectedHabit?.optString("name") ?: selectedTask?.optString("title")
+                            val activityTitle = if (active == null) selectedTask?.optString("title")
                             else if (!active.isNull("habitId")) {
                                 habits.firstOrNull { it.optString("id") == active.optString("habitId") }?.optString("name") ?: "Habit"
                             } else tasks.firstOrNull { it.optString("id") == active.optString("taskId") }?.optString("title")
@@ -270,6 +266,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             }
             if (habitError.isNotEmpty()) Text(habitError, color = MaterialTheme.colorScheme.error)
             val enabled = online && loaded && !busy && error.isEmpty()
+            if (habitCounterRunning) Text("Finish the Habit Counter to resume Focus.", style = MaterialTheme.typography.bodySmall)
             Surface(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
@@ -279,7 +276,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             ) {
                 FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Button(onClick = { if (active != null) { if (running) confirmAction = FocusConfirmation(active.getString("id"), "RUNNING", "pause") else request("/api/focus/${active.getString("id")}/resume") } else if (nextPhase != null && mode == "POMODORO") { request("/api/focus/${nextPhase.getString("id")}/next") } else if (mode == "NORMAL") { countUpTarget = LocalTime.now().plusHours(1).format(DateTimeFormatter.ofPattern("HH:mm")); choosingEndTime = true } else request("/api/focus", startPayload()) }, enabled = enabled && (active != null || workspaceId.isNotBlank()), modifier = Modifier.size(68.dp), shape = RoundedCornerShape(22.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary), elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp, pressedElevation = 1.dp), contentPadding = PaddingValues(0.dp)) {
+                        Button(onClick = { if (active != null) { if (running) confirmAction = FocusConfirmation(active.getString("id"), "RUNNING", "pause") else request("/api/focus/${active.getString("id")}/resume") } else if (nextPhase != null && mode == "POMODORO") { request("/api/focus/${nextPhase.getString("id")}/next") } else if (mode == "NORMAL") { countUpTarget = LocalTime.now().plusHours(1).format(DateTimeFormatter.ofPattern("HH:mm")); choosingEndTime = true } else request("/api/focus", startPayload()) }, enabled = enabled && !habitCounterRunning && (active != null || workspaceId.isNotBlank()), modifier = Modifier.size(68.dp), shape = RoundedCornerShape(22.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary), elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp, pressedElevation = 1.dp), contentPadding = PaddingValues(0.dp)) {
                             Icon(if (active == null || !running) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (active == null && nextPhase != null && mode == "POMODORO") "Start next phase" else if (active == null) "Start focus" else if (running) "Pause" else "Resume", Modifier.size(30.dp))
                         }
                     }
@@ -329,21 +326,16 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
 
     if (picking) GlassDialog({ picking = false }) {
         Text("Choose activity", style = MaterialTheme.typography.headlineSmall)
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search tasks or habits") }, singleLine = true)
-        TextButton({ taskId = ""; habitId = ""; activityChanged = true; picking = false }) { Text("No activity") }
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search tasks") }, singleLine = true)
+        TextButton({ taskId = ""; activityChanged = true; picking = false }) { Text("No activity") }
         Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             workspaceTasks.filter { isEligibleFocusTask(it, it.optString("id")) && it.optString("title").contains(query, true) }.forEach { task ->
-                Surface(onClick = { taskId = task.getString("id"); habitId = ""; activityChanged = true; picking = false },
+                Surface(onClick = { taskId = task.getString("id"); activityChanged = true; picking = false },
                     color = MaterialTheme.colorScheme.surface.copy(.45f), shape = RoundedCornerShape(16.dp)) {
                     ListItem(headlineContent = { Text(task.optString("title")) }, supportingContent = { Text("Task") })
                 }
             }
-            habits.filter { it.optString("name").contains(query, true) }.forEach { habit ->
-                Surface(onClick = { habitId = habit.getString("id"); taskId = ""; activityChanged = true; picking = false },
-                    color = MaterialTheme.colorScheme.surface.copy(.45f), shape = RoundedCornerShape(16.dp)) {
-                    ListItem(headlineContent = { Text(habit.optString("name")) }, supportingContent = { Text("Habit") })
-                }
-            }
+
         }
         TextButton({ picking = false }, Modifier.align(Alignment.End)) { Text("Close") }
     }

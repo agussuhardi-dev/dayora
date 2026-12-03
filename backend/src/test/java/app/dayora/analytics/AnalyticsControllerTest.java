@@ -32,10 +32,11 @@ class AnalyticsControllerTest {
     when(jdbc.queryForObject(contains("exists"), eq(Boolean.class), eq(owner), eq(workspace))).thenReturn(true);
     when(jdbc.queryForObject(contains("time_entry"), any(RowMapper.class), any(Object[].class))).thenReturn(new long[] {60, 1});
     when(jdbc.queryForObject(contains("task"), eq(Long.class), any(Object[].class))).thenReturn(2L);
-    when(jdbc.queryForObject(contains("habit_log"), eq(Long.class), any(Object[].class))).thenReturn(3L);
+    when(jdbc.queryForObject(contains("habit_log"), eq(Long.class), eq(owner), any(LocalDate.class), any(LocalDate.class))).thenReturn(3L);
+    when(jdbc.queryForObject(contains("habit_timer"), eq(Long.class), any(Timestamp.class), any(Timestamp.class), eq(owner))).thenReturn(45L);
     when(jdbc.queryForObject(contains("source='MANUAL'"), eq(Long.class), any(Object[].class))).thenReturn(120L);
     var result = controller.summary(LocalDate.of(2026,1,1), LocalDate.of(2026,1,1), "UTC", workspace, principal);
-    assertEquals(new AnalyticsController.Summary(60, 1, 2, 3, 120), result);
+    assertEquals(new AnalyticsController.Summary(60, 1, 2, 3, 120, 45), result);
     verify(jdbc).queryForObject(contains("time_entry"), any(RowMapper.class), eq(new Object[] {owner, workspace, Timestamp.from(java.time.Instant.parse("2026-01-01T00:00:00Z")), Timestamp.from(java.time.Instant.parse("2026-01-02T00:00:00Z"))}));
   }
 }

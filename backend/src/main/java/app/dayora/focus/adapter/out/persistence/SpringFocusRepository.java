@@ -59,11 +59,15 @@ public class SpringFocusRepository implements FocusRepository {
   public UUID workspaceOfTask(UUID owner, UUID task) {
     return jdbc.query("select workspace_id from task where owner_id=? and id=? and deleted_at is null",(r,n)->r.getObject(1,UUID.class),owner,task).stream().findFirst().orElseThrow(app.dayora.focus.application.FocusService.NotFound::new);
   }
-  public boolean activeHabit(UUID owner, UUID workspace, UUID habit) {
+  public boolean activeHabit(UUID owner, UUID habit) {
     return Boolean.TRUE.equals(jdbc.queryForObject("""
-        select exists(select 1 from habit where owner_id=? and workspace_id=? and id=?
+        select exists(select 1 from habit where owner_id=? and id=?
           and deleted_at is null and not archived)
-        """, Boolean.class, owner, workspace, habit));
+        """, Boolean.class, owner, habit));
+  }
+  public boolean habitCounterRunning(UUID owner) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from habit_timer where owner_id=? and ended_at is null)", Boolean.class, owner));
   }
   public void createTimeEntry(TimeEntry e) {
     jdbc.update("insert into time_entry(id,owner_id,workspace_id,focus_session_id,task_id,duration_seconds,started_at,ended_at) values(?,?,?,?,?,?,?,?) on conflict (focus_session_id) do nothing",

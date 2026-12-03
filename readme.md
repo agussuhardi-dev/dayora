@@ -28,3 +28,13 @@
 Status fitur aktual, batasan, dan hasil validasi: [dayora-feature-status.md](dayora-feature-status.md).
 
 Enam pilar di atas adalah target produk; bukan klaim bahwa seluruh fitur sudah tersedia.
+
+
+---
+habbit bukan selesai/check(clock in) atau tidak, tapi otomatis counter setelah di lakukan >3 menit, jika < 3mnit maka tidak di hitung
+tambahkan audio reminder nya
+untuk goald habbit hausnya juga ada day kan seperti mandi, olahraga, dan lainnya
+di android, block app delay  setelah di start/resume dari web
+saat membuat habit lebih bagus jika ada bisa pilih icon/emogi nya
+fe, hapsus button logiut dan setting di bagan kiri bawah
+buat dan tambahkan footer componet

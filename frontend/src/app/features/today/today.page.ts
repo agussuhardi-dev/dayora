@@ -1,6 +1,8 @@
 import { Component, effect, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
+import { MatTabsModule } from '@angular/material/tabs';
+import { HabitCounterComponent } from './habit-counter.component';
 import { WorkspaceService } from '../../workspace.service';
 import { FocusPage } from '../focus/focus.page';
 import { Api, Event, Task } from '../../api';
@@ -11,7 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   standalone: true,
-  imports: [RouterLink, MatIconModule, FocusPage],
+  imports: [RouterLink, MatIconModule, MatTabsModule, FocusPage, HabitCounterComponent],
   template: `<main class="today-page">
     <header class="welcome">
       <div class="welcome-copy">
@@ -24,7 +26,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
         <div><strong>{{events().length}}</strong><span>Schedule</span></div>
       </div>
     </header>
-    <app-focus />
+    <mat-tab-group [preserveContent]="true" animationDuration="160ms">
+      <mat-tab label="Focus"><app-focus /></mat-tab>
+      <mat-tab label="Habit"><ng-template matTabContent><app-habit-counter /></ng-template></mat-tab>
+    </mat-tab-group>
     @if (loading()) { <p class="state glass-surface" role="status"><mat-icon>hourglass_top</mat-icon> Loading…</p> }
     @if (error()) { <p class="state error glass-surface" role="alert">{{error()}} <button (click)="load()">Try again</button></p> }
     @if (!loading() && !error()) {

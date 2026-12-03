@@ -19,7 +19,7 @@ import { HabitPreferences } from './habit-preferences.component';
   imports:[FormsModule,HabitPreferences,MatButtonModule,MatCheckboxModule,MatFormFieldModule,MatIconModule,MatInputModule,MatMenuModule,MatProgressBarModule,MatSelectModule],
   template:`<section class="workspace-feature">
     <header class="feature-heading">
-      <div><p class="feature-context">{{workspaceName()}}</p><h1>Habits</h1></div>
+      <div><p class="feature-context">Account habits</p><h1>Habits</h1></div>
       <div class="dayora-form-row check-in-date">
         <button mat-button type="button" (click)="changeDate(today())" [disabled]="date===today()||busy()">Today</button>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -30,7 +30,7 @@ import { HabitPreferences } from './habit-preferences.component';
           [disabled]="busy()||loading()||!api.online()"><mat-icon>refresh</mat-icon></button>
       </div>
     </header>
-    @if(!workspace.selectedId()){<p role="status">Select a workspace to manage habits.</p>}
+    @if(!workspace.accountId()){<p role="status">Sign in to manage habits.</p>}
     @if(!api.online()){<p role="status">Offline. Connect to change habits.</p>}
     @if(loading()||message()){<p role="status">{{loading()?'Loading habits…':message()}}</p>}
     @if(error()){<p role="alert">{{error()}}</p>}
@@ -108,8 +108,8 @@ import { HabitPreferences } from './habit-preferences.component';
           @if(preferences()===h.id){<app-habit-preferences [habit]="h" [week]="date" [checkIns]="details()[h.id]?.logs?.length ?? 0"/>}
         </article>
       } @empty {
-        @if(!loading()&&workspace.selectedId()){
-          <div class="feature-panel feature-empty"><mat-icon>repeat</mat-icon><p>{{hasArchived()?'No active habits in this workspace.':'Add a habit to start tracking your check-ins.'}}</p></div>
+        @if(!loading()&&workspace.accountId()){
+          <div class="feature-panel feature-empty"><mat-icon>repeat</mat-icon><p>{{hasArchived()?'No active habits.':'Add a habit to start tracking your check-ins.'}}</p></div>
         }
       }
     </div>
@@ -154,7 +154,7 @@ export class HabitsPage {
   date=this.localDate(new Date()); private generation=0;
   constructor(public api:Api,public workspace:WorkspaceService, invalidation:InvalidationService){
     invalidation.invalidated.pipe(takeUntilDestroyed()).subscribe(()=>{if(!this.busy())void this.load();});
-    effect(()=>{this.workspace.selectedId();untracked(()=>{this.resetEditor();this.preferences.set(null);void this.load();});});}
+    effect(()=>{this.workspace.accountId();untracked(()=>{this.resetEditor();this.preferences.set(null);this.habits.set([]);void this.load();});});}
   private localDate(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
   today(){return this.localDate(new Date());}
   formattedDate(){return new Intl.DateTimeFormat(undefined,{dateStyle:'full'}).format(new Date(`${this.date}T12:00:00`));}
@@ -173,20 +173,19 @@ export class HabitsPage {
   }
   private validDate(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;}
   fromDate(){const d=new Date(`${this.date}T12:00:00`);d.setDate(d.getDate()-30);return this.localDate(d);}
-  workspaceName(){return this.workspace.workspaces().find(w=>w.id===this.workspace.selectedId())?.name||'No workspace';}
-  private current(id:string,generation:number){return id===this.workspace.selectedId()&&generation===this.generation;}
-  canChange(){return !!this.workspace.selectedId()&&this.api.online()&&this.ready()&&!this.busy()&&!this.loading();}
-  private owns(h:Habit){return h.workspaceId===this.workspace.selectedId()&&this.habits().some(v=>v.id===h.id);}
+  private current(id:string|undefined,generation:number){return id===this.workspace.accountId()&&generation===this.generation;}
+  canChange(){return !!this.workspace.accountId()&&this.api.online()&&this.ready()&&!this.busy()&&!this.loading();}
+  private owns(h:Habit){return this.habits().some(v=>v.id===h.id);}
   changeDate(value:string){if(this.busy()||!this.validDate(value))return;this.date=value;void this.load();}
   async load(){
-    const id=this.workspace.selectedId(),generation=++this.generation,date=this.date,from=this.fromDate();
-    if(this.habits().some(h=>h.workspaceId!==id))this.habits.set([]);this.details.set({});this.ready.set(false);this.loading.set(false);this.busy.set(false);this.error.set('');
+    const id=this.workspace.accountId(),generation=++this.generation,date=this.date,from=this.fromDate();
+    this.details.set({});this.ready.set(false);this.loading.set(false);this.busy.set(false);this.error.set('');
     if(!id||!this.api.online()||!this.validDate(date))return;
     this.loading.set(true);
     try{
-      const habits=await firstValueFrom(this.api.habits(id));if(!this.current(id,generation))return;
-      this.habits.set(habits.filter(h=>h.workspaceId===id));
-      await Promise.all(this.habits().map(async h=>{const [streak,logs]=await Promise.all([firstValueFrom(this.api.habitStreak(id,h.id,date)),firstValueFrom(this.api.habitLogs(id,h.id,from,date))]);if(this.current(id,generation))this.details.update(v=>({...v,[h.id]:{streak:streak.current,logs}}));}));
+      const habits=await firstValueFrom(this.api.habits());if(!this.current(id,generation))return;
+      this.habits.set(habits);
+      await Promise.all(this.habits().map(async h=>{const [streak,logs]=await Promise.all([firstValueFrom(this.api.habitStreak(h.id,date)),firstValueFrom(this.api.habitLogs(h.id,from,date))]);if(this.current(id,generation))this.details.update(v=>({...v,[h.id]:{streak:streak.current,logs}}));}));
       if(this.current(id,generation))this.ready.set(true);
     }catch{if(this.current(id,generation))this.error.set('Could not load habits or logs. Refresh to retry.');}
     finally{if(this.current(id,generation))this.loading.set(false);}
@@ -208,15 +207,15 @@ export class HabitsPage {
     if(!this.canChange()||(h&&!this.owns(h)))return;
     if(!name||name.length>200||!/^#[0-9a-f]{6}$/i.test(this.color)||!['DAILY','WEEKLY'].includes(this.frequency)||(this.frequency==='WEEKLY'&&(!this.weekdays.length||this.weekdays.some(d=>!Number.isInteger(d)||d<1||d>7)))){this.error.set('Enter a name, valid color, and at least one weekday for a weekly habit.');return;}
     const value={name,color:this.color,frequency:this.frequency,weekdays:this.frequency==='DAILY'?null:[...new Set(this.weekdays)].sort().join(',')};
-    await this.mutate(id=>h?this.api.updateHabit(id,{...h,...value}):this.api.createHabit(id,{...value,archived:false}),true);
+    await this.mutate(()=>h?this.api.updateHabit({...h,...value}):this.api.createHabit({...value,archived:false}),true);
   }
-  async toggle(h:Habit){if(!this.owns(h)||h.archived||!this.details()[h.id]||!this.validDate(this.date))return;await this.mutate(id=>this.completed(h)?this.api.uncompleteHabit(id,h.id,this.date):this.api.completeHabit(id,h.id,this.date));}
-  async archive(h:Habit){if(!this.owns(h)||h.archived)return;await this.mutate(id=>this.api.archiveHabit(id,h));}
-  async remove(h:Habit){if(!this.canChange()||!this.owns(h)||!confirm(`Delete habit “${h.name}” and its history? This cannot be undone.`))return;await this.mutate(id=>this.api.deleteHabit(id,h),this.editing?.id===h.id);}
-  private async mutate(action:(id:string)=>Observable<unknown>,reset=false){
-    if(!this.canChange())return;const id=this.workspace.selectedId(),generation=this.generation;
+  async toggle(h:Habit){if(!this.owns(h)||h.archived||!this.details()[h.id]||!this.validDate(this.date))return;await this.mutate(()=>this.completed(h)?this.api.uncompleteHabit(h.id,this.date):this.api.completeHabit(h.id,this.date));}
+  async archive(h:Habit){if(!this.owns(h)||h.archived)return;await this.mutate(()=>this.api.archiveHabit(h));}
+  async remove(h:Habit){if(!this.canChange()||!this.owns(h)||!confirm(`Delete habit “${h.name}” and its history? This cannot be undone.`))return;await this.mutate(()=>this.api.deleteHabit(h),this.editing?.id===h.id);}
+  private async mutate(action:()=>Observable<unknown>,reset=false){
+    if(!this.canChange())return;const id=this.workspace.accountId(),generation=this.generation;
     this.busy.set(true);this.error.set('');this.message.set('');
-    try{await firstValueFrom(action(id));if(!this.current(id,generation))return;if(reset)this.resetEditor();this.message.set('Habit saved.');await this.load();}
+    try{await firstValueFrom(action());if(!this.current(id,generation))return;if(reset)this.resetEditor();this.message.set('Habit saved.');await this.load();}
     catch(e){if(this.current(id,generation)){this.error.set((e as {status?:number}).status===409?'Habit changed elsewhere. Refresh before saving again. Your edits are retained.':'Habit change failed. Your edits are retained. Refresh before retrying.');this.ready.set(false);}}
     finally{if(this.current(id,generation))this.busy.set(false);}
   }

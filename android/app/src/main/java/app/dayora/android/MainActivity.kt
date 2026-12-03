@@ -85,8 +85,8 @@ private val destinations = listOf(
  Destination("Planner", Icons.Filled.CalendarToday), Destination("Habits", Icons.Filled.Repeat),
  Destination("More", Icons.Filled.MoreHoriz)
 )
-private val workspacePages = setOf("Notes", "Projects", "Analytics", "Time entries", "Settings", "Workspace settings")
-private val photoPages = setOf("Tasks", "Planner", "Habits", "Notes", "Projects", "Analytics", "Time entries", "Workspace settings", "Sessions")
+private val workspacePages = setOf("Notes", "Projects", "Analytics", "Time entries", "Settings", "Workspace settings", "Habits")
+private val photoPages = setOf("Tasks", "Planner", "Notes", "Projects", "Analytics", "Time entries", "Workspace settings", "Sessions")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -189,9 +189,10 @@ fun App(r: Repository, foregroundToken: Int, focusEvent: Int = 0, blockerEnabled
   bottomBar = { DayoraBottomBar(if (page in workspacePages) "More" else if (page == "Sessions") "Today" else page, ::open) }
  ) { padding ->
   Crossfade(page, modifier = Modifier.fillMaxSize().padding(padding), label = "page") { selected ->
-   key(workspaceId) {
+   key(if (selected == "Today" || selected == "Habits") selected else workspaceId) {
     when (selected) {
      "Today" -> Today(r, ::open, blockerEnabled)
+     "Habits" -> HabitsScreen(r)
      "Settings" -> SettingsScreen(r)
      "More" -> MoreScreen(workspaces.firstOrNull { it.field("id") == workspaceId }?.field("name").orEmpty(), ::open)
      else -> if (workspaceId.isBlank()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -200,7 +201,6 @@ fun App(r: Repository, foregroundToken: Int, focusEvent: Int = 0, blockerEnabled
       "Sessions" -> FocusSessionsScreen(r, workspaceId)
       "Tasks" -> Tasks(r, workspaceId)
       "Planner" -> PlannerScreen(r, workspaceId)
-      "Habits" -> HabitsScreen(r, workspaceId)
       "Notes" -> NotesScreen(r, workspaceId)
       "Projects" -> ProjectsScreen(r, workspaceId)
       "Analytics" -> AnalyticsScreen(r, workspaceId) { open("Time entries") }

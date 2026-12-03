@@ -10,7 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/workspaces/{workspaceId}/habits/{habitId}/reminder")
+@RequestMapping({"/api/habits/{habitId}/reminder", "/api/workspaces/{workspaceId}/habits/{habitId}/reminder"})
 class HabitReminderController {
   private final HabitReminders reminders;
   HabitReminderController(HabitReminders reminders) { this.reminders = reminders; }
@@ -18,19 +18,19 @@ class HabitReminderController {
   record Input(@NotNull LocalTime localTime) {}
 
   @GetMapping
-  HabitReminders.Reminder get(@PathVariable UUID workspaceId, @PathVariable UUID habitId, Principal principal) {
+  HabitReminders.Reminder get(@PathVariable(required=false) UUID workspaceId, @PathVariable UUID habitId, Principal principal) {
     return reminders.get(owner(principal),workspaceId,habitId);
   }
 
   @PutMapping
-  HabitReminders.Reminder put(@PathVariable UUID workspaceId, @PathVariable UUID habitId,
+  HabitReminders.Reminder put(@PathVariable(required=false) UUID workspaceId, @PathVariable UUID habitId,
                               @Valid @RequestBody Input input, Principal principal) {
     return reminders.put(owner(principal),workspaceId,habitId,input.localTime(),Instant.now());
   }
 
   @DeleteMapping
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  void delete(@PathVariable UUID workspaceId, @PathVariable UUID habitId, Principal principal) {
+  void delete(@PathVariable(required=false) UUID workspaceId, @PathVariable UUID habitId, Principal principal) {
     reminders.delete(owner(principal),workspaceId,habitId);
   }
 

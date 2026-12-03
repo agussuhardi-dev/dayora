@@ -78,8 +78,8 @@ export class HabitPreferences {
       untracked(() => void this.loadGoal());
     });
     effect(() => {
-      const {workspaceId, id} = this.habit();
-      if (this.api.online()) untracked(() => void this.loadReminder(workspaceId, id));
+      const {id} = this.habit();
+      if (this.api.online()) untracked(() => void this.loadReminder( id));
     });
   }
 
@@ -89,44 +89,44 @@ export class HabitPreferences {
 
   async saveGoal() {
     if (!this.validTarget()) return;
-    const {workspaceId, id} = this.habit();
-    await this.mutate(this.api.setHabitGoal(workspaceId,id,this.target!,this.effectiveWeek || undefined),
+    const {id} = this.habit();
+    await this.mutate(this.api.setHabitGoal(id,this.target!,this.effectiveWeek || undefined),
       'Goal saved.', () => this.loadGoal());
   }
 
   async clearGoal() {
-    const {workspaceId, id} = this.habit();
-    await this.mutate(this.api.clearHabitGoal(workspaceId,id,this.effectiveWeek || undefined),
+    const {id} = this.habit();
+    await this.mutate(this.api.clearHabitGoal(id,this.effectiveWeek || undefined),
       'Goal disabled.', () => this.loadGoal());
   }
 
   async saveReminder() {
     if (!this.reminderTime) return;
-    const {workspaceId, id} = this.habit();
-    await this.mutate(this.api.setHabitReminder(workspaceId,id,this.reminderTime),
-      'Reminder saved.', () => this.loadReminder(workspaceId,id));
+    const {id} = this.habit();
+    await this.mutate(this.api.setHabitReminder(id,this.reminderTime),
+      'Reminder saved.', () => this.loadReminder(id));
   }
 
   async clearReminder() {
-    const {workspaceId, id} = this.habit();
-    await this.mutate(this.api.clearHabitReminder(workspaceId,id),
-      'Reminder removed.', () => this.loadReminder(workspaceId,id));
+    const {id} = this.habit();
+    await this.mutate(this.api.clearHabitReminder(id),
+      'Reminder removed.', () => this.loadReminder(id));
   }
 
   private async loadGoal() {
     const request = ++this.goalRequest;
-    const {workspaceId,id} = this.habit();
+    const {id} = this.habit();
     try {
-      const goal = await firstValueFrom(this.api.habitGoal(workspaceId,id,this.week()));
+      const goal = await firstValueFrom(this.api.habitGoal(id,this.week()));
       if (request === this.goalRequest) this.goal.set(goal);
     } catch {
       if (request === this.goalRequest) this.error.set('Could not load weekly goal.');
     }
   }
 
-  private async loadReminder(workspaceId: string, id: string) {
+  private async loadReminder(id: string) {
     try {
-      const reminder = await firstValueFrom(this.api.habitReminder(workspaceId,id));
+      const reminder = await firstValueFrom(this.api.habitReminder(id));
       if (id === this.habit().id) {
         this.reminder.set(reminder);
         this.reminderTime = reminder.localTime.slice(0,5);

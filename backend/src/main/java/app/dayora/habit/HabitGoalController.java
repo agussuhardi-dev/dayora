@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/workspaces/{workspaceId}/habits/{habitId}/goal")
+@RequestMapping({"/api/habits/{habitId}/goal", "/api/workspaces/{workspaceId}/habits/{habitId}/goal"})
 @Transactional
 public class HabitGoalController {
   private final JdbcTemplate jdbc;
@@ -35,19 +35,19 @@ public class HabitGoalController {
 
   @GetMapping
   @Transactional(readOnly = true)
-  Progress get(@PathVariable UUID workspaceId, @PathVariable UUID habitId,
+  Progress get(@PathVariable(required=false) UUID workspaceId, @PathVariable UUID habitId,
                @RequestParam(required = false) LocalDate week, Principal principal) {
     UUID owner = owner(principal);
-    LocalDate today = today(owner, workspaceId, habitId);
+    LocalDate today = today(owner, habitId);
     return progress(owner, habitId, weekStart(week == null ? today : week), today);
   }
 
   @PutMapping
-  Progress put(@PathVariable UUID workspaceId, @PathVariable UUID habitId,
+  Progress put(@PathVariable(required=false) UUID workspaceId, @PathVariable UUID habitId,
                @Valid @RequestBody Input input, Principal principal) {
     UUID owner = owner(principal);
     events.lock(owner);
-    LocalDate today = today(owner, workspaceId, habitId);
+    LocalDate today = today(owner, habitId);
     LocalDate effectiveWeek = effectiveWeek(input.effectiveWeek(), today);
     save(owner, habitId, effectiveWeek, input.targetCount());
     return progress(owner, habitId, effectiveWeek, today);
@@ -55,19 +55,19 @@ public class HabitGoalController {
 
   @DeleteMapping
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  void deactivate(@PathVariable UUID workspaceId, @PathVariable UUID habitId,
+  void deactivate(@PathVariable(required=false) UUID workspaceId, @PathVariable UUID habitId,
                   @RequestParam(required = false) LocalDate effectiveWeek, Principal principal) {
     UUID owner = owner(principal);
     events.lock(owner);
-    LocalDate today = today(owner, workspaceId, habitId);
+    LocalDate today = today(owner, habitId);
     save(owner, habitId, effectiveWeek(effectiveWeek, today), null);
   }
 
-  private LocalDate today(UUID owner, UUID workspace, UUID habit) {
+  private LocalDate today(UUID owner, UUID habit) {
     String timezone = jdbc.query("""
         select u.timezone from habit h join app_user u on u.id=h.owner_id
-        where h.owner_id=? and h.workspace_id=? and h.id=? and h.deleted_at is null
-        """, (row, index) -> row.getString(1), owner, workspace, habit)
+        where h.owner_id=? and h.id=? and h.deleted_at is null
+        """, (row, index) -> row.getString(1), owner, habit)
         .stream().findFirst().orElseThrow(NoSuchElementException::new);
     return LocalDate.now(ZoneId.of(timezone));
   }

@@ -104,8 +104,8 @@ class HabitGoalIntegrationTest {
     mvc.perform(put(path).principal(other::toString).contentType(MediaType.APPLICATION_JSON).content("{\"targetCount\":3}"))
         .andExpect(status().isNotFound());
     mvc.perform(delete(path).principal(other::toString)).andExpect(status().isNotFound());
-    String wrongWorkspace = path.replace(habit.workspace().toString(), workspaces.create(owner, "Other").id().toString());
-    mvc.perform(get(wrongWorkspace).principal(owner::toString)).andExpect(status().isNotFound());
+    String anotherWorkspace = path.replace(habit.workspace().toString(), workspaces.create(owner, "Other").id().toString());
+    mvc.perform(get(anotherWorkspace).principal(owner::toString)).andExpect(status().isOk());
 
     for (String invalid : new String[]{
         "{\"targetCount\":0}", "{\"targetCount\":8}", "{}",

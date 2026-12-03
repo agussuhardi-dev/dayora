@@ -160,28 +160,25 @@ public class SyncController {
  }
  private Result applyHabit(UUID owner,Operation op){
   JsonNode payload=op.payload();
-  UUID workspace=uuid(payload,"workspaceId");
   if(op.action().equals("DELETE")){
    int changed=jdbc.update("""
      update habit set deleted_at=now(),revision=revision+1,updated_at=now()
      where owner_id=? and id=? and revision=? and deleted_at is null
-      and workspace_id=coalesce(?,workspace_id)
-     """,owner,op.entityId(),op.baseRevision(),workspace);
+     """,owner,op.entityId(),op.baseRevision());
    if(changed!=1)throw new Conflict();
   } else {
-   tasks.workspaces().require(owner,workspace);
    String name=text(payload,"name"), color=nullable(payload,"color");
    String frequency=text(payload,"frequency"), weekdays=nullable(payload,"weekdays");
    boolean archived=payload.path("archived").asBoolean(false);
    HabitSchedule.validate(name,color,frequency,weekdays);
    if(op.baseRevision()==0){
     jdbc.update("""
-      insert into habit(id,owner_id,workspace_id,name,color,frequency,weekdays,archived) values(?,?,?,?,?,?,?,?)
-      """,op.entityId(),owner,workspace,name.strip(),color,frequency,weekdays,archived);
+      insert into habit(id,owner_id,name,color,frequency,weekdays,archived) values(?,?,?,?,?,?,?)
+      """,op.entityId(),owner,name.strip(),color,frequency,weekdays,archived);
    } else if(jdbc.update("""
       update habit set name=?,color=?,frequency=?,weekdays=?,archived=?,revision=revision+1,updated_at=now()
-      where owner_id=? and workspace_id=? and id=? and revision=? and deleted_at is null
-      """,name.strip(),color,frequency,weekdays,archived,owner,workspace,op.entityId(),op.baseRevision())!=1){
+      where owner_id=? and id=? and revision=? and deleted_at is null
+      """,name.strip(),color,frequency,weekdays,archived,owner,op.entityId(),op.baseRevision())!=1){
     throw new Conflict();
    }
   }

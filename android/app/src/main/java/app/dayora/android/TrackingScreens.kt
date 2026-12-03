@@ -106,7 +106,7 @@ internal fun AnalyticsScreen(r: Repository, workspaceId: String, openEntries: ()
             item {
                 val summary = report.summary
                 GlassCard(Modifier.fillMaxWidth(), hero = true) {
-                    Text("Workspace summary", style = MaterialTheme.typography.titleLarge)
+                    Text("Activity summary", style = MaterialTheme.typography.titleLarge)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Metric(minutesLabel(summary.optLong("focusSeconds")), "Focus time", Modifier.weight(1f))
                         Metric(minutesLabel(summary.optLong("manualSeconds")), "Manual time", Modifier.weight(1f))
@@ -114,7 +114,10 @@ internal fun AnalyticsScreen(r: Repository, workspaceId: String, openEntries: ()
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Metric(summary.optInt("completedSessions").toString(), "Sessions", Modifier.weight(1f))
                         Metric(summary.optInt("completedTasks").toString(), "Tasks", Modifier.weight(1f))
-                        Metric(summary.optInt("completedHabits").toString(), "Check-ins", Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Metric(minutesLabel(summary.optLong("habitSeconds")), "Habit time · account", Modifier.weight(1f))
+                        Metric(summary.optInt("completedHabits").toString(), "Habit check-ins · account", Modifier.weight(1f))
                     }
                 }
             }
@@ -128,7 +131,8 @@ internal fun AnalyticsScreen(r: Repository, workspaceId: String, openEntries: ()
                         Text(LocalDate.parse(day.getString("date")).format(DateTimeFormatter.ofPattern("EEE, d MMM")), style = MaterialTheme.typography.titleMedium)
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                         Text("Focus ${minutesLabel(focus)} · Manual ${minutesLabel(manual)}", style = MaterialTheme.typography.bodyMedium)
-                        Text("${day.optInt("completedTasks")} tasks · ${day.optInt("completedHabits")} check-ins", style = MaterialTheme.typography.bodySmall)
+                        Text("Habit ${minutesLabel(day.optLong("habitSeconds"))} · ${day.optInt("completedHabits")} check-ins", style = MaterialTheme.typography.bodySmall)
+                        Text("${day.optInt("completedTasks")} tasks", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

@@ -18,7 +18,7 @@ public class FocusHabitCheckIn {
   private static final String CANDIDATES = """
       select f.id, h.id habit_id, h.name, f.ended_at, u.timezone
       from focus_session f
-      join habit h on (h.owner_id, h.workspace_id, h.id) = (f.owner_id, f.workspace_id, f.habit_id)
+      join habit h on (h.owner_id, h.id) = (f.owner_id, f.habit_id)
       join app_user u on u.id=f.owner_id
       where f.owner_id=? and f.state='COMPLETED' and f.phase='FOCUS'
         and h.deleted_at is null and not h.archived
