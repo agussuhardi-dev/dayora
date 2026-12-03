@@ -144,10 +144,24 @@ describe('CalendarPage', () => {
 
   it('schedules a task as a time block', async () => {
     const component = await open();
-    component.scheduleTask({ id: 't1', title: 'Task 1' });
+    component.scheduleTask({ id: 't1', title: 'Task 1', dueDate: '2026-12-10' });
     expect(component.modalOpen()).toBe(true);
     expect(component.modalTitle).toBe('Task 1');
     expect(component.modalTaskId).toBe('t1');
     expect(component.modalKind).toBe('TIME_BLOCK');
+    expect(component.modalDate).toBe('2026-12-10');
+    expect(component.modalEndDate).toBe('2026-12-10');
+  });
+
+  it('defaults new event start/end to current date and time when no date is passed', async () => {
+    const component = await open();
+    const before = new Date();
+    component.openCreateModal();
+    const yyyy = before.getFullYear();
+    const mm = String(before.getMonth() + 1).padStart(2, '0');
+    const dd = String(before.getDate()).padStart(2, '0');
+    expect(component.modalDate).toBe(`${yyyy}-${mm}-${dd}`);
+    expect(component.modalStart).toMatch(/^\d{2}:\d{2}$/);
+    expect(component.modalEnd).toMatch(/^\d{2}:\d{2}$/);
   });
 });

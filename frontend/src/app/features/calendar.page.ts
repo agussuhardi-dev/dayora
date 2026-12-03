@@ -40,13 +40,12 @@ const PRESET_COLORS = [
   imports: [CommonModule, FormsModule, MatButtonModule, MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule],
   styleUrl: './planning.css',
   styles: [`
+    .cal-page{max-width:1400px}
     .cal-shell{display:flex;flex-direction:column;gap:18px}
     .cal-topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 18px;border-radius:18px}
     .cal-nav-group{display:flex;align-items:center;gap:10px}
     .cal-title{margin:0;font-size:1.35rem;font-weight:750;letter-spacing:-.02em;color:var(--dayora-text);min-width:190px}
-    .btn-today{min-height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--dayora-glass-border);background:var(--dayora-surface);color:var(--dayora-text);font-weight:600;font-size:.84rem;cursor:pointer;transition:all 160ms}
-    .btn-today:hover{background:var(--dayora-hover)}
-    .nav-arrow{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;border:1px solid var(--dayora-glass-border);background:var(--dayora-surface);color:var(--dayora-text);cursor:pointer;transition:all 160ms}
+    .nav-arrow{display:inline-flex;align-items:center;justify-content:center;width:36px;min-height:36px;height:36px;padding:0;border-radius:10px;border:1px solid var(--dayora-glass-border);background:var(--dayora-surface);color:var(--dayora-text);cursor:pointer;transition:all 160ms}
     .nav-arrow:hover{background:var(--dayora-hover)}
     .nav-arrow mat-icon{font-size:20px;width:20px;height:20px;line-height:20px}
 
@@ -54,12 +53,13 @@ const PRESET_COLORS = [
     .view-switcher{display:inline-flex;padding:3px;border-radius:12px;background:var(--dayora-glass-strong);border:1px solid var(--dayora-glass-border);gap:2px}
     .view-btn{min-height:32px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--dayora-muted);font-size:.82rem;font-weight:600;cursor:pointer;transition:all 160ms}
     .view-btn.active{background:var(--dayora-surface);color:var(--dayora-primary-dark);font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.07)}
-    .btn-create{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 16px;border-radius:12px;border:0;background:linear-gradient(135deg,var(--dayora-primary),var(--dayora-primary-dark));color:#fff;font-size:.85rem;font-weight:650;cursor:pointer;box-shadow:0 4px 12px color-mix(in srgb,var(--dayora-primary) 30%,transparent);transition:all 160ms}
+    .btn-create{display:inline-flex;align-items:center;justify-content:center;width:36px;min-height:36px;height:36px;padding:0;border-radius:10px;border:0;background:linear-gradient(135deg,var(--dayora-primary),var(--dayora-primary-dark));color:#fff;cursor:pointer;box-shadow:0 4px 12px color-mix(in srgb,var(--dayora-primary) 30%,transparent);transition:all 160ms}
     .btn-create:hover{transform:translateY(-1px);box-shadow:0 6px 16px color-mix(in srgb,var(--dayora-primary) 40%,transparent)}
     .btn-create mat-icon{font-size:18px;width:18px;height:18px;line-height:18px}
 
     /* Layout Split */
     .cal-layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:18px;align-items:start}
+    .cal-layout.sidebar-hidden{grid-template-columns:minmax(0,1fr)}
     @media(max-width:980px){.cal-layout{grid-template-columns:1fr}}
 
     /* Sidebar Tray */
@@ -79,7 +79,7 @@ const PRESET_COLORS = [
     .month-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
     .month-cell{min-height:104px;padding:8px;border-radius:12px;background:var(--dayora-surface);border:1px solid var(--dayora-glass-border);display:flex;flex-direction:column;gap:4px;cursor:pointer;transition:border-color 160ms,background 160ms}
     .month-cell:hover{border-color:color-mix(in srgb,var(--dayora-primary) 40%,var(--dayora-glass-border));background:color-mix(in srgb,var(--dayora-primary) 3%,var(--dayora-surface))}
-    .month-cell.outside{opacity:.35;background:transparent}
+    .month-cell.outside{opacity:.75;background:color-mix(in srgb,var(--dayora-surface) 55%,transparent)}
     .month-cell.is-today{border-color:var(--dayora-primary);background:color-mix(in srgb,var(--dayora-primary) 6%,var(--dayora-surface))}
     .cell-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
     .cell-num{display:inline-flex;align-items:center;justify-content:center;font-size:.82rem;font-weight:700;color:var(--dayora-text);width:24px;height:24px;border-radius:50%}
@@ -113,20 +113,42 @@ const PRESET_COLORS = [
     .we-task{font-size:.66rem;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
     /* Modal / Dialog */
-    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.45);backdrop-filter:blur(4px);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px}
-    .modal-sheet{width:100%;max-width:440px;border-radius:20px;padding:24px;border:1px solid var(--dayora-glass-border);box-shadow:0 24px 48px rgba(0,0,0,0.22);display:flex;flex-direction:column;gap:16px}
-    .modal-head{display:flex;align-items:center;justify-content:space-between}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(15,18,32,0.48);backdrop-filter:blur(6px);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px}
+    .modal-sheet{width:100%;max-width:480px;max-height:92dvh;overflow-y:auto;border-radius:24px;padding:24px;background:color-mix(in srgb,var(--dayora-solid) 96%,transparent);border:1px solid var(--dayora-glass-border);box-shadow:0 28px 64px rgba(15,18,35,0.28),inset 0 1px rgba(255,255,255,0.5);display:flex;flex-direction:column;gap:18px}
+    .modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--dayora-glass-border)}
+    .modal-title-wrap{display:flex;align-items:center;gap:10px}
+    .modal-badge{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#fff;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,0.14)}
+    .modal-badge mat-icon{font-size:18px;width:18px;height:18px;line-height:18px}
     .modal-head h3{margin:0;font-size:1.15rem;font-weight:750;letter-spacing:-.02em;color:var(--dayora-text)}
-    .modal-close{border:0;background:transparent;color:var(--dayora-muted);cursor:pointer;border-radius:8px;width:32px;height:32px;display:grid;place-items:center}
+    .modal-sub{margin:2px 0 0;font-size:.76rem;color:var(--dayora-muted)}
+    .modal-close{border:1px solid var(--dayora-glass-border);background:var(--dayora-surface);color:var(--dayora-muted);cursor:pointer;border-radius:10px;width:34px;min-height:34px;height:34px;padding:0;display:grid;place-items:center;transition:all 150ms}
     .modal-close:hover{background:var(--dayora-hover);color:var(--dayora-text)}
-    .color-picker-row{display:flex;align-items:center;gap:10px}
-    .color-chip{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;transition:transform 140ms}
-    .color-chip:hover{transform:scale(1.15)}
-    .color-chip.selected{border-color:#fff;box-shadow:0 0 0 2px var(--dayora-primary)}
-    .modal-actions{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
-    .btn-delete{border:0;background:color-mix(in srgb,var(--dayora-danger,#b42318) 10%,transparent);color:var(--dayora-danger,#b42318);border-radius:10px;height:38px;padding:0 14px;font-weight:650;font-size:.82rem;cursor:pointer}
+    .modal-close mat-icon{font-size:18px;width:18px;height:18px;line-height:18px}
+    .modal-form{display:flex;flex-direction:column;gap:14px}
+    .modal-form .full{width:100%}
+    .modal-section{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px;border-radius:14px;background:color-mix(in srgb,var(--dayora-glass-strong) 55%,transparent);border:1px solid var(--dayora-glass-border)}
+    .modal-section mat-form-field,.modal-section input{cursor:pointer}
+    .modal-grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .modal-label{font-size:.74rem;font-weight:750;letter-spacing:.04em;text-transform:uppercase;color:var(--dayora-muted);display:block;margin-bottom:8px}
+    .modal-error{margin:0;padding:10px 12px;border-radius:10px;font-size:.82rem;font-weight:600;color:var(--dayora-danger,#b42318);background:color-mix(in srgb,var(--dayora-danger,#b42318) 10%,transparent);border:1px solid color-mix(in srgb,var(--dayora-danger,#b42318) 25%,transparent)}
+    .color-picker-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    .color-chip{width:28px;min-height:28px;height:28px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,0.7);cursor:pointer;transition:transform 140ms,box-shadow 140ms}
+    .color-chip:hover{transform:scale(1.12)}
+    .color-chip.selected{border-color:#fff;transform:scale(1.12);box-shadow:0 0 0 2.5px var(--dayora-primary)}
+    .custom-color-btn{position:relative;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--dayora-glass-border);background:var(--dayora-surface);color:var(--dayora-muted);cursor:pointer;overflow:hidden;transition:transform 140ms,box-shadow 140ms}
+    .custom-color-btn:hover{transform:scale(1.12);color:var(--dayora-text)}
+    .custom-color-btn.selected{border-color:#fff;transform:scale(1.12);box-shadow:0 0 0 2.5px var(--dayora-primary)}
+    .custom-color-btn input[type="color"]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;padding:0;border:0}
+    .custom-color-btn mat-icon{font-size:16px;width:16px;height:16px;line-height:16px}
+    .modal-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;border-top:1px solid var(--dayora-glass-border)}
+    .btn-delete{border:0;background:color-mix(in srgb,var(--dayora-danger,#b42318) 12%,transparent);color:var(--dayora-danger,#b42318);border-radius:10px;min-height:38px;height:38px;padding:0 14px;font-weight:650;font-size:.82rem;cursor:pointer}
     .btn-delete:hover{background:color-mix(in srgb,var(--dayora-danger,#b42318) 20%,transparent)}
     .modal-actions-right{display:flex;gap:8px;margin-left:auto}
+    .btn-cancel{min-height:38px;height:38px;padding:0 16px;border-radius:10px;border:1px solid var(--dayora-glass-border);background:var(--dayora-surface);color:var(--dayora-text);font-size:.84rem;font-weight:600;cursor:pointer}
+    .btn-cancel:hover{background:var(--dayora-hover)}
+    .btn-save{min-height:38px;height:38px;padding:0 18px;border-radius:10px;border:0;background:linear-gradient(135deg,var(--dayora-primary),var(--dayora-primary-dark));color:#fff;font-size:.84rem;font-weight:650;cursor:pointer;box-shadow:0 4px 12px color-mix(in srgb,var(--dayora-primary) 28%,transparent)}
+    .btn-save:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+    @media(max-width:520px){.modal-section,.modal-grid-2{grid-template-columns:1fr}}
 
     @media(max-width:700px){
       .cal-topbar{flex-direction:column;align-items:stretch}
@@ -158,27 +180,36 @@ const PRESET_COLORS = [
       <!-- Topbar Navigator -->
       <section class="cal-topbar glass-surface">
         <div class="cal-nav-group">
-          <button type="button" class="btn-today" (click)="goToday()">Today</button>
-          <button type="button" class="nav-arrow" (click)="prev()" aria-label="Previous period"><mat-icon>chevron_left</mat-icon></button>
-          <button type="button" class="nav-arrow" (click)="next()" aria-label="Next period"><mat-icon>chevron_right</mat-icon></button>
+          @if(viewMode()==='week'){
+            <button type="button" class="nav-arrow" (click)="shiftMonth(-1)" title="Previous month" aria-label="Previous month"><mat-icon>keyboard_double_arrow_left</mat-icon></button>
+          }
+          <button type="button" class="nav-arrow" (click)="prev()" [title]="viewMode()==='month' ? 'Previous month' : 'Previous week'" [attr.aria-label]="viewMode()==='month' ? 'Previous month' : 'Previous week'"><mat-icon>chevron_left</mat-icon></button>
+          <button type="button" class="nav-arrow" (click)="goToday()" title="Today" aria-label="Today"><mat-icon>today</mat-icon></button>
+          <button type="button" class="nav-arrow" (click)="next()" [title]="viewMode()==='month' ? 'Next month' : 'Next week'" [attr.aria-label]="viewMode()==='month' ? 'Next month' : 'Next week'"><mat-icon>chevron_right</mat-icon></button>
+          @if(viewMode()==='week'){
+            <button type="button" class="nav-arrow" (click)="shiftMonth(1)" title="Next month" aria-label="Next month"><mat-icon>keyboard_double_arrow_right</mat-icon></button>
+          }
           <h2 class="cal-title">{{periodTitle()}}</h2>
         </div>
 
         <div class="cal-actions">
+          <button type="button" class="nav-arrow" (click)="sidebarOpen.set(!sidebarOpen())" [attr.aria-pressed]="sidebarOpen()" [title]="sidebarOpen() ? 'Hide Backlog' : 'Show Backlog'" [attr.aria-label]="sidebarOpen() ? 'Hide Backlog' : 'Show Backlog'">
+            <mat-icon>view_sidebar</mat-icon>
+          </button>
           <div class="view-switcher" role="group" aria-label="Calendar view switcher">
             <button type="button" class="view-btn" [class.active]="viewMode()==='month'" (click)="viewMode.set('month')">Month</button>
             <button type="button" class="view-btn" [class.active]="viewMode()==='week'" (click)="viewMode.set('week')">Week</button>
           </div>
-          <button type="button" class="btn-create" (click)="openCreateModal()">
+          <button type="button" class="btn-create" (click)="openCreateModal()" title="New Event" aria-label="New Event">
             <mat-icon>add</mat-icon>
-            <span>New Event</span>
           </button>
         </div>
       </section>
 
       <!-- Calendar Layout Split -->
-      <div class="cal-layout">
+      <div class="cal-layout" [class.sidebar-hidden]="!sidebarOpen()">
         <!-- Sidebar Tray: Unscheduled Tasks -->
+        @if(sidebarOpen()){
         <aside class="cal-sidebar glass-surface">
           <div>
             <h3 class="side-section-title">Planner Backlog</h3>
@@ -195,6 +226,7 @@ const PRESET_COLORS = [
             </ul>
           </div>
         </aside>
+        }
 
         <!-- Main View (Month or Week) -->
         <section class="cal-main">
@@ -211,6 +243,7 @@ const PRESET_COLORS = [
                   <div class="month-cell" [class.outside]="!cell.inCurrentMonth" [class.is-today]="cell.isToday" (click)="openCreateModal(cell.dateStr)">
                     <div class="cell-top">
                       <span class="cell-num">{{cell.dayNum}}</span>
+                      @if(!cell.inCurrentMonth && cell.dayNum === 1){<span class="muted" style="font-size:.7rem;font-weight:700">{{cell.monthLabel}}</span>}
                     </div>
                     <div class="cell-events">
                       @for(ev of cell.events;track ev.id){
@@ -274,59 +307,66 @@ const PRESET_COLORS = [
     <!-- Event Create / Edit Modal -->
     @if(modalOpen()){
       <div class="modal-backdrop" (click)="closeModal()">
-        <div class="modal-sheet glass-surface" (click)="$event.stopPropagation()">
+        <div class="modal-sheet" (click)="$event.stopPropagation()">
           <div class="modal-head">
-            <h3>{{editingId() ? 'Edit Event' : 'New Event'}}</h3>
-            <button type="button" class="modal-close" (click)="closeModal()" aria-label="Close modal">
+            <div class="modal-title-wrap">
+              <span class="modal-badge" [style.background]="modalColor"><mat-icon>{{modalKind==='TIME_BLOCK' ? 'schedule' : 'event'}}</mat-icon></span>
+              <div>
+                <h3>{{editingId() ? 'Edit Event' : 'New Event'}}</h3>
+                <p class="modal-sub">{{modalKind==='TIME_BLOCK' ? 'Focused time block' : 'Calendar commitment'}}</p>
+              </div>
+            </div>
+            <button type="button" class="modal-close" (click)="closeModal()" title="Close" aria-label="Close modal">
               <mat-icon>close</mat-icon>
             </button>
           </div>
 
-          <form (ngSubmit)="saveModal()">
+          <form class="modal-form" (ngSubmit)="saveModal()">
             <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
               <mat-label>Event title</mat-label>
               <input matInput [(ngModel)]="modalTitle" name="title" required maxlength="240" placeholder="Meeting, Deep Work, Review…">
             </mat-form-field>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
-              <mat-form-field appearance="outline"><mat-label>Start date</mat-label>
-                <input matInput type="date" [(ngModel)]="modalDate" name="startDate" required>
+            <div class="modal-section">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" (click)="openPicker(startDateInput)">
+                <mat-label>Start date</mat-label>
+                <input #startDateInput matInput type="date" [(ngModel)]="modalDate" name="startDate" required>
               </mat-form-field>
-              <mat-form-field appearance="outline"><mat-label>End date</mat-label>
-                <input matInput type="date" [(ngModel)]="modalEndDate" name="endDate" required>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" (click)="openPicker(endDateInput)">
+                <mat-label>End date</mat-label>
+                <input #endDateInput matInput type="date" [(ngModel)]="modalEndDate" name="endDate" required>
               </mat-form-field>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" (click)="openPicker(startTimeInput)">
                 <mat-label>Start time</mat-label>
-                <input matInput type="time" [(ngModel)]="modalStart" name="start" required>
+                <input #startTimeInput matInput type="time" [(ngModel)]="modalStart" name="start" required>
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" (click)="openPicker(endTimeInput)">
+                <mat-label>End time</mat-label>
+                <input #endTimeInput matInput type="time" [(ngModel)]="modalEnd" name="end" required>
+              </mat-form-field>
+            </div>
+
+            <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
+              <mat-label>Link to task (optional)</mat-label>
+              <mat-select [(ngModel)]="modalTaskId" (ngModelChange)="onTaskSelect($event)" name="taskId">
+                <mat-option value="">None</mat-option>
+                @if(modalTaskId && !availableTask(modalTaskId)){<mat-option [value]="modalTaskId">Linked task</mat-option>}
+                @for(t of availableTasks();track t.id){
+                  <mat-option [value]="t.id">{{t.title}}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <div class="modal-grid-2">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Type</mat-label>
+                <mat-select [(ngModel)]="modalKind" name="kind">
+                  <mat-option value="EVENT">Event</mat-option>
+                  <mat-option value="TIME_BLOCK">Time block</mat-option>
+                </mat-select>
               </mat-form-field>
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                <mat-label>End time</mat-label>
-                <input matInput type="time" [(ngModel)]="modalEnd" name="end" required>
-              </mat-form-field>
-            </div>
-
-            <div style="margin-top:12px">
-              <mat-form-field appearance="outline" class="full" subscriptSizing="dynamic">
-                <mat-label>Link to task (optional)</mat-label>
-                <mat-select [(ngModel)]="modalTaskId" name="taskId">
-                  <mat-option value="">None</mat-option>
-                  @if(modalTaskId && !availableTask(modalTaskId)){<mat-option [value]="modalTaskId">Linked task</mat-option>}
-                  @for(t of availableTasks();track t.id){
-                    <mat-option [value]="t.id">{{t.title}}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-            </div>
-
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
-              <mat-form-field appearance="outline"><mat-label>Type</mat-label>
-                <mat-select [(ngModel)]="modalKind" name="kind">
-                  <mat-option value="EVENT">Event</mat-option><mat-option value="TIME_BLOCK">Time block</mat-option>
-                </mat-select>
-              </mat-form-field>
-              <mat-form-field appearance="outline"><mat-label>Project (optional)</mat-label>
+                <mat-label>Project (optional)</mat-label>
                 <mat-select [(ngModel)]="modalProjectId" name="project">
                   <mat-option value="">None</mat-option>
                   @if(modalProjectId && !knownProject(modalProjectId)){<mat-option [value]="modalProjectId">Linked project</mat-option>}
@@ -334,13 +374,19 @@ const PRESET_COLORS = [
                 </mat-select>
               </mat-form-field>
             </div>
-            @if(modalError()){<p role="alert">{{modalError()}}</p>}
-            <div style="margin-top:12px">
-              <label style="font-size:0.75rem;font-weight:700;color:var(--dayora-muted);display:block;margin-bottom:6px">Theme color</label>
+
+            @if(modalError()){<p class="modal-error" role="alert">{{modalError()}}</p>}
+
+            <div>
+              <span class="modal-label">Theme color</span>
               <div class="color-picker-row">
                 @for(c of presetColors;track c){
-                  <button type="button" class="color-chip" [style.background]="c" [class.selected]="modalColor===c" (click)="modalColor=c" [attr.aria-label]="'Color ' + c"></button>
+                  <button type="button" class="color-chip" [style.background]="c" [class.selected]="modalColor.toLowerCase()===c.toLowerCase()" (click)="modalColor=c" [attr.aria-label]="'Color ' + c"></button>
                 }
+                <label class="custom-color-btn" [class.selected]="isCustomColor()" [style.background]="isCustomColor() ? modalColor : null" [style.color]="isCustomColor() ? '#fff' : null" title="Custom color">
+                  <input type="color" [(ngModel)]="modalColor" name="customColor" aria-label="Custom color">
+                  <mat-icon>palette</mat-icon>
+                </label>
               </div>
             </div>
 
@@ -349,8 +395,8 @@ const PRESET_COLORS = [
                 <button type="button" class="btn-delete" (click)="deleteEvent(editingId()!)" [disabled]="saving()">Delete</button>
               }
               <div class="modal-actions-right">
-                <button mat-button type="button" (click)="closeModal()">Cancel</button>
-                <button mat-flat-button class="primary" type="submit" [disabled]="!modalTitle.trim() || saving() || !api.online()">Save Event</button>
+                <button type="button" class="btn-cancel" (click)="closeModal()">Cancel</button>
+                <button type="submit" class="btn-save" [disabled]="!modalTitle.trim() || saving() || !api.online()">Save Event</button>
               </div>
             </div>
           </form>
@@ -362,6 +408,7 @@ const PRESET_COLORS = [
 })
 export class CalendarPage {
   viewMode = signal<'month' | 'week'>('month');
+  sidebarOpen = signal(true);
   cursorDate = signal<Date>(new Date());
   events = signal<PlannerEvent[]>([]);
 
@@ -532,6 +579,12 @@ export class CalendarPage {
     this.cursorDate.set(new Date());
   }
 
+  shiftMonth(delta: number) {
+    const d = new Date(this.cursorDate());
+    d.setDate(1); d.setMonth(d.getMonth() + delta);
+    this.cursorDate.set(d);
+  }
+
   prev() {
     const d = new Date(this.cursorDate());
     if (this.viewMode() === 'month') {
@@ -579,7 +632,7 @@ export class CalendarPage {
     let startDay = firstDayOfMonth.getDay() - 1;
     if (startDay < 0) startDay = 6;
 
-    const cells: { dateStr: string; dayNum: number; inCurrentMonth: boolean; isToday: boolean; events: PlannerEvent[] }[] = [];
+    const cells: { dateStr: string; dayNum: number; monthLabel: string; inCurrentMonth: boolean; isToday: boolean; events: PlannerEvent[] }[] = [];
     const todayStr = this.formatDate(new Date());
 
     // Previous month filler days
@@ -590,6 +643,7 @@ export class CalendarPage {
       cells.push({
         dateStr,
         dayNum: d.getDate(),
+        monthLabel: d.toLocaleDateString('en-US', { month: 'short' }),
         inCurrentMonth: false,
         isToday: dateStr === todayStr,
         events: this.eventsOnDate(dateStr)
@@ -603,20 +657,21 @@ export class CalendarPage {
       cells.push({
         dateStr,
         dayNum: d,
+        monthLabel: date.toLocaleDateString('en-US', { month: 'short' }),
         inCurrentMonth: true,
         isToday: dateStr === todayStr,
         events: this.eventsOnDate(dateStr)
       });
     }
 
-    // Next month filler days to complete 35 or 42 grid cells
-    const remaining = (7 - (cells.length % 7)) % 7;
-    for (let d = 1; d <= remaining; d++) {
+    // Next month filler days: always complete 6 weeks (42 cells) so end-of-month shows upcoming weeks
+    for (let d = 1; cells.length < 42; d++) {
       const date = new Date(year, month + 1, d);
       const dateStr = this.formatDate(date);
       cells.push({
         dateStr,
         dayNum: d,
+        monthLabel: date.toLocaleDateString('en-US', { month: 'short' }),
         inCurrentMonth: false,
         isToday: dateStr === todayStr,
         events: this.eventsOnDate(dateStr)
@@ -716,8 +771,11 @@ export class CalendarPage {
   }
 
   // Modal Actions
-  openCreateModal(dateStr?: string, startTime = '09:00') {
+  openCreateModal(dateStr?: string, startTime?: string) {
     if (this.saving() || !this.workspace.selectedId()) return;
+    const now = new Date();
+    const resolvedDate = dateStr || this.formatDate(now);
+    const resolvedStart = startTime || this.formatTime(now);
     this.editing = null;
     this.localDraftId = null;
     this.editingId.set(null);
@@ -725,10 +783,10 @@ export class CalendarPage {
     this.modalKind = 'EVENT';
     this.modalProjectId = '';
     this.modalTitle = '';
-    this.modalDate = dateStr || this.formatDate(this.cursorDate());
-    this.modalStart = startTime;
-    const [h, m] = startTime.split(':').map(Number);
-    const end = new Date(`${this.modalDate}T${startTime}`);
+    this.modalDate = resolvedDate;
+    this.modalStart = resolvedStart;
+    const [h, m] = resolvedStart.split(':').map(Number);
+    const end = new Date(`${resolvedDate}T${resolvedStart}`);
     end.setHours(h + 1, m);
     this.modalEndDate = this.formatDate(end);
     const endH = String(end.getHours()).padStart(2, '0');
@@ -757,15 +815,43 @@ export class CalendarPage {
     this.modalOpen.set(true);
   }
 
-  scheduleTask(task: { id: string; title: string }) {
-    this.openCreateModal(this.formatDate(this.cursorDate()));
+  scheduleTask(task: { id: string; title: string; dueDate?: string; projectId?: string }) {
+    this.openCreateModal(task.dueDate);
     this.modalTitle = task.title;
     this.modalTaskId = task.id;
+    this.modalProjectId = task.projectId || '';
     this.modalKind = 'TIME_BLOCK';
+  }
+
+  onTaskSelect(taskId: string) {
+    if (this.editingId() || !taskId) return;
+    const task = this.availableTasks().find(t => t.id === taskId);
+    if (!task) return;
+    if (!this.modalTitle.trim()) this.modalTitle = task.title;
+    if (task.projectId && !this.modalProjectId) this.modalProjectId = task.projectId;
+    const baseDate = task.dueDate || this.formatDate(new Date());
+    this.modalDate = baseDate;
+    if (this.modalEnd <= this.modalStart) {
+      const nextDay = new Date(`${baseDate}T00:00`);
+      nextDay.setDate(nextDay.getDate() + 1);
+      this.modalEndDate = this.formatDate(nextDay);
+    } else {
+      this.modalEndDate = baseDate;
+    }
   }
 
   closeModal() {
     this.modalOpen.set(false);
+  }
+
+  isCustomColor() {
+    const c = this.modalColor.toLowerCase();
+    return !this.presetColors.some(p => p.toLowerCase() === c);
+  }
+
+  openPicker(input: HTMLInputElement) {
+    input.focus();
+    try { input.showPicker?.(); } catch {}
   }
 
   async saveModal() {
