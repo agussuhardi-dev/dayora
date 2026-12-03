@@ -1,6 +1,7 @@
 package app.dayora.android
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,6 +15,17 @@ class FocusBlockRulesTest {
   assertFalse(shouldBlockPackage(true,own,own,blocked))
   assertFalse(shouldBlockPackage(true,"",own,blocked))
   assertFalse(shouldBlockPackage(true,"com.android.launcher",own,blocked))
+ }
+
+ @Test fun checksTheActualForegroundWhenFocusChangesWithoutAnAppSwitch() {
+  val blocked="com.example.reader"
+  val own="app.dayora.android"
+  assertEquals(blocked,observedForegroundPackage(blocked,null,""))
+  assertEquals(blocked,observedForegroundPackage(blocked,"com.android.systemui",own))
+  assertEquals(own,observedForegroundPackage(own,blocked,blocked))
+  assertEquals("",observedForegroundPackage("com.android.systemui",null,blocked))
+  assertEquals(blocked,observedForegroundPackage(null,blocked,""))
+  assertEquals(blocked,observedForegroundPackage(null,null,blocked))
  }
 }
 

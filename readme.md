@@ -1,44 +1,24 @@
-  #  Dayora
->> Own Your Time. Focus on What Matters.
- <br/> <i> PERSONAL PRODUCTIVITY WORKSPACE </i>
+# Dayora
 
+> Own Your Time. Focus on What Matters.
+> Personal Productivity Workspace
 
-### six main pillars
+Dayora menggabungkan perencanaan, fokus, pelacakan waktu, kebiasaan, dan pengelolaan workspace. Aplikasi tersedia dalam kode sebagai web Angular dan Android native, dengan companion timer Wear OS yang masih memerlukan pengujian perangkat.
 
-## Plan
-> Calendar, planner, timetable, time blocking
+## Enam pilar
 
-## Focus
-> Pomodoro, focus session, app blocking
+| Pilar | Fokus |
+|---|---|
+| **Plan** | Calendar, planner, timetable, dan time blocking |
+| **Focus** | Pomodoro, focus session, dan app blocking |
+| **Track** | Time tracking, activity history, screen time, dan analytics |
+| **Tasks** | Task management, projects, dan priorities |
+| **Habits** | Routine, target harian dan mingguan, habit counter, serta pengingat |
+| **Workspace** | Personal workspace, notes, projects, dan pengaturan kerja |
 
-## Track
-> Time tracking, activity history, analytics
+## Status pengembangan
 
-## Tasks
-> Task management, projects, priorities
-
-## Habits
-> Routines, goals, daily consistency
-
-## Workspace
-> Personal workspace, notes, projects, organization
-
-## Implementation status
-
-Status fitur aktual, batasan, dan hasil validasi: [dayora-feature-status.md](dayora-feature-status.md).
-
-Enam pilar di atas adalah target produk; bukan klaim bahwa seluruh fitur sudah tersedia.
-
-
----
-habbit bukan selesai/check(clock in) atau tidak, tapi otomatis counter setelah di lakukan >3 menit, jika < 3mnit maka tidak di hitung
-tambahkan audio reminder nya
-untuk goald habbit hausnya juga ada day kan seperti mandi, olahraga, dan lainnya
-di android, block app delay  setelah di start/resume dari web
-saat membuat habit lebih bagus jika ada bisa pilih icon/emogi nya
-
-saya ingin tambahkan feature seperti https://stayfreeapps.com/
--  see spen time apps
-- block directing apps & website
-- bisa blokir hanya feature app seperti story, sort video, dan lainnya
-tolong cek feature https://stayfreeapps.com/ untuk detail nya sebelum kita tambahkan feature nya
+- [Tabel status fitur Dayora](dayora-feature-status.md#ringkasan-status) mencatat fitur yang tersedia, parsial, belum dibuat, pending verifikasi atau rilis, serta hasil pengujian terakhir.
+- [README backend](backend/README.md) memuat setup lokal, migrasi, dan kontrak API.
+- [Panduan API dan arsitektur mobile](docs/api-and-mobile-architecture.md) memuat alur REST, sinkronisasi, FCM, dan Android.
+- [Product foundation](product-foundation-personal-productivity-app.md) menyimpan visi serta keputusan awal produk. Rencana lanjutan Screen Time mencakup collector desktop, pencatatan dan pemblokiran situs, serta pemblokiran fitur dalam aplikasi. [Referensi produk Screen Time](https://stayfreeapps.com/)

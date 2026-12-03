@@ -73,6 +73,10 @@ Pekan berlangsung dari Senin sampai Minggu. Progres menghitung check-in berdasar
 
 `GET`, `PUT`, dan `DELETE /api/workspaces/{workspaceId}/habits/{habitId}/reminder` membaca, menetapkan, dan menghapus pengingat. Body PUT seperti `{"localTime":"08:00"}` memakai waktu lokal dan zona akun. Pengingat hanya berlaku pada hari dalam jadwal habit yang aktif dan belum dicentang. Pengiriman FCM bersifat best-effort. Scheduler melewati jadwal yang tertinggal lebih dari 15 menit.
 
+## Habit counter
+
+`GET /api/habit-counter` membaca sesi aktif, sesi terakhir, dan waktu server. `POST /api/habit-counter` menerima `habitId`, memulai counter pada tingkat akun, dan menjeda Focus yang sedang berjalan. `POST /api/habit-counter/{id}/finish` mengakhiri counter. Backend mencatat progres otomatis untuk durasi lebih dari tiga menit. Endpoint habit, target, dan pengingat tingkat akun berada di `/api/habits`; rute workspace tetap tersedia untuk kompatibilitas.
+
 ## Notes
 
 `GET /api/notes?q=catatan+pekan&workspaceId=<uuid>` mencari judul dan isi. Semua kata pencarian harus cocok. Parameter workspace opsional dan pencarian dibatasi 100 hasil. Create dan update menerima `bodyFormat` dengan nilai `PLAIN_TEXT` atau `MARKDOWN`. Catatan baru default ke teks biasa dan update yang tidak mengirim format mempertahankan format sebelumnya. Server menyimpan sumber Markdown sebagai teks. Klien yang menampilkan pratinjau perlu merendernya secara aman. Sync `NOTE` menerima field yang sama, dan payload lama menggunakan teks biasa sebagai default.
@@ -142,8 +146,9 @@ Dispatch uses a bounded asynchronous queue after transaction commit. Saturation 
 
 Untuk uji pengiriman, gunakan project Firebase dan akun Dayora test dengan satu perangkat atau emulator Google Play. Hubungkan aplikasi ke backend test, login, lalu periksa `GET /api/push/status` untuk memastikan FCM aktif dan token terdaftar. Atur reminder habit pada waktu lokal terdekat, biarkan habit belum dicentang, lalu pindahkan aplikasi ke background. Catatan backend `FCM accepted` membuktikan penerimaan oleh Firebase. Verifikasi pengiriman selesai setelah notifikasi terlihat di perangkat.
 
-## Optional OIDC
-OIDC disabled without provider. Required env: `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_DAYORA_ISSUER_URI`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_DAYORA_CLIENT_ID`, `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_DAYORA_CLIENT_SECRET`, scopes; JWT resource server requires `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI`. Provider choice, explicit `(issuer, subject) -> Account UUID` provisioning/link UX remain blockers. Email/username auto-link prohibited; existing session login retained.
+## OIDC dalam roadmap
+
+Dependensi OAuth2 client dan resource server sudah ada. Login OIDC masih memerlukan konfigurasi security chain, pemilihan provider, serta alur eksplisit untuk menautkan `(issuer, subject)` ke akun Dayora.
 
 ## Activity dan Screen Time
 
@@ -159,7 +164,10 @@ Semua endpoint di bawah memakai autentikasi akun Dayora. Data Activity berlaku u
 | `GET/POST/DELETE /api/activity/exclusions` | Kelola pengecualian berdasarkan `targetType` dan `target`. Pengecualian domain juga berlaku pada subdomain dan fitur di domain itu. |
 | `DELETE /api/activity/history` | Hapus event yang beririsan dengan rentang waktu ISO 8601 `from` sampai `to`, dengan `deviceId` opsional. Tanpa rentang, hapus riwayat hingga waktu permintaan. Backend juga mengabaikan pengiriman ulang yang beririsan dengan rentang yang dihapus. |
 | `GET/POST /api/activity/rules` dan `PUT/DELETE /api/activity/rules/{id}?baseRevision=…` | Kelola aturan akun atau perangkat dengan revisi untuk mencegah penimpaan perubahan antarperangkat. |
+| `PUT/DELETE /api/activity/devices/{id}/daily-limits/{app}` | Atur atau hapus batas harian aplikasi pada satu perangkat. `PUT` menerima `limitSeconds` (1–86.400) dan `timezone` IANA. Kedua operasi mengembalikan `204` serta mempertahankan aturan untuk akun dan perangkat lain. |
 | `GET /api/activity/devices/{id}/policy` | Ambil pengecualian, status Focus, dan aturan untuk perangkat. Aturan batas durasi bertanda `requiresLocalUsage` agar perangkat bisa menerapkannya berdasarkan data lokal saat offline. |
+
+Android menyediakan pengaturan di **Activity → Limits**. Isi durasi 1–1.440 menit atau kosongkan kolom untuk menghapus batas perangkat. Android menghitung total penggunaan aplikasi melalui Usage Access sejak tengah malam pada zona yang disimpan bersama aturan. Layanan Accessibility memblokir aplikasi saat total mencapai batas, termasuk di luar Focus. Aturan akun yang sudah disetel juga berlaku.
 
 Contoh batch penggunaan browser yang masih bisa dikelompokkan ke aplikasi desktop.
 

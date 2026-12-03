@@ -5,7 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class ActivityUsageTest {
@@ -48,5 +50,21 @@ class ActivityUsageTest {
         assertTrue(activityScheduleActive(start,end,setOf(5),ZonedDateTime.parse("2026-12-04T23:55:00+08:00[Asia/Makassar]")))
         assertTrue(activityScheduleActive(start,end,setOf(5),ZonedDateTime.parse("2026-12-05T06:55:00+08:00[Asia/Makassar]")))
         assertFalse(activityScheduleActive(start,end,setOf(5),ZonedDateTime.parse("2026-12-05T07:00:00+08:00[Asia/Makassar]")))
+    }
+
+    @Test fun countsOnlyAppUseSinceLocalMidnightAcrossMultipleVisits() {
+        val midnight=Instant.parse("2026-12-03T16:00:00Z")
+        val now=midnight.plusSeconds(75)
+        val from=dailyUsageStart(now,ZoneId.of("Asia/Makassar"))
+        assertEquals(midnight.toEpochMilli(),from)
+        val signals=listOf(
+            UsageSignal(from-100_000,Event.ACTIVITY_RESUMED,"reader","Home"),
+            UsageSignal(from+20_000,Event.ACTIVITY_RESUMED,"notes","Editor"),
+            UsageSignal(from+35_000,Event.ACTIVITY_RESUMED,"reader","Home"),
+            UsageSignal(from+60_000,Event.SCREEN_NON_INTERACTIVE),
+            UsageSignal(from+70_000,Event.SCREEN_INTERACTIVE),
+        )
+        assertEquals(50_000L,usageSpans(signals,from,now.toEpochMilli())
+            .filter { !it.state && it.target=="reader" }.sumOf { it.end-it.start })
     }
 }

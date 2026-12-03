@@ -9,6 +9,8 @@ import app.dayora.sync.SyncConflict;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -36,6 +38,7 @@ class ActivityRules {
                Integer limitSeconds, @Size(max=64) String limitTimezone) {}
   record Rule(UUID id, UUID deviceId, TargetType targetType, String target, Mode mode, boolean enabled, Instant until,
               Schedule schedule, Integer limitSeconds, String limitTimezone, long revision) {}
+  record DailyLimit(@NotNull @Min(1) @Max(86_400) Integer limitSeconds, @NotBlank @Size(max=64) String timezone) {}
   record EffectiveRule(Rule rule, boolean blockingNow, boolean requiresLocalUsage) {}
   record Policy(UUID deviceId, boolean syncEnabled, Instant evaluatedAt, boolean focusRunning,
                 List<EffectiveRule> rules, List<ActivityRecords.TargetInput> exclusions) {}
@@ -59,6 +62,7 @@ class ActivityRules {
         until == null ? null : until.toInstant(), schedule, row.getObject("limit_seconds", Integer.class),
         mode == Mode.DAILY_LIMIT ? zone : null, row.getLong("revision"));
   };
+  private static final String DEVICE_DAILY_LIMIT = " where owner_id=? and device_id=? and target=? and target_type='APP' and mode='DAILY_LIMIT'";
 
   private final JdbcTemplate jdbc;
   private final ActivityRecords records;
@@ -83,6 +87,32 @@ class ActivityRules {
 
   private Rule save(UUID owner, UUID id, Long revision, Input input) {
     events.lock(owner);
+    return saveLocked(owner, id, revision, input);
+  }
+
+  public void setDailyLimit(UUID owner, UUID device, String app, DailyLimit limit) {
+    events.lock(owner);
+    records.device(owner, device);
+    var target = Target.of(TargetType.APP, app).value();
+    if (limit == null) {
+      if (jdbc.update("delete from activity_rule" + DEVICE_DAILY_LIMIT, owner, device, target) > 0) events.invalidate(owner);
+      return;
+    }
+    var previous = jdbc.query("select * from activity_rule" + DEVICE_DAILY_LIMIT + " order by id", RULE, owner, device, target)
+        .stream().findFirst().orElse(null);
+    var input = new Input(device, TargetType.APP, target, Mode.DAILY_LIMIT, true, null, null,
+        limit.limitSeconds(), ZoneId.of(limit.timezone()).getId());
+    if (previous == null) {
+      saveLocked(owner, UUID.randomUUID(), null, input);
+      return;
+    }
+    int duplicates = jdbc.update("delete from activity_rule" + DEVICE_DAILY_LIMIT + " and id<>?", owner, device, target, previous.id());
+    if (!previous.enabled() || !previous.limitSeconds().equals(input.limitSeconds()) || !previous.limitTimezone().equals(input.limitTimezone())) {
+      saveLocked(owner, previous.id(), previous.revision(), input);
+    } else if (duplicates > 0) events.invalidate(owner);
+  }
+
+  private Rule saveLocked(UUID owner, UUID id, Long revision, Input input) {
     Target target = Target.of(input.targetType(), input.target());
     if (target.type() == TargetType.DEVICE) throw new IllegalArgumentException("device state cannot be blocked");
     if (input.deviceId() != null) records.device(owner, input.deviceId());

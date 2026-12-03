@@ -184,6 +184,55 @@ class ActivityIntegrationTest {
     return mvc.perform(request);
   }
 
+  @Test
+  void replacesAndRemovesOnlyTheSelectedDevicesDailyLimit() throws Exception {
+    UUID owner = account(), phone = UUID.randomUUID(), tablet = UUID.randomUUID();
+    Principal user = owner::toString;
+    UUID other = account();
+    Principal stranger = other::toString;
+    register(user,phone,"ANDROID",false);
+    register(user,tablet,"ANDROID",false);
+    String app = "com.example.reader";
+    String path = "/api/activity/devices/" + phone + "/daily-limits/" + app;
+    String limit = "{\"limitSeconds\":1800,\"timezone\":\"Asia/Makassar\"}";
+    mvc.perform(put(path).principal(stranger).contentType(MediaType.APPLICATION_JSON).content(limit))
+        .andExpect(status().isNotFound());
+    mvc.perform(put(path).principal(user).contentType(MediaType.APPLICATION_JSON).content(limit.replace("1800","0")))
+        .andExpect(status().isBadRequest());
+    mvc.perform(put(path).principal(user).contentType(MediaType.APPLICATION_JSON).content(limit.replace("Asia/Makassar","Invalid/Zone")))
+        .andExpect(status().isBadRequest());
+    for (int retry = 0; retry < 2; retry++) {
+      mvc.perform(put(path).principal(user).contentType(MediaType.APPLICATION_JSON).content(limit))
+          .andExpect(status().isNoContent());
+    }
+    mvc.perform(get("/api/activity/devices/{id}/policy",phone).principal(user))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.focusRunning").value(false))
+        .andExpect(jsonPath("$.rules.length()").value(1))
+        .andExpect(jsonPath("$.rules[0].requiresLocalUsage").value(true))
+        .andExpect(jsonPath("$.rules[0].rule.limitTimezone").value("Asia/Makassar"))
+        .andExpect(jsonPath("$.rules[0].rule.limitSeconds").value(1800))
+        .andExpect(jsonPath("$.rules[0].rule.revision").value(1));
+    mvc.perform(post("/api/activity/rules").principal(user).contentType(MediaType.APPLICATION_JSON).content("""
+        {"deviceId":"%s","targetType":"APP","target":"com.example.reader","mode":"DAILY_LIMIT","enabled":true,"limitSeconds":300}
+        """.formatted(phone))).andExpect(status().isCreated());
+    mvc.perform(put(path).principal(user).contentType(MediaType.APPLICATION_JSON).content(limit.replace("1800","3600")))
+        .andExpect(status().isNoContent());
+    mvc.perform(get("/api/activity/devices/{id}/policy",phone).principal(user))
+        .andExpect(jsonPath("$.rules.length()").value(1)).andExpect(jsonPath("$.rules[0].rule.limitSeconds").value(3600));
+    mvc.perform(get("/api/activity/devices/{id}/policy",tablet).principal(user))
+        .andExpect(jsonPath("$.rules.length()").value(0));
+
+    mvc.perform(post("/api/activity/rules").principal(user).contentType(MediaType.APPLICATION_JSON).content("""
+        {"targetType":"APP","target":"com.example.reader","mode":"DAILY_LIMIT","enabled":true,"limitSeconds":7200}
+        """)).andExpect(status().isCreated());
+    for (int retry = 0; retry < 2; retry++) {
+      mvc.perform(delete(path).principal(user)).andExpect(status().isNoContent());
+    }
+    mvc.perform(get("/api/activity/devices/{id}/policy",phone).principal(user))
+        .andExpect(jsonPath("$.rules.length()").value(1))
+        .andExpect(jsonPath("$.rules[0].rule.limitSeconds").value(7200));
+  }
+
   private void register(Principal principal, UUID device, String platform, boolean sync) throws Exception {
     mvc.perform(put("/api/activity/devices/{id}",device).principal(principal).contentType(MediaType.APPLICATION_JSON)
         .content("""

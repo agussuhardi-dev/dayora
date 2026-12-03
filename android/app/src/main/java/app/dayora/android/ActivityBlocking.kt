@@ -1,12 +1,27 @@
 package app.dayora.android
 
 import android.content.Context
-import android.provider.Settings
+import android.content.Intent
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+
+internal const val BLOCKED_DURING_FOCUS = "Blocked during Focus"
+internal const val DAILY_USAGE_LIMIT_REACHED = "Daily usage limit reached"
+
+private val protectedPackages = setOf("com.android.settings", "com.android.systemui",
+    "com.android.permissioncontroller", "com.google.android.permissioncontroller", "android")
+
+internal fun blockableApp(app: String, own: String, home: String?) =
+    app.isNotBlank() && app != own && app != home && app !in protectedPackages
+
+internal fun Context.homeAppPackage() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    .resolveActivity(packageManager)?.packageName
+
+internal fun dailyUsageStart(now: Instant, zone: ZoneId): Long =
+    now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
 
 internal fun activityScheduleActive(start: LocalTime, end: LocalTime, weekdays: Set<Int>, now: ZonedDateTime): Boolean {
     val time = now.toLocalTime()
@@ -19,10 +34,7 @@ internal fun activityScheduleActive(start: LocalTime, end: LocalTime, weekdays: 
 
 internal class ActivityBlocking(private val context: Context, private val usage: ActivityUsage) {
     fun rulesFor(app: String): List<JSONObject> {
-        val home = android.content.Intent(android.content.Intent.ACTION_MAIN)
-            .addCategory(android.content.Intent.CATEGORY_HOME).resolveActivity(context.packageManager)?.packageName
-        if (app.isBlank() || app == context.packageName || app == home || app in
-            setOf("com.android.settings","com.android.systemui","com.android.permissioncontroller","com.google.android.permissioncontroller","android")) return emptyList()
+        if (!blockableApp(app, context.packageName, context.homeAppPackage())) return emptyList()
         return usage.rules().filter { rule ->
             rule.optBoolean("enabled") && rule.optString("targetType") == "APP" && rule.optString("target").equals(app,true)
         }
@@ -32,7 +44,7 @@ internal class ActivityBlocking(private val context: Context, private val usage:
         val now = Instant.now()
         for (rule in rulesFor(app)) {
             when (rule.optString("mode")) {
-                "FOCUS" -> if (activeFocus(context)) return "Blocked during Focus"
+                "FOCUS" -> if (activeFocus(context)) return BLOCKED_DURING_FOCUS
                 "BLOCK_NOW" -> {
                     val until = rule.field("until")
                     if (until.isBlank() || runCatching { now < Instant.parse(until) }.getOrDefault(false)) return "Screen Time block is active"
@@ -54,10 +66,10 @@ internal class ActivityBlocking(private val context: Context, private val usage:
                     val daily = rule.optString("mode") == "DAILY_LIMIT"
                     val from = if(daily) {
                         val zone = runCatching { ZoneId.of(rule.field("limitTimezone").ifEmpty { "UTC" }) }.getOrDefault(ZoneId.of("UTC"))
-                        now.atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                        dailyUsageStart(now, zone)
                     } else appStarted
                     if(now.toEpochMilli()-from < limit || usage.appMillis(app,from,now.toEpochMilli()) < limit)continue
-                    return if(daily)"Daily usage limit reached" else "Session usage limit reached"
+                    return if(daily)DAILY_USAGE_LIMIT_REACHED else "Session usage limit reached"
                 }
             }
         }

@@ -7,16 +7,17 @@
     <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/AndroidManifest.xml" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/AndroidManifest.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityBlocking.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityBlocking.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityScreen.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityUsage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityUsage.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/Data.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/Data.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/DayoraMessagingService.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/DayoraMessagingService.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ExtraScreens.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ExtraScreens.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusBlockActivity.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusBlockActivity.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusScreen.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusBlockRules.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusBlockRules.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusServices.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusServices.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/HabitCounterScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/HabitCounterScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/HabitsScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/HabitsScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/MainActivity.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/MainActivity.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/TodayScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/TodayScreen.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/res/values/strings.xml" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/res/values/strings.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/res/xml/accessibility_service.xml" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/res/xml/accessibility_service.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/ActivityUsageTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/ActivityUsageTest.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/FocusBlockRulesTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/FocusBlockRulesTest.kt" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

@@ -107,5 +107,18 @@ class ActivityController {
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(rules.policy(owner(principal),id));
   }
 
+  @PutMapping("/devices/{id}/daily-limits/{app}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void setDailyLimit(@PathVariable UUID id, @PathVariable String app, @RequestBody @Valid ActivityRules.DailyLimit limit,
+                     Principal principal) {
+    rules.setDailyLimit(owner(principal),id,app,limit);
+  }
+
+  @DeleteMapping("/devices/{id}/daily-limits/{app}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void removeDailyLimit(@PathVariable UUID id, @PathVariable String app, Principal principal) {
+    rules.setDailyLimit(owner(principal),id,app,null);
+  }
+
   private UUID owner(Principal principal) { return UUID.fromString(principal.getName()); }
 }

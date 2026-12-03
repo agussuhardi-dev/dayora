@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -68,6 +70,8 @@ internal fun ActivityScreen(r: Repository) {
     val scope=rememberCoroutineScope()
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var searchLimits by rememberSaveable { mutableStateOf("") }
+    var editingLimit by remember { mutableStateOf<InstalledApp?>(null) }
     var days by rememberSaveable { mutableIntStateOf(1) }
     var permission by remember { mutableStateOf(usage.hasPermission()) }
     var refreshError by remember { mutableStateOf("") }
@@ -91,7 +95,16 @@ internal fun ActivityScreen(r: Repository) {
     }
     val cloudReport=cloud.data
     val rules=remember(policyChanges) { usage.rules() }
+    val deviceId=remember(r.owner) { usage.deviceId() }
+    val home=remember { r.context.homeAppPackage() }
+    val dailyLimits=remember(rules) { rules
+        .filter { it.optBoolean("enabled") && it.field("targetType")=="APP" && it.field("mode")=="DAILY_LIMIT" }
+        .groupBy { it.field("target").lowercase() } }
     val syncing=remember(changes) { usage.syncing() }
+    val reportsVisible=tab==0||tab==1
+
+    fun configuredLimit(app: InstalledApp, device: String): Int? = dailyLimits[app.packageName.lowercase()]
+        ?.filter { it.field("deviceId")==device }?.minOfOrNull { it.getInt("limitSeconds") }
 
     fun refresh() {
         scope.launch {
@@ -141,12 +154,12 @@ internal fun ActivityScreen(r: Repository) {
         }
         item {
             PrimaryTabRow(tab) {
-                listOf("This device","Account","Rules").forEachIndexed { index,label ->
+                listOf("This device","Account","Rules","Limits").forEachIndexed { index,label ->
                     Tab(selected=tab==index,onClick={tab=index},text={Text(label)})
                 }
             }
         }
-        if(tab!=2) item {
+        if(reportsVisible) item {
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 FilterChip(days==1,{days=1},{Text("Today")})
                 FilterChip(days==7,{days=7},{Text("Last 7 days")})
@@ -199,7 +212,7 @@ internal fun ActivityScreen(r: Repository) {
                 }
             }
         }
-        if(tab!=2){
+        if(reportsVisible){
             item{Text("Timeline",style=MaterialTheme.typography.titleLarge)}
             val rows=if(tab==0)localRows.take(moreRows) else accountRows
             items(rows,key={it.field("deviceId")+"|"+it.getString("id")}){ row ->
@@ -223,7 +236,7 @@ internal fun ActivityScreen(r: Repository) {
                     accountNext=page.field("nextCursor")
                 } },enabled=!action.busy){Text("Load more")}
             }
-        } else {
+        } else if(tab==2) {
             item{
                 GlassCard(Modifier.fillMaxWidth()){
                     Text("App blocking",style=MaterialTheme.typography.titleLarge)
@@ -249,9 +262,38 @@ internal fun ActivityScreen(r: Repository) {
                         })
                 }
             }
+        } else {
+            item {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Text("Daily app limits", style=MaterialTheme.typography.titleLarge)
+                    Text("Set how long each app can be used on this device. Limits apply outside Focus and reset at midnight in the time zone saved with the limit.",
+                        style=MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(searchLimits,{searchLimits=it},Modifier.fillMaxWidth(),singleLine=true,
+                        leadingIcon={Icon(Icons.Filled.Search,null)},label={Text("Find an app")})
+                }
+            }
+            val matchingApps=apps.values.filter {
+                blockableApp(it.packageName,r.context.packageName,home) &&
+                    (it.label.contains(searchLimits.trim(),true)||it.packageName.contains(searchLimits.trim(),true))
+            }.sortedWith(compareByDescending<InstalledApp> { it.packageName.lowercase() in dailyLimits }.thenBy { it.label.lowercase() })
+            if(matchingApps.isEmpty())item { Text("No matching apps.") }
+            items(matchingApps,key={it.packageName}) { app ->
+                val limit=configuredLimit(app,deviceId)
+                val accountLimit=configuredLimit(app,"")
+                Card(onClick={editingLimit=app},modifier=Modifier.fillMaxWidth()) {
+                    ListItem(headlineContent={Text(app.label)}, supportingContent={
+                        Text(listOfNotNull(limit?.let { "On this device · ${activityDuration(it * 1000L)}" },
+                            accountLimit?.let { "Account · ${activityDuration(it * 1000L)}" }).joinToString("  •  ")
+                            .ifEmpty { "No daily limit" })
+                    }, leadingContent={Icon(Icons.Filled.Timer,null)}, trailingContent={Icon(Icons.Filled.ChevronRight,null)})
+                }
+            }
         }
         if(refreshError.isNotBlank())item{Text(refreshError,color=MaterialTheme.colorScheme.error)}
         if(action.error.isNotBlank())item{Text(action.error,color=MaterialTheme.colorScheme.error)}
+    }
+    editingLimit?.let { app ->
+        DailyAppLimitEditor(app,configuredLimit(app,deviceId),configuredLimit(app,""),usage) { editingLimit=null }
     }
     if(confirmClear) DeleteConfirmation("Local Activity history",action.busy,{confirmClear=false}){
         action.run { usage.clearLocal();confirmClear=false }
@@ -266,6 +308,31 @@ internal fun ActivityScreen(r: Repository) {
         }
     }
     editing?.let { rule -> ActivityRuleEditor(r,rule,{editing=null}) }
+}
+
+@Composable
+private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: Int?, usage: ActivityUsage, close: () -> Unit) {
+    val action=rememberPageAction()
+    var minutes by rememberSaveable(app.packageName) { mutableStateOf(current?.let { ((it+59)/60).toString() }.orEmpty()) }
+    val parsed=minutes.toIntOrNull()
+    val valid=minutes.isBlank()||parsed in 1..1440
+    AlertDialog(
+        onDismissRequest={if(!action.busy)close()},
+        title={Text(app.label)},
+        text={
+            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(minutes,{minutes=it.filter(Char::isDigit).take(4)},Modifier.fillMaxWidth(),
+                    label={Text("Daily limit in minutes")},singleLine=true,enabled=!action.busy,isError=!valid,
+                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
+                    supportingText={Text("1–1440 minutes. Leave blank for no device limit.")})
+                if(accountLimit!=null)Text("The account rule of ${activityDuration(accountLimit * 1000L)} also applies on this device.")
+                if(action.error.isNotEmpty())Text(action.error,color=MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton={TextButton(close,enabled=!action.busy){Text("Cancel")}},
+        confirmButton={Button({action.run { usage.setDailyAppLimit(app.packageName,parsed);close() }},
+            enabled=valid&&!action.busy){Text(if(action.busy)"Saving…" else "Save limit")}},
+    )
 }
 
 @Composable private fun UsageRanking(totals:List<Pair<String,Long>>,title:String,label:(String)->String){

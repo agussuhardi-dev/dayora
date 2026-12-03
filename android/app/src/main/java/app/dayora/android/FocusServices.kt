@@ -5,8 +5,11 @@ import android.app.*
 import android.content.*
 import android.os.IBinder
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 import android.widget.Toast
 import android.os.Handler
@@ -14,6 +17,7 @@ import android.os.Looper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -27,6 +31,16 @@ private const val NOTIFICATION=42
 private const val PHASE_NOTIFICATION=43
 private fun focusPrefs(c:Context)=c.getSharedPreferences("focus",Context.MODE_PRIVATE)
 private fun hasFocusTimer(c:Context)=focusPrefs(c).contains("timerTitle")
+private const val BLOCK_REFRESH_INTERVAL_MS=5_000L
+
+internal suspend fun Repository.watchFocusForBlocking(stillVisible:()->Boolean = {true}) {
+ while(authenticated.value&&stillVisible()) {
+  try{withTimeoutOrNull(8_000){refreshFocus(minimumIntervalMillis=BLOCK_REFRESH_INTERVAL_MS)}}
+  catch(e:CancellationException){throw e}
+  catch(e:Exception){android.util.Log.d("DayoraFocus","Blocking focus refresh unavailable",e)}
+  delay(BLOCK_REFRESH_INTERVAL_MS)
+ }
+}
 
 @Suppress("DEPRECATION") // Own-app services remain queryable on Android O+.
 fun focusNotificationStatus(c:Context):String {
@@ -136,44 +150,80 @@ class FocusBlockerService:AccessibilityService(){
  private var sessionStarted=0L
  private val handler=Handler(Looper.getMainLooper())
  private val policyScope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+ private lateinit var repository:Repository
  private lateinit var usage:ActivityUsage
  private lateinit var blocking:ActivityBlocking
- private var policyJob:kotlinx.coroutines.Job?=null
+ private var policyJob:Job?=null
+ private var focusWatch:Job?=null
+ private var watchedPackage:String?=null
  private val recheck=Runnable{checkForeground()}
  private val preferenceListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
-  if(key=="blockedEnabled"||key=="blockedUntil"||key=="blocked")handler.post{checkForeground()}
+  if(key=="blockedEnabled"||key=="blockedUntil"||key=="blocked")scheduleForegroundCheck()
+ }
+ private val screenListener=object:BroadcastReceiver(){
+  override fun onReceive(context:Context,intent:Intent)=scheduleForegroundCheck()
  }
  override fun onServiceConnected(){
   super.onServiceConnected()
-  usage=Repository.get(applicationContext).activityUsage
+  if(::repository.isInitialized)return
+  repository=Repository.get(applicationContext)
+  usage=repository.activityUsage
   blocking=ActivityBlocking(this,usage)
   focusPrefs(this).registerOnSharedPreferenceChangeListener(preferenceListener)
-  policyScope.launch { usage.policyChanges.collect { checkForeground() } }
+  ContextCompat.registerReceiver(this,screenListener,IntentFilter().apply {
+   addAction(Intent.ACTION_SCREEN_ON)
+   addAction(Intent.ACTION_SCREEN_OFF)
+   addAction(Intent.ACTION_USER_PRESENT)
+  },ContextCompat.RECEIVER_NOT_EXPORTED)
+  policyScope.launch { usage.policyChanges.collect { scheduleForegroundCheck() } }
+  policyScope.launch { repository.authenticated.collect { scheduleForegroundCheck() } }
   try{PushSyncWorker.enqueue(this,false)}catch(e:Exception){android.util.Log.w("DayoraFocus","Initial sync enqueue failed",e)}
  }
  override fun onDestroy(){
   focusPrefs(this).unregisterOnSharedPreferenceChangeListener(preferenceListener)
+  if(::repository.isInitialized)unregisterReceiver(screenListener)
   handler.removeCallbacksAndMessages(null);policyScope.cancel();super.onDestroy()
  }
  override fun onAccessibilityEvent(event:AccessibilityEvent){
-  if(event.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED&&event.eventType!=AccessibilityEvent.TYPE_WINDOWS_CHANGED)return
-  val eventPackage=event.packageName?.toString().orEmpty()
-  if(eventPackage.isBlank())return
-  foregroundPackage=foregroundPackage(foregroundPackage,eventPackage)
-  if(foregroundPackage!=packageName&&sessionPackage!=foregroundPackage){
-   sessionPackage=foregroundPackage
-   sessionStarted=System.currentTimeMillis()
+  val eventPackage=event.packageName?.toString()
+  when(event.eventType){
+   AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> checkForeground(eventPackage)
+   AccessibilityEvent.TYPE_WINDOWS_CHANGED -> scheduleForegroundCheck()
+   AccessibilityEvent.TYPE_VIEW_SCROLLED -> if(!eventPackage.isNullOrBlank()&&eventPackage!=foregroundPackage)checkForeground(eventPackage)
   }
-  checkForeground()
  }
- private fun checkForeground(){
+ private fun scheduleForegroundCheck(){
+  handler.removeCallbacks(recheck)
+  handler.post(recheck)
+ }
+ @Suppress("DEPRECATION")
+ private fun activeWindowPackage():String? {
+  val root=rootInActiveWindow?:return null
+  return try{root.packageName?.toString()}finally{root.recycle()}
+ }
+ private fun screenAvailable()=getSystemService(PowerManager::class.java).isInteractive&&
+  !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+ private fun checkForeground(eventPackage:String?=null){
   if(!::blocking.isInitialized)return
   handler.removeCallbacks(recheck)
   policyJob?.cancel()
-  val pkg=foregroundPackage
-  val legacy=shouldBlockPackage(activeFocus(this),pkg,packageName,focusPrefs(this).getStringSet("blocked",emptySet()).orEmpty())
-  if(legacy){showBlockPage(pkg,null);return}
-  if(blocking.rulesFor(pkg).isEmpty())return
+  if(!repository.authenticated.value||!screenAvailable()){
+   foregroundPackage=""
+   watchFocus(null)
+   return
+  }
+  val pkg=observedForegroundPackage(activeWindowPackage(),eventPackage,foregroundPackage)
+  foregroundPackage=pkg
+  if(pkg.isNotBlank()&&pkg!=packageName&&sessionPackage!=pkg){
+   sessionPackage=pkg
+   sessionStarted=System.currentTimeMillis()
+  }
+  val selected=shouldBlockPackage(true,pkg,packageName,repository.blockedPackages())
+  val rules=blocking.rulesFor(pkg)
+  watchFocus(pkg.takeIf{selected||rules.any{it.optString("mode")=="FOCUS"}})
+  if(selected&&activeFocus(this)){showBlockPage(pkg,null);return}
+  if(rules.isEmpty())return
   val started=sessionStarted
   policyJob=policyScope.launch {
    val reason=try{blocking.reason(pkg,started)}catch(e:CancellationException){throw e}catch(e:Exception){
@@ -184,9 +234,27 @@ class FocusBlockerService:AccessibilityService(){
    else handler.postDelayed(recheck,1000)
   }
  }
+ private fun watchFocus(target:String?){
+  if(target==watchedPackage&&(target==null||focusWatch?.isActive==true))return
+  focusWatch?.cancel()
+  watchedPackage=target
+  focusWatch=target?.let { expected ->
+   policyScope.launch {
+    repository.watchFocusForBlocking {
+     val sameWindow=screenAvailable()&&observedForegroundPackage(activeWindowPackage(),null,foregroundPackage)==expected
+     // Retry the local block if Android left the same app visible after the previous launch.
+     if(!sameWindow||activeFocus(this@FocusBlockerService))scheduleForegroundCheck()
+     sameWindow
+    }
+   }
+  }
+ }
  private fun showBlockPage(expected:String,reason:String?){
-  val pkg=delayedBlockPackage(expected,foregroundPackage)?:return
-  val now=System.currentTimeMillis()
+  if(!screenAvailable())return
+  if((reason==null||reason==BLOCKED_DURING_FOCUS)&&!activeFocus(this))return
+  val pkg=observedForegroundPackage(activeWindowPackage(),null,foregroundPackage)
+  if(pkg!=expected)return
+  val now=SystemClock.elapsedRealtime()
   if(pkg==lastBlockedPackage&&now-lastBlockAt<500)return
   lastBlockedPackage=pkg;lastBlockAt=now
   policyScope.launch { usage.logBlocked(pkg) }

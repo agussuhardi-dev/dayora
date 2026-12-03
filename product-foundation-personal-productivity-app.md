@@ -5,7 +5,7 @@
 **Versi dokumen:** 0.2 — 22 November 2026.  
 **Tujuan:** Menyatukan visi produk, batas MVP, aturan domain, protokol sinkronisasi awal, dan kriteria penerimaan sebelum implementasi.
 
-Dokumen ini membedakan **keputusan awal yang direkomendasikan**, **fitur yang ditunda**, dan **keputusan yang membutuhkan persetujuan**. Belum ada klaim bahwa aplikasi atau fitur di bawah sudah tersedia.
+Dokumen ini mencatat **keputusan awal yang direkomendasikan**, **fitur yang ditunda**, dan **keputusan yang membutuhkan persetujuan** pada 22 November 2026. Platform dan kontrak yang berjalan saat ini tercatat di [status fitur Dayora](dayora-feature-status.md) dan [panduan API dan mobile](docs/api-and-mobile-architecture.md).
 
 ## 1. Ringkasan produk
 
@@ -422,7 +422,7 @@ Ekspor pengguna berguna untuk portabilitas. Backup database menyimpan state serv
 
 Roadmap ini adalah dokumen hidup. Setiap perubahan scope, prioritas platform, keputusan arsitektur, atau hasil diskusi yang mengubah rencana harus memperbarui bagian ini pada percakapan dan commit yang sama. Jangan menganggap diskusi sebagai keputusan sampai dicatat di tabel keputusan.
 
-### 12.1 Roadmap saat ini
+### 12.1 Roadmap awal per 22 November 2026
 
 | Fase | Target | Status | Syarat lanjut |
 | --- | --- | --- | --- |

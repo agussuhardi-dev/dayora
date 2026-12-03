@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 class FocusBlockActivity : ComponentActivity() {
@@ -38,6 +40,13 @@ class FocusBlockActivity : ComponentActivity() {
     @Composable private fun BlockedScreen() {
         var remaining by remember { mutableLongStateOf(focusRemaining(this)) }
         val totalDuration=remember { focusDuration(this@FocusBlockActivity).takeIf { it > 0 } ?: remaining.coerceAtLeast(1) }
+        LaunchedEffect(activityRule) {
+            if (activityRule == null || activityRule == BLOCKED_DURING_FOCUS) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    Repository.get(applicationContext).watchFocusForBlocking()
+                }
+            }
+        }
         LaunchedEffect(blockedPackage,activityRule) {
             if(activityRule==null){
                 while (activeFocus(this@FocusBlockActivity)) { remaining=focusRemaining(this@FocusBlockActivity); delay(1000) }
@@ -52,8 +61,8 @@ class FocusBlockActivity : ComponentActivity() {
         val app=remember(blockedPackage){runCatching{packageManager.getApplicationInfo(blockedPackage,0)}.getOrNull()}; val name=remember(app){app?.let{packageManager.getApplicationLabel(it).toString()}?:"This app"}; val icon=remember(app){app?.loadIcon(packageManager)}; val seconds=(remaining+999)/1000; BackHandler{goHome()}
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF21164D),Color(0xFF7561D8)))).safeDrawingPadding().padding(24.dp),contentAlignment=Alignment.Center) {
             Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(32.dp),colors=CardDefaults.cardColors(containerColor=Color.White.copy(alpha=.12f))) { Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Text("Stay focused",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=Color.White,modifier=Modifier.semantics{heading()}); Spacer(Modifier.height(22.dp))
-                Card(shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=Color.White.copy(alpha=.14f))) { Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){AppIcon(icon);Spacer(Modifier.width(14.dp));Column{Text(name,fontWeight=FontWeight.Bold,color=Color.White);Text(activityRule?:"Blocked during Focus",color=Color.White.copy(alpha=.75f))}} }
+                Text(if(activityRule==DAILY_USAGE_LIMIT_REACHED)"Daily limit reached" else "Stay focused",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=Color.White,modifier=Modifier.semantics{heading()}); Spacer(Modifier.height(22.dp))
+                Card(shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=Color.White.copy(alpha=.14f))) { Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){AppIcon(icon);Spacer(Modifier.width(14.dp));Column{Text(name,fontWeight=FontWeight.Bold,color=Color.White);Text(activityRule?:BLOCKED_DURING_FOCUS,color=Color.White.copy(alpha=.75f))}} }
                 Spacer(Modifier.height(24.dp))
                 if(activityRule==null){
                     CountdownRing(remaining,totalDuration)
@@ -61,7 +70,7 @@ class FocusBlockActivity : ComponentActivity() {
                     Text("remaining",color=Color.White.copy(alpha=.75f))
                     Spacer(Modifier.height(24.dp))
                 }
-                Button(onClick={startActivity(Intent(this@FocusBlockActivity,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP));finish()},Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp)){Text("Back to Dayora")}; TextButton(onClick={goHome()}){Text("Home screen",color=Color.White)}
+                Button(onClick={startActivity(Intent(this@FocusBlockActivity,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP));finish()},Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(16.dp)){Text("Back to Dayora")}; TextButton(onClick={goHome()}){Text("Home screen",color=Color.White)}
             }}
         }
     }

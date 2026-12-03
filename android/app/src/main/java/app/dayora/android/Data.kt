@@ -77,6 +77,8 @@ class Repository private constructor(val context:Context) {
   private set
  fun focusNowMs()=System.currentTimeMillis()+focusClockOffsetMs
  private val focusMutex=Mutex()
+ private var lastFocusFetchSession:JSONObject?=null
+ private var lastFocusFetchElapsed=0L
  private val focusScope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+Dispatchers.IO)
  @Volatile var isForeground=false
   private set
@@ -238,8 +240,17 @@ class Repository private constructor(val context:Context) {
   request("PUT","/api/push/token",JSONObject().put("token",actual).toString())
   pushPrefs.edit().putString("registeredToken",actual).putString("registeredOwner",owner).apply();pushStatus.value="Push enabled"
  }
- suspend fun refreshFocus(){
-  val updated=focusMutex.withLock{refreshFocusLocked()}
+ suspend fun refreshFocus(minimumIntervalMillis:Long=0){
+  val updated=focusMutex.withLock {
+   val current=session
+   if(current===lastFocusFetchSession&&SystemClock.elapsedRealtime()-lastFocusFetchElapsed<minimumIntervalMillis)return@withLock false
+   refreshFocusLocked().also {
+    if(session===current&&authenticated.value){
+     lastFocusFetchSession=current
+     lastFocusFetchElapsed=SystemClock.elapsedRealtime()
+    }
+   }
+  }
   if(updated)focusScope.launch{syncWear()}
  }
  private suspend fun refreshFocusLocked():Boolean{
@@ -257,8 +268,8 @@ class Repository private constructor(val context:Context) {
   val state="$account|${current?.toString().orEmpty()}"
   val firstOrChanged=appliedFocusState!=state
   if(firstOrChanged){
-   appliedFocusState=state
    if(current==null)FocusForegroundService.stop(context) else updateFocusService(current)
+   appliedFocusState=state
   }else if(current?.optString("state")=="RUNNING"){
    val end=focusDeadlineOnDevice(current)
    if(kotlin.math.abs(FocusForegroundService.deadline(context)-end)>1_000)updateFocusService(current)

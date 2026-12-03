@@ -166,6 +166,21 @@ internal class ActivityUsage(private val repository: Repository) {
         if (owner.isNotBlank() && repository.authenticated.value) refreshPolicyLocked(owner)
     }
 
+    suspend fun setDailyAppLimit(app: String, minutes: Int?) = mutex.withLock {
+        val owner = repository.owner
+        check(owner.isNotBlank() && repository.authenticated.value) { "Sign in to change daily limits." }
+        require(minutes == null || minutes in 1..1440)
+        val device = deviceId(owner)
+        refreshPolicyLocked(owner)
+        repository.csrf()
+        check(owner == repository.owner && repository.authenticated.value) { "The signed-in account changed." }
+        val path = "/api/activity/devices/$device/daily-limits/${android.net.Uri.encode(app)}"
+        if (minutes == null) repository.request("DELETE", path, focused = true)
+        else repository.request("PUT", path, JSONObject().put("limitSeconds", minutes * 60)
+            .put("timezone", ZoneId.systemDefault().id).toString(), focused = true)
+        fetchPolicy(owner)
+    }
+
     private suspend fun refreshPolicyLocked(owner: String) {
         try {
             fetchPolicy(owner)
