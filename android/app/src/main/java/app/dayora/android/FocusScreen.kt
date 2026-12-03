@@ -48,6 +48,11 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
 @Composable fun FocusScreen(r: Repository, openSessions: () -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val tick by r.changed.collectAsState()
+    val workspaceChanges by r.workspaceChanges.collectAsState()
+    var habits by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var habitCheckIn by remember { mutableStateOf<JSONObject?>(null) }
+    var habitError by remember { mutableStateOf("") }
+    var checkingIn by remember { mutableStateOf(false) }
     var sessions by remember { mutableStateOf(emptyList<JSONObject>()) }
     var tasks by remember { mutableStateOf(emptyList<JSONObject>()) }
     var workspaces by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -62,6 +67,8 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     var shortBreakMinutes by rememberSaveable { mutableIntStateOf(5) }
     var longBreakMinutes by rememberSaveable { mutableIntStateOf(15) }
     var taskId by rememberSaveable { mutableStateOf("") }
+    var habitId by rememberSaveable { mutableStateOf("") }
+    var activityChanged by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var picking by rememberSaveable { mutableStateOf(false) }
     var choosingEndTime by rememberSaveable { mutableStateOf(false) }
@@ -97,7 +104,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     LaunchedEffect(latest?.optString("id"),latest?.optString("state")) {
         latest?.optString("mode")?.takeIf{it=="NORMAL"||it=="POMODORO"}?.let{mode=it}
     }
-    val nextPhase = latest?.takeIf { active == null && it.optString("state") == "COMPLETED" && it.optString("mode") == "POMODORO" }
+    val nextPhase = latest?.takeIf { !activityChanged && active == null && it.optString("state") == "COMPLETED" && it.optString("mode") == "POMODORO" && it.optString("workspaceId") == workspaceId }
     val runningSinceMs = if (active?.optString("state") == "RUNNING") runCatching { Instant.parse(active.getString("runningSince")).toEpochMilli() }.getOrNull() else null
     LaunchedEffect(active?.optString("state"), runningSinceMs) {
         while (true) {
@@ -108,6 +115,30 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             delay(1000L - Math.floorMod(now - (runningSinceMs ?: 0L), 1000L))
         }
     }
+    LaunchedEffect(workspaceId, online) {
+        habits = emptyList()
+        habitCheckIn = null
+        habitError = ""
+    }
+    LaunchedEffect(workspaceId, online, workspaceChanges) {
+        if (workspaceId.isBlank() || !online) return@LaunchedEffect
+        try {
+            habits = r.getRecords("/api/workspaces/$workspaceId/habits").filter { !it.optBoolean("archived") }
+            if (habits.none { it.optString("id") == habitId }) habitId = ""
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            habitError = "Could not load habits. Refresh to retry."
+        }
+    }
+    LaunchedEffect(workspaceId, online, workspaceChanges, latest?.optString("id"), latest?.optString("state")) {
+        if (workspaceId.isBlank() || !online) return@LaunchedEffect
+        try {
+            habitCheckIn = r.getRecord("/api/focus/habit-check-in?workspaceId=$workspaceId").optJSONObject("checkIn")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            habitError = "Could not load the habit check-in. Refresh to retry."
+        }
+    }
     fun request(path: String, body: JSONObject = JSONObject()) {
         if (path == "/api/focus" && android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         if (busy || !online) return
@@ -116,6 +147,8 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         scope.launch {
             try {
                 r.focusAction(path, body)
+                if (path == "/api/focus") activityChanged = false
+                if (path.endsWith("/complete")) r.invalidateWorkspace()
                 playDayoraSound(context, if (path.endsWith("/complete") || path.endsWith("/next")) R.raw.dayora_phase else R.raw.dayora_switch)
             }
             catch (e: Exception) {
@@ -137,8 +170,10 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     }
     val workspaceTasks = tasks.filter { it.optString("workspaceId") == workspaceId }
     val selectedTask = workspaceTasks.firstOrNull { isEligibleFocusTask(it, taskId) }
+    val selectedHabit = habits.firstOrNull { it.optString("workspaceId") == workspaceId && it.optString("id") == habitId }
     fun startPayload(): JSONObject = JSONObject().put("mode", mode).put("workspaceId", workspaceId).apply {
-        selectedTask?.optString("id")?.takeIf{it.isNotBlank()}?.let{put("taskId",it)}
+        if (selectedHabit != null) put("habitId", selectedHabit.getString("id"))
+        else selectedTask?.optString("id")?.takeIf{it.isNotBlank()}?.let{put("taskId",it)}
         if(mode=="POMODORO"){
             put("focusDurationMinutes",minutes)
             put("shortBreakDurationMinutes",shortBreakMinutes)
@@ -185,10 +220,13 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                                 Text(displayedSession?.optString("state") ?: "READY", Modifier.padding(horizontal = 12.dp, vertical = 5.dp), color = accent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             }
                             Text(formatFocusCounter(display, normal), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            val taskTitle = active?.optString("taskId")?.let { id -> tasks.firstOrNull { it.optString("id") == id }?.optString("title") } ?: selectedTask?.optString("title")
+                            val activityTitle = if (active == null) selectedHabit?.optString("name") ?: selectedTask?.optString("title")
+                            else if (!active.isNull("habitId")) {
+                                habits.firstOrNull { it.optString("id") == active.optString("habitId") }?.optString("name") ?: "Habit"
+                            } else tasks.firstOrNull { it.optString("id") == active.optString("taskId") }?.optString("title")
                             if (active == null) TextButton({ picking = true }, enabled = !busy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                                Text(taskTitle ?: "Choose task", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                            } else if (taskTitle != null) Text(taskTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                                Text(activityTitle ?: "Choose activity", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                            } else if (activityTitle != null) Text(activityTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -203,6 +241,34 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                     }
                 }
             }
+            habitCheckIn?.let { candidate ->
+                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(candidate.optString("name"), fontWeight = FontWeight.SemiBold)
+                            Text(candidate.optString("date"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (candidate.optBoolean("checkedIn")) Text("Checked in")
+                        else OutlinedButton(enabled = online && !checkingIn, onClick = {
+                            val selectedWorkspace = workspaceId
+                            checkingIn = true
+                            habitError = ""
+                            scope.launch {
+                                try {
+                                    r.workspaceMutation("POST", "/api/focus/${candidate.getString("sessionId")}/habit-check-in", JSONObject())
+                                    if (workspaceId == selectedWorkspace && habitCheckIn === candidate) {
+                                        habitCheckIn = JSONObject(candidate.toString()).put("checkedIn", true)
+                                    }
+                                } catch (e: Exception) {
+                                    if (e is CancellationException) throw e
+                                    habitError = "Could not check in this habit. Try again."
+                                } finally { checkingIn = false }
+                            }
+                        }) { Text("Check in habit") }
+                    }
+                }
+            }
+            if (habitError.isNotEmpty()) Text(habitError, color = MaterialTheme.colorScheme.error)
             val enabled = online && loaded && !busy && error.isEmpty()
             Surface(
                 Modifier.fillMaxWidth(),
@@ -262,11 +328,22 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     } }
 
     if (picking) GlassDialog({ picking = false }) {
-        Text("Choose task", style = MaterialTheme.typography.headlineSmall)
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search tasks") }, singleLine = true)
-        TextButton({ taskId = ""; picking = false }) { Text("No task") }
-        workspaceTasks.filter { isEligibleFocusTask(it, it.optString("id")) && it.optString("title").contains(query, true) }.forEach { task ->
-            Surface(onClick = { taskId = task.optString("id"); picking = false }, color = MaterialTheme.colorScheme.surface.copy(.45f), shape = RoundedCornerShape(16.dp)) { Text(task.optString("title"), Modifier.fillMaxWidth().padding(16.dp)) }
+        Text("Choose activity", style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Search tasks or habits") }, singleLine = true)
+        TextButton({ taskId = ""; habitId = ""; activityChanged = true; picking = false }) { Text("No activity") }
+        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            workspaceTasks.filter { isEligibleFocusTask(it, it.optString("id")) && it.optString("title").contains(query, true) }.forEach { task ->
+                Surface(onClick = { taskId = task.getString("id"); habitId = ""; activityChanged = true; picking = false },
+                    color = MaterialTheme.colorScheme.surface.copy(.45f), shape = RoundedCornerShape(16.dp)) {
+                    ListItem(headlineContent = { Text(task.optString("title")) }, supportingContent = { Text("Task") })
+                }
+            }
+            habits.filter { it.optString("name").contains(query, true) }.forEach { habit ->
+                Surface(onClick = { habitId = habit.getString("id"); taskId = ""; activityChanged = true; picking = false },
+                    color = MaterialTheme.colorScheme.surface.copy(.45f), shape = RoundedCornerShape(16.dp)) {
+                    ListItem(headlineContent = { Text(habit.optString("name")) }, supportingContent = { Text("Habit") })
+                }
+            }
         }
         TextButton({ picking = false }, Modifier.align(Alignment.End)) { Text("Close") }
     }

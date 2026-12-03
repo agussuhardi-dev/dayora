@@ -33,14 +33,14 @@ describe('Focus ring progress', () => {
   });
   it('adopts a remote pause and stop during the fallback refresh', () => {
     const page=Object.create(FocusPage.prototype) as FocusPage;
-    const running:Focus={id:'remote',state:'RUNNING',mode:'NORMAL',durationSeconds:86400,activeDurationSeconds:0,runningSince:new Date(0).toISOString()};
+    const running:Focus={id:'remote',workspaceId:'work',state:'RUNNING',mode:'NORMAL',durationSeconds:86400,activeDurationSeconds:0,runningSince:new Date(0).toISOString()};
     const paused:Focus={...running,state:'PAUSED',activeDurationSeconds:45,runningSince:null};
     const finished:Focus={...paused,state:'COMPLETED'};
     const focusStatus=vi.fn()
       .mockReturnValueOnce(of({current:paused,latest:paused,epochMillis:60_000}))
       .mockReturnValueOnce(of({current:null,latest:finished,epochMillis:70_000}));
     Object.assign(page,{
-      api:{online:()=>true,focusStatus},workspace:{accountId:()=> 'account'},destroyRef:{onDestroy:()=>()=>{}},
+      api:{online:()=>true,focusStatus},workspace:{accountId:()=> 'account',selectedId:()=> 'work'},destroyRef:{onDestroy:()=>()=>{}},
       recoveryGeneration:0,session:signal(running),mode:signal('NORMAL'),now:signal(0),notice:signal(''),
       busy:signal(false),loading:signal(false),recovered:signal(true),loadHistory:vi.fn(),taskDisplay:()=>'',
     });

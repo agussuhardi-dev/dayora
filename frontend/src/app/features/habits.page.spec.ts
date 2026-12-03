@@ -19,6 +19,18 @@ describe('HabitsPage',()=>{
     expect(page.habits()).toEqual([habit]);expect(page.details()['h1'].streak).toBe(3);
     expect(api.habitLogs).toHaveBeenCalledWith('w1','h1',page.fromDate(),page.date);
   });
+  it('counts only active habits scheduled for the selected date',()=>{
+    page.date='2026-12-03';
+    const monday:Habit={...habit,id:'monday',frequency:'WEEKLY',weekdays:'1'};
+    const thursday:Habit={...habit,id:'thursday',frequency:'WEEKLY',weekdays:'4'};
+    const archived={...habit,id:'archived',archived:true};
+    page.habits.set([monday,archived,habit,thursday]);
+    page.details.set({h1:{streak:1,logs:[{habitId:'h1',date:page.date,createdAt:''}]}});
+    expect(page.scheduledProgress()).toEqual({total:2,done:1});
+    expect(page.visibleHabits()).toEqual([habit,thursday,monday]);
+    page.showArchived.set(true);
+    expect(page.visibleHabits().at(-1)).toEqual(archived);
+  });
   it('creates daily habits with null weekdays; validates weekly schedule',async()=>{
     page.name=' Read ';await page.save();expect(api.createHabit).toHaveBeenCalledWith('w1',expect.objectContaining({name:'Read',weekdays:null}));
     page.name='Read';page.frequency='WEEKLY';await page.save();expect(api.createHabit).toHaveBeenCalledTimes(1);

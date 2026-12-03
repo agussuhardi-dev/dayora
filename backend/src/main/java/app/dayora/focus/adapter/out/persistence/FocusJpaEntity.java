@@ -12,6 +12,7 @@ class FocusJpaEntity {
   @Column(name="owner_id", nullable=false) UUID ownerId;
   @Column(name="workspace_id", nullable=false) UUID workspaceId;
   @Column(name="task_id") UUID taskId;
+  @Column(name="habit_id") UUID habitId;
   @Enumerated(EnumType.STRING) @Column(nullable=false, length=20) FocusSession.State state;
   @Enumerated(EnumType.STRING) @Column(nullable=false, length=20) FocusSession.Mode mode;
   @Enumerated(EnumType.STRING) @Column(nullable=false, length=20) FocusSession.Phase phase;
@@ -27,6 +28,6 @@ class FocusJpaEntity {
   @Column(name="ended_at") Instant endedAt;
   protected FocusJpaEntity() {}
   FocusJpaEntity(FocusSession s) { id=s.id(); apply(s); }
-  void apply(FocusSession s) { ownerId=s.ownerId(); workspaceId=s.workspaceId(); taskId=s.taskId(); state=s.state(); mode=s.mode(); phase=s.phase(); completedFocusCount=s.completedFocusCount(); durationSeconds=s.durationSeconds(); activeDurationSeconds=s.activeDurationSeconds(); focusDurationMinutes=s.focusDurationMinutes(); shortBreakDurationMinutes=s.shortBreakDurationMinutes(); longBreakDurationMinutes=s.longBreakDurationMinutes(); cyclesBeforeLongBreak=s.cyclesBeforeLongBreak(); startedAt=s.startedAt(); runningSince=s.runningSince(); endedAt=s.endedAt(); }
-  FocusSession toDomain() { return new FocusSession(id,ownerId,workspaceId,taskId,state,mode,phase,completedFocusCount,durationSeconds,activeDurationSeconds,focusDurationMinutes,shortBreakDurationMinutes,longBreakDurationMinutes,cyclesBeforeLongBreak,startedAt,runningSince,endedAt); }
+  void apply(FocusSession s) { ownerId=s.ownerId(); workspaceId=s.workspaceId(); taskId=s.taskId(); habitId=s.habitId(); state=s.state(); mode=s.mode(); phase=s.phase(); completedFocusCount=s.completedFocusCount(); durationSeconds=s.durationSeconds(); activeDurationSeconds=s.activeDurationSeconds(); focusDurationMinutes=s.focusDurationMinutes(); shortBreakDurationMinutes=s.shortBreakDurationMinutes(); longBreakDurationMinutes=s.longBreakDurationMinutes(); cyclesBeforeLongBreak=s.cyclesBeforeLongBreak(); startedAt=s.startedAt(); runningSince=s.runningSince(); endedAt=s.endedAt(); }
+  FocusSession toDomain() { return new FocusSession(id,ownerId,workspaceId,taskId,habitId,state,mode,phase,completedFocusCount,durationSeconds,activeDurationSeconds,focusDurationMinutes,shortBreakDurationMinutes,longBreakDurationMinutes,cyclesBeforeLongBreak,startedAt,runningSince,endedAt); }
 }

@@ -10,11 +10,12 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatIconModule } from '@angular/material/icon';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { Api, AnalyticsDay, AnalyticsSummary } from '../api';
 import { WorkspaceService } from '../workspace.service';
 
 @Component({
-  selector:'app-analytics',imports:[RouterLink, FormsModule, MatButtonModule, MatNativeDateModule, MatDatepickerModule, MatFormFieldModule, MatInputModule, MatIconModule],
+  selector:'app-analytics',imports:[RouterLink, FormsModule, MatButtonModule, MatNativeDateModule, MatDatepickerModule, MatFormFieldModule, MatInputModule, MatIconModule, MatPaginatorModule],
   template:`<section class="workspace-feature">
     <header class="feature-heading">
       <div><p class="feature-context">{{workspaceName()}}</p><h1>Analytics</h1></div>
@@ -64,12 +65,15 @@ import { WorkspaceService } from '../workspace.service';
         } @else { <div class="feature-empty"><mat-icon>bar_chart</mat-icon><p>No time tracked in this period.</p></div> }
       </section>
       <div class="report feature-panel" tabindex="0" aria-label="Daily activity table"><table><caption>Daily activity</caption>
-        <thead><tr><th scope="col">Date</th><th scope="col">Focus (s)</th><th scope="col">Manual (s)</th><th scope="col">Sessions</th><th scope="col">Tasks</th><th scope="col">Habit check-ins</th></tr></thead>
-        <tbody>@for(day of daily();track day.date){
-          <tr><th scope="row">{{day.date}}</th><td>{{day.focusSeconds}}</td><td>{{day.manualSeconds}}</td>
+        <thead><tr><th scope="col">Date</th><th scope="col">Focus time</th><th scope="col">Manual time</th><th scope="col">Sessions</th><th scope="col">Tasks</th><th scope="col">Habit check-ins</th></tr></thead>
+        <tbody>@for(day of visibleDays();track day.date){
+          <tr><th scope="row">{{day.date}}</th><td>{{duration(day.focusSeconds)}}</td><td>{{duration(day.manualSeconds)}}</td>
             <td>{{day.completedSessions}}</td><td>{{day.completedTasks}}</td><td>{{day.completedHabits}}</td></tr>
         }</tbody>
       </table></div>
+      <mat-paginator aria-label="Daily activity pagination" [length]="daily().length"
+        [pageIndex]="pageIndex()" [pageSize]="pageSize()" [pageSizeOptions]="[10, 25, 50]"
+        (page)="changePage($event)"></mat-paginator>
     }
   </section>`,
   styles:[`
@@ -96,6 +100,13 @@ export class AnalyticsPage {
   to:Date|null=this.today;
   timezone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   daily=signal<AnalyticsDay[]>([]);
+  newestFirst=computed(()=>[...this.daily()].sort((a,b)=>b.date.localeCompare(a.date)));
+  pageIndex=signal(0);
+  pageSize=signal(10);
+  visibleDays=computed(()=>{
+    const start=this.pageIndex()*this.pageSize();
+    return this.newestFirst().slice(start,start+this.pageSize());
+  });
   chart=computed(()=>{
     const days=this.daily(), size=Math.max(1,Math.ceil(days.length/24));
     const buckets:{start:string;end:string;focus:number;manual:number}[]=[];
@@ -115,8 +126,13 @@ export class AnalyticsPage {
      effect(()=>{const id=workspace.selectedId(); untracked(()=>{++this.request;this.summary.set(null);this.daily.set([]);this.error.set('');this.loading.set(false);if(id)void this.load(id);});}); }
   workspaceName(){return this.workspace.workspaces().find(w=>w.id===this.workspace.selectedId())?.name||'No workspace selected';}
   refresh(){const id=this.workspace.selectedId();if(id)void this.load(id);}
+  changePage(event:PageEvent){
+    this.pageIndex.set(event.pageIndex);
+    this.pageSize.set(event.pageSize);
+  }
   async load(id:string){
     const request=++this.request;
+    this.pageIndex.set(0);
     this.summary.set(null);this.daily.set([]);this.error.set('');
     const from=this.dateParam(this.from), to=this.dateParam(this.to);
     if(!from||!to||to<from||(Date.parse(to)-Date.parse(from))/86400000>365){this.loading.set(false);this.error.set('Choose a date range of 1–366 days.');return;}
@@ -134,10 +150,15 @@ export class AnalyticsPage {
     catch{if(request===this.request)this.error.set('Could not load analytics. Try again.');}
     finally{if(request===this.request)this.loading.set(false);}
   }
-  duration(seconds:number){
-    const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60;
-    if(hours)return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
-    return minutes ? `${minutes}m` : `${seconds}s`;
+  duration(totalSeconds:number){
+    const hours=Math.floor(totalSeconds/3600);
+    const minutes=Math.floor(totalSeconds/60)%60;
+    const seconds=totalSeconds%60;
+    const parts:string[]=[];
+    if(hours)parts.push(`${hours}h`);
+    if(minutes)parts.push(`${minutes}m`);
+    if(seconds||!parts.length)parts.push(`${seconds}s`);
+    return parts.join(' ');
   }
   private dateParam(date:Date|null){
     if(!date||!Number.isFinite(date.getTime()))return '';

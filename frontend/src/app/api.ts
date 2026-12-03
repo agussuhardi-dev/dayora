@@ -13,7 +13,8 @@ export interface TaskStatus { id:string; workspaceId:string; name:string; catego
 export interface Project { id:string; workspaceId:string; name:string; color?:string; archived:boolean; revision:number; totalTasks:number; completedTasks:number }
 export interface Task { id:string; workspaceId?:string; projectId?:string; statusId?:string; status?:'TODO'|'IN_PROGRESS'|'DONE'|'CANCELED'|TaskStatus; title:string; notes?:string; priority?:string; dueDate?:string; completedAt?:string; revision:number }
 export interface Event { id:string; workspaceId?:string; taskId?:string|null; projectId?:string|null; kind?:'EVENT'|'TIME_BLOCK'; title:string; startsAt:string; endsAt:string; timezone:string; category?:string; color?:string; revision:number }
-export interface Focus { id:string; workspaceId?:string; state:string; durationSeconds:number; activeDurationSeconds:number; runningSince:string|null; taskId?:string|null; mode?:'NORMAL'|'POMODORO'; phase?:'FOCUS'|'SHORT_BREAK'|'LONG_BREAK'; completedFocusCount?:number; focusDurationMinutes?:number; shortBreakDurationMinutes?:number; longBreakDurationMinutes?:number; cyclesBeforeLongBreak?:number }
+export interface Focus { id:string; workspaceId?:string; state:string; durationSeconds:number; activeDurationSeconds:number; runningSince:string|null; taskId?:string|null; habitId?:string|null; mode?:'NORMAL'|'POMODORO'; phase?:'FOCUS'|'SHORT_BREAK'|'LONG_BREAK'; completedFocusCount?:number; focusDurationMinutes?:number; shortBreakDurationMinutes?:number; longBreakDurationMinutes?:number; cyclesBeforeLongBreak?:number }
+export interface FocusHabitCheckIn { sessionId:string; habitId:string; name:string; date:string; checkedIn:boolean }
 export interface Note { id:string; workspaceId?:string; title:string; body:string; bodyFormat?:NoteFormat; revision:number }
 export type NoteFormat = 'PLAIN_TEXT' | 'MARKDOWN';
 export interface AnalyticsSummary { focusSeconds:number; completedSessions:number; completedTasks:number; completedHabits:number; manualSeconds:number }
@@ -89,7 +90,13 @@ export interface HabitLog { habitId:string; date:string; createdAt:string }
   createEvent(v:Partial<Event>){ return this.http.post<Event>('/api/calendar',v); }
   updateEvent(e:Event){ return this.http.put<Event>(`/api/calendar/${e.id}?baseRevision=${e.revision}`,e); }
   deleteEvent(e:Event){ return this.http.delete(`/api/calendar/${e.id}?baseRevision=${e.revision}`); }
-  startFocus(durationSeconds:number,taskId?:string,mode:'NORMAL'|'POMODORO'='NORMAL',config?:Pick<Focus,'focusDurationMinutes'|'shortBreakDurationMinutes'|'longBreakDurationMinutes'|'cyclesBeforeLongBreak'>,workspaceId?:string){ return this.http.post<Focus>('/api/focus',{mode, ...(workspaceId ? {workspaceId}:{}), ...(taskId ? {taskId}:{}), ...(mode==='NORMAL' ? {durationSeconds}: config)}); }
+  startFocus(durationSeconds:number,taskId?:string,mode:'NORMAL'|'POMODORO'='NORMAL',config?:Pick<Focus,'focusDurationMinutes'|'shortBreakDurationMinutes'|'longBreakDurationMinutes'|'cyclesBeforeLongBreak'>,workspaceId?:string,habitId?:string){ return this.http.post<Focus>('/api/focus',{mode, ...(workspaceId ? {workspaceId}:{}), ...(taskId ? {taskId}:{}), ...(habitId ? {habitId}:{}), ...(mode==='NORMAL' ? {durationSeconds}: config)}); }
+  focusHabitCheckIn(workspaceId:string){
+    return this.http.get<{checkIn:FocusHabitCheckIn|null}>('/api/focus/habit-check-in',{params:{workspaceId}});
+  }
+  checkInFocusHabit(sessionId:string){
+    return this.http.post<FocusHabitCheckIn>(`/api/focus/${encodeURIComponent(sessionId)}/habit-check-in`,{});
+  }
   focusAction(id:string,action:'pause'|'resume'|'complete'|'cancel'){ return this.http.post<Focus>(`/api/focus/${id}/${action}`,{}); }
   nextFocus(id:string){ return this.http.post<Focus>(`/api/focus/${id}/next`,{}); }
   focus(id:string){ return this.http.get<Focus>(`/api/focus/${id}`); }

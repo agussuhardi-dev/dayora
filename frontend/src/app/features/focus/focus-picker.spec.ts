@@ -29,4 +29,21 @@ describe('Focus task picker', () => {
     await page.createTask();
     expect(page.taskId).toBe('new');expect(page.taskQuery).toBe('New task');expect(page.taskCreateOpen).toBe(false);
   });
+  it('switches between an active habit and a task', () => {
+    const page = Object.create(FocusPage.prototype) as FocusPage;
+    Object.assign(page, {workspace:{matches:()=>true},taskDisplay:()=> 'Task',taskId:'task',habitId:'',taskQuery:''});
+    page.tasks=signal<Task[]>([{id:'task',title:'Task',revision:1,status:'IN_PROGRESS'}]);
+    page.habits=signal([
+      {id:'read',name:'Read',workspaceId:'work',color:null,frequency:'DAILY',weekdays:null,archived:false,revision:1,createdAt:'',updatedAt:''},
+      {id:'archived',name:'Old reading habit',workspaceId:'work',color:null,frequency:'DAILY',weekdays:null,archived:true,revision:1,createdAt:'',updatedAt:''},
+    ]);
+    page.selectActivity('habit:archived');
+    expect(page.taskId).toBe('task');
+    page.selectActivity('habit:read');
+    expect(page.habitId).toBe('read');
+    expect(page.taskId).toBe('');
+    page.selectActivity('task');
+    expect(page.habitId).toBe('');
+    expect(page.taskId).toBe('task');
+  });
 });

@@ -36,8 +36,16 @@ public class FocusService {
   }
 
   public FocusSession start(UUID owner, UUID workspace, UUID task, FocusSession.Mode mode, Long duration, Integer focus, Integer shortBreak, Integer longBreak, Integer cycles) {
+    return start(owner, workspace, task, null, mode, duration, focus, shortBreak, longBreak, cycles);
+  }
+
+  public FocusSession start(UUID owner, UUID workspace, UUID task, UUID habit, FocusSession.Mode mode,
+                            Long duration, Integer focus, Integer shortBreak, Integer longBreak, Integer cycles) {
     events.lock(owner); workspace=workspaces.resolve(owner,workspace); if(task!=null && !repository.ownsTask(owner,task)) throw new NotFound();
     if (task != null && !repository.taskInWorkspace(owner,task,workspace)) throw new IllegalArgumentException("task unavailable in workspace");
+    if (habit != null && (task != null || !repository.activeHabit(owner, workspace, habit))) {
+      throw new IllegalArgumentException("select an active habit in the workspace or a task");
+    }
     if (duration != null && (duration < 1 || duration > 86400)) throw new IllegalArgumentException("Duration must be 1–86400 seconds");
     int focusMinutes = focus == null ? 25 : focus;
     int shortBreakMinutes = shortBreak == null ? 5 : shortBreak;
@@ -47,7 +55,7 @@ public class FocusService {
     if (focusMinutes < 1 || focusMinutes > 1440 || shortBreakMinutes < 1 || shortBreakMinutes > 1440 || longBreakMinutes < 1 || longBreakMinutes > 1440) throw new IllegalArgumentException("Pomodoro durations must be 1–1440 minutes");
     if (current(owner).isPresent()) throw new FocusSession.Conflict();
     long seconds = mode == FocusSession.Mode.POMODORO ? focusMinutes * 60L : duration == null ? 86400 : duration;
-    return save(FocusSession.start(owner, workspace, task, mode == null ? FocusSession.Mode.NORMAL : mode, seconds, focusMinutes, shortBreakMinutes, longBreakMinutes, cycleCount, Instant.now()));
+    return save(FocusSession.start(owner, workspace, task, habit, mode == null ? FocusSession.Mode.NORMAL : mode, seconds, focusMinutes, shortBreakMinutes, longBreakMinutes, cycleCount, Instant.now()));
   }
 
   public FocusSession get(UUID owner, UUID id) { events.lock(owner); return settle(repository.lock(owner, id).orElseThrow(NotFound::new)); }
@@ -114,7 +122,7 @@ public class FocusService {
         ? (earnedLongBreak ? FocusSession.Phase.LONG_BREAK : FocusSession.Phase.SHORT_BREAK)
         : FocusSession.Phase.FOCUS;
     long duration = 60L * (phase == FocusSession.Phase.FOCUS ? previous.focusDurationMinutes() : phase == FocusSession.Phase.SHORT_BREAK ? previous.shortBreakDurationMinutes() : previous.longBreakDurationMinutes());
-    return save(new FocusSession(UUID.randomUUID(), previous.ownerId(), previous.workspaceId(), previous.taskId(), FocusSession.State.RUNNING,
+    return save(new FocusSession(UUID.randomUUID(), previous.ownerId(), previous.workspaceId(), previous.taskId(), previous.habitId(), FocusSession.State.RUNNING,
         previous.mode(), phase, previous.completedFocusCount(), duration, 0, previous.focusDurationMinutes(), previous.shortBreakDurationMinutes(), previous.longBreakDurationMinutes(), previous.cyclesBeforeLongBreak(), now, now, null));
   }
 

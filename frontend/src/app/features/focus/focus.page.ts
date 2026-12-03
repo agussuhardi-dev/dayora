@@ -5,7 +5,7 @@ import { Subscription } from 'rxjs';
 import { TaskStore } from '../../task-store.service';
 import { FormsModule } from '@angular/forms';
 import { finalize, timeout } from 'rxjs';
-import { Api, Focus, Task } from '../../api';
+import { Api, Focus, FocusHabitCheckIn, Habit, Task } from '../../api';
 import { InvalidationService } from '../../invalidation.service';
 import { SettingsService } from '../../settings.service';
 import { WorkspaceService } from '../../workspace.service';
@@ -28,14 +28,50 @@ import { PushService } from '../../push.service';
 @for (setting of durationSettings; track setting.key) { <div class="duration-card"><span [id]="setting.key+'-label'">{{setting.label}}</span><div class="stepper"><button type="button" [attr.aria-label]="'Decrease '+setting.label" (click)="adjustDuration(setting.key,-1)" [disabled]="active()||busy()||loading()||this[setting.key]<=1">−</button><div><input type="text" inputmode="numeric" [attr.aria-labelledby]="setting.key+'-label'" [attr.aria-describedby]="setting.key+'-unit'" [ngModel]="this[setting.key]" (ngModelChange)="setDuration(setting.key,$event)" [disabled]="active()||busy()||loading()"><small [id]="setting.key+'-unit'"> min</small></div><button type="button" [attr.aria-label]="'Increase '+setting.label" (click)="adjustDuration(setting.key,1)" [disabled]="active()||busy()||loading()||this[setting.key]>=1440">+</button></div></div> }
 </div>@if (!validDurations()) { <p role="alert">Use whole minutes from 1 to 1440.</p> }
 <p role="status">{{notice()}}</p><div class="timer-actions"><button type="button" class="secondary" (click)="settingsOpen=false">Cancel</button><button type="button" class="primary" (click)="confirmPomodoro()" [disabled]="unavailable()||!validDurations()">Start Pomodoro</button></div></div></div> }
-@if (!active()) { <div class="task-picker"><label for="focus-task">Task</label><input id="focus-task" type="text" matInput [value]="taskQuery" [matAutocomplete]="taskOptions" (input)="searchTasks($any($event.target).value)" placeholder="No task" autocomplete="off"><mat-icon aria-hidden="true">search</mat-icon><mat-autocomplete class="focus-task-panel" #taskOptions="matAutocomplete" [displayWith]="taskDisplay" (optionSelected)="selectTask($event.option.value)"><mat-option [value]="''"><span>No task</span>@if (!taskId) {<mat-icon aria-hidden="true">check</mat-icon>}</mat-option><mat-option [value]="'__create__'"><span>Create task</span><mat-icon aria-hidden="true">add</mat-icon></mat-option>@for(t of filteredTasks();track t.id){<mat-option [value]="t.id" [disabled]="!canFocus(t)"><span class="task-option"><span>{{t.title}}</span><small [attr.data-status]="taskStatus(t)">{{statusLabel(t)}}</small></span>@if (taskId===t.id) {<mat-icon aria-hidden="true">check</mat-icon>}</mat-option>}</mat-autocomplete>@if(!pickerTasks().length){<p class="task-empty">No unfinished tasks.</p>}</div> }
+@if (!active()) {
+  <div class="task-picker">
+    <label for="focus-task">Activity</label>
+    <input id="focus-task" type="text" matInput [value]="taskQuery" [matAutocomplete]="taskOptions"
+      (input)="searchTasks($any($event.target).value)" placeholder="Search tasks or habits" autocomplete="off">
+    <mat-icon aria-hidden="true">search</mat-icon>
+    <mat-autocomplete class="focus-task-panel" #taskOptions="matAutocomplete" [displayWith]="activityDisplay" (optionSelected)="selectActivity($event.option.value)">
+      <mat-option value="">No activity</mat-option>
+      <mat-optgroup label="Tasks">
+        <mat-option value="__create__">Create task</mat-option>
+        @for(t of filteredTasks();track t.id){
+          <mat-option [value]="t.id" [disabled]="!canFocus(t)">
+            <span class="task-option"><span>{{t.title}}</span><small [attr.data-status]="taskStatus(t)">{{statusLabel(t)}}</small></span>
+          </mat-option>
+        }
+      </mat-optgroup>
+      @if(filteredHabits().length){
+        <mat-optgroup label="Habits">
+          @for(h of filteredHabits();track h.id){<mat-option [value]="'habit:'+h.id">{{h.name}}</mat-option>}
+        </mat-optgroup>
+      }
+    </mat-autocomplete>
+  </div>
+}
+@if(habitCheckIn(); as checkIn){
+  <div class="habit-check-in">
+    <div><strong>{{checkIn.name}}</strong><small>{{checkIn.date}}</small></div>
+    @if(checkIn.checkedIn){<span role="status">Checked in</span>}
+    @else {
+      <button mat-stroked-button type="button" (click)="checkInHabit(checkIn)" [disabled]="!api.online()||checkingIn()">
+        <mat-icon>check</mat-icon>Check in habit
+      </button>
+    }
+  </div>
+}
+@if(habitError()){<p role="alert">{{habitError()}}</p>}
+
 <p role="status">{{tasksError()}}</p>@if(taskCreateOpen){<div class="settings-backdrop" (click)="closeTaskCreate()"><form class="settings-modal task-create-modal" role="dialog" aria-modal="true" aria-labelledby="create-task-title" aria-describedby="create-task-description" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closeTaskCreate();$event.stopPropagation()" (click)="$event.stopPropagation()" (ngSubmit)="createTask()"><div class="settings-head"><div><p class="eyebrow">YOUR NEXT FOCUS</p><h3 id="create-task-title">One clear thing.</h3></div><button mat-icon-button type="button" aria-label="Close create task" [disabled]="taskCreating" (click)="closeTaskCreate()"><mat-icon>close</mat-icon></button></div><p id="create-task-description">Create a task, select it, and start when you’re ready.</p><span class="task-create-status"><mat-icon aria-hidden="true">trending_up</mat-icon>In progress</span><mat-form-field appearance="outline"><mat-label>Task title</mat-label><input matInput cdkFocusInitial name="newTaskTitle" [(ngModel)]="newTaskTitle" required maxlength="240" [disabled]="taskCreating" placeholder="What deserves your attention?"><mat-hint align="end">{{newTaskTitle.length}} / 240</mat-hint></mat-form-field>@if(duplicateTask()){<p class="task-duplicate-warning" role="status"><mat-icon aria-hidden="true">info</mat-icon>An active task with this title already exists. You can still create another.</p>}@if(taskCreateError){<p role="alert">{{taskCreateError}}</p>}<div class="timer-actions"><button mat-button type="button" [disabled]="taskCreating" (click)="closeTaskCreate()">Cancel</button><button mat-flat-button type="submit" [disabled]="taskCreating || !newTaskTitle.trim() || newTaskTitle.length>240"><mat-icon aria-hidden="true">add</mat-icon>{{taskCreating ? 'Creating…' : 'Create and select'}}</button></div></form></div>}
 @if (active() && session()?.mode==='NORMAL') { <p>Estimated finish {{estimatedFinish()}} · Pausing extends the finish time.</p> }
 @if (session()?.mode==='POMODORO') { <p>Cycle {{session()?.completedFocusCount ?? 0}} · {{session()?.phase}}</p> }</div>
-<div class="timer-wrap"><div class="timer-ring" role="timer" [attr.aria-label]="progressAriaLabel()" [style.--progress]="progress()" [class.break-ring]="isBreak()"><div class="timer-core"><span class="timer-state">{{session()?.state ?? 'READY'}}</span><strong>{{display()}}</strong><span class="timer-caption">{{session()?.taskId ? taskName(session()!.taskId!) : 'No task'}}</span></div></div></div>
-<div class="timer-actions" aria-label="Focus controls">@if(!active() && !(session()?.state==='COMPLETED' && session()?.mode==='POMODORO')){<button class="primary start-icon" (click)="start()" [attr.aria-label]="mode()==='POMODORO'?'Start focus':'Start count up'" [matTooltip]="mode()==='POMODORO'?'Start focus':'Start count up'" matTooltipPosition="above" [disabled]="busy()||loading()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(session()?.state==='RUNNING'){<button class="primary timer-ctrl-btn" (click)="requestAction('pause')" aria-label="Pause focus" matTooltip="Pause focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">pause</mat-icon></button>} @if(session()?.state==='PAUSED'){<button class="primary timer-ctrl-btn" (click)="action('resume')" aria-label="Resume focus" matTooltip="Resume focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(active()){<button class="secondary timer-ctrl-btn" (click)="requestAction('complete')" aria-label="Finish session" matTooltip="Finish session" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">check</mat-icon></button><button class="secondary timer-ctrl-btn" type="button" (click)="requestAction('cancel')" aria-label="Cancel session" matTooltip="Cancel session" [disabled]="unavailable()"><mat-icon aria-hidden="true">close</mat-icon></button>} @if(session()?.state==='COMPLETED'&&session()?.mode==='POMODORO'){<button class="primary start-icon" (click)="next()" [attr.aria-label]="nextLabel()" [matTooltip]="nextLabel()" matTooltipPosition="above" [disabled]="busy()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>}</div><p class="notice" role="status">{{notice()}}</p></section>
+<div class="timer-wrap"><div class="timer-ring" role="timer" [attr.aria-label]="progressAriaLabel()" [style.--progress]="progress()" [class.break-ring]="isBreak()"><div class="timer-core"><span class="timer-state">{{session()?.state ?? 'READY'}}</span><strong>{{display()}}</strong><span class="timer-caption">{{activityName()}}</span></div></div></div>
+<div class="timer-actions" aria-label="Focus controls">@if(!active() && !canContinuePomodoro()){<button class="primary start-icon" (click)="start()" [attr.aria-label]="mode()==='POMODORO'?'Start focus':'Start count up'" [matTooltip]="mode()==='POMODORO'?'Start focus':'Start count up'" matTooltipPosition="above" [disabled]="busy()||loading()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(session()?.state==='RUNNING'){<button class="primary timer-ctrl-btn" (click)="requestAction('pause')" aria-label="Pause focus" matTooltip="Pause focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">pause</mat-icon></button>} @if(session()?.state==='PAUSED'){<button class="primary timer-ctrl-btn" (click)="action('resume')" aria-label="Resume focus" matTooltip="Resume focus" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>} @if(active()){<button class="secondary timer-ctrl-btn" (click)="requestAction('complete')" aria-label="Finish session" matTooltip="Finish session" matTooltipPosition="above" [disabled]="busy()||!api.online()"><mat-icon aria-hidden="true">check</mat-icon></button><button class="secondary timer-ctrl-btn" type="button" (click)="requestAction('cancel')" aria-label="Cancel session" matTooltip="Cancel session" [disabled]="unavailable()"><mat-icon aria-hidden="true">close</mat-icon></button>} @if(canContinuePomodoro()){<button class="primary start-icon" (click)="next()" [attr.aria-label]="nextLabel()" [matTooltip]="nextLabel()" matTooltipPosition="above" [disabled]="busy()||!recovered()||!api.online()"><mat-icon aria-hidden="true">play_arrow</mat-icon></button>}</div><p class="notice" role="status">{{notice()}}</p></section>
 @if(actionRequest){<div class="settings-backdrop" (click)="cancelAction()"><div class="settings-modal" role="alertdialog" aria-modal="true" aria-labelledby="action-title" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="cancelAction();$event.stopPropagation()" (click)="$event.stopPropagation()"><h3 id="action-title">{{actionRequest==='pause'?'Pause focus?':actionRequest==='cancel'?'Cancel session?':'Finish session?'}}</h3>@if(actionRequest==='cancel'){<p>The session will appear as cancelled in history.</p>}<div class="timer-actions"><button class="secondary" type="button" (click)="cancelAction()">Keep working</button><button class="primary" type="button" (click)="confirmAction()" [disabled]="unavailable()">{{actionRequest==='pause'?'Pause':actionRequest==='cancel'?'Cancel session':'Finish'}}</button></div></div></div>}
-</div>`, styles:[`
+</div>`, styles:[`.habit-check-in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-block:12px;padding:10px 12px;border:1px solid var(--dayora-glass-border);border-radius:12px}.habit-check-in small{display:block;color:var(--dayora-muted)}`,`
 :host{display:block}.start-icon{width:76px;height:76px;padding:0;border-radius:50%;display:inline-grid;place-items:center}.start-icon mat-icon{font-size:42px;width:42px;height:42px}.focus-page{max-width:1040px;margin:auto;padding:34px 8px 54px}.focus-heading{display:flex;justify-content:space-between;gap:24px;align-items:start;margin:0 4px 24px}.eyebrow{margin:0 0 9px;color:var(--dayora-primary);font-size:.72rem;font-weight:800;letter-spacing:.12em}.focus-heading h1{margin:0;font-size:clamp(2rem,4.5vw,3.35rem);letter-spacing:-.055em;line-height:1.03}.focus-heading em{color:var(--dayora-primary);font-style:normal;font-weight:500}.subtitle{margin:11px 0 0;color:var(--dayora-muted);font-size:1rem}.connection{display:inline-flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--dayora-glass-border);border-radius:999px;background:var(--dayora-glass-strong);font-size:.82rem;color:#396f59}.connection i{width:7px;height:7px;border-radius:50%;background:#57b582;box-shadow:0 0 0 3px #57b58225}.connection.offline{color:#a35c5c}.connection.offline i{background:#d87d7d}.focus-stage{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:1fr minmax(245px,310px);gap:24px;align-items:center;padding:42px;border-radius:32px}.stage-copy h2{max-width:470px;margin:0 0 12px;font-size:clamp(1.6rem,3.3vw,2.45rem);letter-spacing:-.045em;line-height:1.08}.stage-copy>p:not(.eyebrow){max-width:450px;color:var(--dayora-muted);line-height:1.6}.mode-picker{display:flex;flex-wrap:wrap;gap:8px;margin:27px 0 20px}.settings-trigger{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:9px;border:1px solid var(--dayora-glass-border);border-radius:12px;background:#ffffffa8;color:var(--dayora-primary);font:inherit;font-weight:750;cursor:pointer}.settings-backdrop{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:16px;background:#27213c80;backdrop-filter:blur(7px)}.settings-modal{width:min(580px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:26px;border:1px solid #ffffffa8;border-radius:24px;background:#f5f2ff;box-shadow:0 28px 80px #20183455}.settings-head{display:flex;justify-content:space-between;align-items:start;gap:20px;margin-bottom:18px}.settings-head h3{margin:0;font-size:1.45rem}.settings-close{width:36px;height:36px;border:0;border-radius:50%;background:#ffffffb8;color:var(--dayora-primary);font-size:1.5rem;cursor:pointer}.durations{display:flex;flex-wrap:wrap;gap:10px;margin:0}.duration-card{display:grid;gap:7px;min-width:156px;padding:12px;border:1px solid var(--dayora-glass-border);border-radius:15px;background:#ffffff55;box-shadow:0 6px 18px #7760d110}.duration-card>span{color:var(--dayora-muted);font-size:.72rem;font-weight:800;letter-spacing:.04em}.duration-card small{color:var(--dayora-muted);font-size:.72rem}.stepper{display:grid;grid-template-columns:30px 1fr 30px;align-items:center;gap:7px}.stepper>div{display:flex;justify-content:center;align-items:baseline;gap:3px}.duration-card input{width:48px;padding:2px 0;border:0;border-bottom:2px solid var(--dayora-primary);outline:0;background:transparent;color:var(--dayora-text);font:700 1.2rem inherit;text-align:center}.duration-card input:focus{box-shadow:0 3px 0 var(--dayora-primary)}.stepper button{width:30px;height:30px;padding:0;border:1px solid var(--dayora-glass-border);border-radius:50%;background:#ffffffa8;color:var(--dayora-primary);font-size:1.15rem;font-weight:800;line-height:1;cursor:pointer;transition:transform .15s,background .15s}.stepper button:hover:not(:disabled){transform:scale(1.08);background:#fff}.stepper button:disabled{opacity:.45;cursor:not-allowed}.mode-picker button{padding:10px 13px;border:1px solid var(--dayora-glass-border);border-radius:14px;background:#ffffff70;color:var(--dayora-text);cursor:pointer;text-align:left}.mode-picker button[aria-pressed=true]{color:var(--dayora-primary);background:#fff;box-shadow:0 5px 18px #7760d125}.mode-picker small{color:var(--dayora-muted)}label{display:grid;gap:8px;color:var(--dayora-muted);font-size:.85rem}.task-picker{position:relative;max-width:360px;display:grid;gap:8px}.task-picker input{box-sizing:border-box;width:100%;padding:12px 40px 12px 14px;border:1px solid var(--dayora-glass-border);border-radius:14px;background:#ffffff85;color:var(--dayora-text);font:inherit;backdrop-filter:blur(18px);box-shadow:0 3px 12px #3324500c}.task-picker input:focus-visible{outline:2px solid var(--dayora-primary);outline-offset:2px}.task-picker>mat-icon{position:absolute;right:12px;bottom:11px;color:var(--dayora-muted);pointer-events:none}::ng-deep .focus-task-panel.mat-mdc-autocomplete-panel{border:1px solid var(--dayora-glass-border);border-radius:16px;background:#f8f6ffdb;backdrop-filter:blur(24px);box-shadow:0 12px 32px #33245025;padding:6px}::ng-deep .focus-task-panel .mat-mdc-option{border-radius:10px;color:var(--dayora-text)}::ng-deep .focus-task-panel .mdc-list-item__primary-text{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}::ng-deep .focus-task-panel .mat-pseudo-checkbox{display:none}.timer-wrap{display:grid;place-items:center}.timer-ring{display:grid;place-items:center;width:min(290px,75vw);aspect-ratio:1;border:7px solid #ffffff90;border-radius:50%;box-shadow:0 0 0 12px #ffffff30,0 24px 50px #6752a12b,inset 0 2px 12px #fff;background:conic-gradient(from -35deg,#baa8ff 0,#765bda calc(var(--progress,1)*1turn),#ffffff55 0);padding:7px}.timer-core{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;border:1px solid #ffffffc0;border-radius:50%;background:linear-gradient(145deg,#ffffffc9,#ebe7fa9e);box-shadow:inset 0 2px 15px #fff;text-align:center}.timer-state{color:var(--dayora-primary);font-size:.68rem;font-weight:800;letter-spacing:.16em}.timer-core strong{margin:9px 0 5px;font-size:clamp(3rem,7vw,4.25rem);letter-spacing:-.07em;font-variant-numeric:tabular-nums;font-weight:550;line-height:1}.timer-caption{color:var(--dayora-muted);font-size:.8rem}.timer-actions{grid-column:1/-1;display:flex;justify-content:center;flex-wrap:wrap;gap:9px}.timer-actions button,.refresh{min-height:42px;padding:0 18px;border:1px solid transparent;border-radius:14px;font:inherit;font-weight:750;cursor:pointer}.primary{background:linear-gradient(135deg,#9a84f9,#6952ca);color:white;box-shadow:0 8px 20px #6952ca35}.secondary,.refresh{background:#ffffffa8;color:var(--dayora-primary);border-color:var(--dayora-glass-border)!important}button:disabled{opacity:.55;cursor:not-allowed}.notice{grid-column:1/-1;margin:0;text-align:center;color:var(--dayora-muted);font-size:.85rem}.refresh{grid-column:1/-1;justify-self:center}.history{margin-top:22px;padding:28px 32px;border-radius:28px}.history-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.history-head h2{margin:0;font-size:1.4rem}.history-head>span{color:var(--dayora-muted);font-size:.85rem}.history ul{list-style:none;margin:20px 0 0;padding:0}.history li{display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #ffffff80}.history li>span:nth-child(2){display:grid;gap:4px}.history li small,.history time,.empty{color:var(--dayora-muted);font-size:.85rem}.history time{margin-left:auto}.history-dot{width:9px;height:9px;border-radius:50%;background:#c6bfda}.history-dot.complete{background:#72b993}@media(max-width:700px){.focus-heading{flex-wrap:wrap}.focus-stage{grid-template-columns:1fr;padding:28px 22px}.timer-wrap{grid-row:1}.history{padding:24px}}
 
 .task-create-modal{max-width:460px;box-shadow:var(--dayora-glass-shadow)}.task-create-modal>p{color:var(--dayora-muted);line-height:1.6}.task-create-modal mat-form-field{width:100%;margin-top:22px;--mat-form-field-outlined-container-shape:14px}.task-create-modal input[matInput]{padding:0;border:0;background:transparent;color:var(--dayora-text);box-sizing:border-box}.task-create-status{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;color:var(--dayora-primary);background:var(--dayora-hover);font-size:.8rem;font-weight:700}.task-create-status mat-icon{font-size:18px;width:18px;height:18px}.task-create-modal .timer-actions{justify-content:flex-end;margin-top:22px}
@@ -51,13 +87,20 @@ export class FocusPage implements OnDestroy {
  readonly pip=inject(FocusPipService);
  private readonly push=inject(PushService);
  settingsOpen=false;
+ habits=signal<Habit[]>([]);
+ habitId='';
+ habitCheckIn=signal<FocusHabitCheckIn|null>(null);
+ habitError=signal('');
+ checkingIn=signal(false);
+ private habitListRequest?:Subscription;
+ private habitCheckInRequest?:Subscription;
  soundEnabled=true; tickingEnabled=true;
  private audioContext?:AudioContext; private tickTimer?:ReturnType<typeof setInterval>; private alarm?:HTMLAudioElement;
  actionRequest:'pause'|'complete'|'cancel'|null=null; actionSessionId:string|null=null; actionState:string|null=null;
  openMiniPlayer(){
    void this.pip.open(
      ()=>({
-       title:this.session()?.taskId?this.taskName(this.session()!.taskId!):'Focus session',
+       title:this.activityName()||'Focus session',
        timer:this.display(),
        mode:this.session()?.mode==='POMODORO'?(this.isBreak()?(this.session()?.phase==='LONG_BREAK'?'Long break':'Short break'):'Focus'):'Count Up',
        progress:this.progressPercent(),
@@ -136,6 +179,7 @@ export class FocusPage implements OnDestroy {
  private validAccount(owner:string|undefined){return !this.destroyed&&!!owner&&owner===this.workspace.accountId();}
  loadHistory(){
    this.historyRequest?.unsubscribe();this.history.set([]);
+   this.loadHabitCheckIn();
    const workspaceId=this.workspace.selectedId(),owner=this.workspace.accountId();
    if(!owner||!this.api.online())return;
    this.historyRequest=this.api.focusHistory(workspaceId||undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({next:h=>{if(this.validAccount(owner)&&workspaceId===this.workspace.selectedId())this.history.set(h)},error:()=>{if(this.validAccount(owner)&&workspaceId===this.workspace.selectedId())this.notice.set('History could not be loaded; refresh to retry.')}});
@@ -149,9 +193,9 @@ export class FocusPage implements OnDestroy {
  constructor(public api:Api, private store:TaskStore, invalidation:InvalidationService, public settings:SettingsService, public workspace:WorkspaceService){
      effect(()=>{this.session();untracked(()=>this.restartClock());});
      this.account=this.workspace.accountId();
-     effect(()=>{this.workspace.selectedId();untracked(()=>{if(!this.opened)return;this.taskId='';this.taskQuery='';this.taskGeneration++;this.loadTasks();this.loadHistory();});});
+     effect(()=>{this.workspace.selectedId();untracked(()=>{if(!this.opened)return;this.taskId='';this.habitId='';this.taskQuery='';this.habits.set([]);this.habitCheckIn.set(null);this.taskGeneration++;this.loadTasks();this.loadHabits();this.loadHistory();});});
      effect(()=>{const s=settings.settings();if(s&&!this.active()&&!this.settingsOpen){this.soundEnabled=s.sound.enabled;this.tickingEnabled=s.sound.breakTicking;this.focusMinutes=s.pomodoro.focusMinutes;this.shortBreakMinutes=s.pomodoro.shortBreakMinutes;this.longBreakMinutes=s.pomodoro.longBreakMinutes;this.cyclesBeforeLongBreak=s.pomodoro.cyclesBeforeLongBreak??4;this.mode.set(s.pomodoro.mode as 'NORMAL'|'POMODORO')}});
-    invalidation.invalidated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(()=>{this.taskGeneration++;this.loadTasks();this.scheduleRecovery();});
+    invalidation.invalidated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(()=>{this.taskGeneration++;this.loadTasks();this.loadHabits();this.scheduleRecovery();});
    this.previousOnline=api.online();
    document.addEventListener('visibilitychange',this.onVisibility);
    this.opened=true; this.loadPreference(); this.loadTasks(); this.recover();
@@ -161,14 +205,14 @@ export class FocusPage implements OnDestroy {
      const account=this.workspace.accountId();
      untracked(()=>{
        this.taskGeneration++;
-       if(this.account!==account){this.account=account;this.session.set(null);this.sessionTaskTitle='';this.tasks.set([]);this.history.set([]);this.taskId='';this.taskQuery='';this.recovered.set(false);this.recoveryRequest?.unsubscribe();this.recoveryRequest=undefined;this.busy.set(false);this.stopTicks();this.loadHistory();if(this.opened)this.recover();}
+       if(this.account!==account){this.account=account;this.session.set(null);this.sessionTaskTitle='';this.tasks.set([]);this.history.set([]);this.habits.set([]);this.habitCheckIn.set(null);this.habitId='';this.taskId='';this.taskQuery='';this.recovered.set(false);this.recoveryRequest?.unsubscribe();this.recoveryRequest=undefined;this.busy.set(false);this.stopTicks();this.loadHistory();if(this.opened)this.recover();}
        const reconnected=online&&!this.previousOnline; this.previousOnline=online;
        if(!online){
          this.taskRequest?.unsubscribe(); this.taskRequest=undefined;
          this.tasks.set(this.store.tasks());
          this.tasksError.set('Offline: cached tasks only. Start unavailable until reconnected.');
          this.recovered.set(false);
-       }else if(this.opened){this.loadTasks();if(reconnected)this.recover();}
+       }else if(this.opened){this.loadTasks();this.loadHabits();if(reconnected)this.recover();}
      });
    });
  }
@@ -185,13 +229,88 @@ export class FocusPage implements OnDestroy {
    taskStatus(t:Task){return typeof t.status==='string'?t.status:(t.completedAt ? 'DONE' : 'TODO')}
    statusLabel(t:Task){return ({TODO:'To do',IN_PROGRESS:'In progress',CANCELED:'Canceled',DONE:'Done'} as Record<string,string>)[this.taskStatus(t)]}
    canFocus(t:Task){return (!t.status||t.status==='IN_PROGRESS')}
-  searchTasks(query:string){this.taskId='';this.taskQuery=query;}
+  searchTasks(query:string){this.taskId='';this.habitId='';this.taskQuery=query;}
    filteredTasks(){const q=this.taskQuery.trim().toLowerCase();return this.pickerTasks().filter(t=>!q||t.title.toLowerCase().includes(q))}
-  selectTask(id:string){if(id==='__create__'){this.taskCreateOpen=true;this.newTaskTitle=this.taskQuery.trim();return}if(id&&!this.activeTasks().some(t=>t.id===id))return;this.taskId=id;this.taskQuery=this.taskDisplay(id)}
+  selectTask(id:string){if(id==='__create__'){this.taskCreateOpen=true;this.newTaskTitle=this.taskQuery.trim();return}if(id&&!this.activeTasks().some(t=>t.id===id))return;this.habitId='';this.taskId=id;this.taskQuery=this.taskDisplay(id)}
    duplicateTask(){const title=this.newTaskTitle.trim().toLocaleLowerCase();return !!title&&this.tasks().some(t=>['TODO','IN_PROGRESS'].includes(this.taskStatus(t))&&t.title.trim().toLocaleLowerCase()===title)}
    closeTaskCreate(){if(!this.taskCreating)this.taskCreateOpen=false;}
-   async createTask(){const title=this.newTaskTitle.trim(),workspace=this.workspace.selectedId();if(!title||title.length>240||!workspace||this.taskCreating)return;this.taskCreateError='';this.taskCreating=true;try{const task=await this.store.create(title,workspace);if(this.workspace.selectedId()!==workspace)return;this.tasks.update(ts=>ts.some(t=>t.id===task.id)?ts:[task,...ts]);this.taskId=task.id;this.taskQuery=task.title;this.newTaskTitle='';this.taskCreateOpen=false}catch{this.taskCreateError='Task could not be created. Try again.'}finally{this.taskCreating=false}}
+   async createTask(){const title=this.newTaskTitle.trim(),workspace=this.workspace.selectedId();if(!title||title.length>240||!workspace||this.taskCreating)return;this.taskCreateError='';this.taskCreating=true;try{const task=await this.store.create(title,workspace);if(this.workspace.selectedId()!==workspace)return;this.tasks.update(ts=>ts.some(t=>t.id===task.id)?ts:[task,...ts]);this.habitId='';this.taskId=task.id;this.taskQuery=task.title;this.newTaskTitle='';this.taskCreateOpen=false}catch{this.taskCreateError='Task could not be created. Try again.'}finally{this.taskCreating=false}}
   taskDisplay=(id:string)=>this.tasks().find(t=>t.id===id)?.title??''
+  activityName(){
+    const session=this.session();
+    if(this.active()){
+      if(session?.habitId)return this.habitName(session.habitId);
+      if(session?.taskId)return this.taskName(session.taskId);
+    }
+    if(this.habitId)return this.habitName(this.habitId);
+    return this.taskId ? this.taskDisplay(this.taskId) : 'No activity';
+  }
+  canContinuePomodoro(){
+    const session=this.session();
+    return session?.state==='COMPLETED'&&session.mode==='POMODORO'&&
+      session.workspaceId===this.workspace.selectedId()&&
+      (session.taskId??'')===this.taskId&&(session.habitId??'')===this.habitId;
+  }
+  activityDisplay=(id:string)=>id.startsWith('habit:') ? this.habitName(id.slice(6)) : this.taskDisplay(id);
+  habitName(id:string){return this.habits().find(habit=>habit.id===id)?.name ?? 'Habit';}
+  filteredHabits(){
+    const query=this.taskQuery.trim().toLowerCase();
+    return this.habits().filter(habit=>!habit.archived&&habit.name.toLowerCase().includes(query));
+  }
+  selectActivity(value:string){
+    if(!value.startsWith('habit:')){this.selectTask(value);return;}
+    const habit=this.filteredHabits().find(item=>item.id===value.slice(6));
+    if(!habit)return;
+    this.habitId=habit.id;
+    this.taskId='';
+    this.taskQuery=habit.name;
+  }
+  private loadHabits(){
+    this.habitListRequest?.unsubscribe();
+    const workspace=this.workspace.selectedId(), owner=this.workspace.accountId();
+    if(!workspace||!owner||!this.api.online())return;
+    this.habitListRequest=this.api.habits(workspace).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next:habits=>{
+        if(!this.validAccount(owner)||workspace!==this.workspace.selectedId())return;
+        this.habits.set(habits);
+        this.habitError.set('');
+        if(this.habitId&&!this.active()){
+          const selected=habits.find(habit=>habit.id===this.habitId&&!habit.archived);
+          this.habitId=selected?.id??'';
+          this.taskQuery=selected?.name??'';
+        }
+      },
+      error:()=>{if(this.validAccount(owner)&&workspace===this.workspace.selectedId())this.habitError.set('Could not load habits. Refresh to retry.');}
+    });
+  }
+  private loadHabitCheckIn(){
+    this.habitCheckInRequest?.unsubscribe();
+    const workspace=this.workspace.selectedId(), owner=this.workspace.accountId();
+    if(!workspace||!owner||!this.api.online())return;
+    this.habitCheckInRequest=this.api.focusHabitCheckIn(workspace).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next:result=>{
+        if(this.validAccount(owner)&&workspace===this.workspace.selectedId())this.habitCheckIn.set(result.checkIn);
+      },
+      error:()=>{if(this.validAccount(owner)&&workspace===this.workspace.selectedId())this.habitError.set('Could not load the habit check-in. Refresh to retry.');}
+    });
+  }
+  checkInHabit(candidate:FocusHabitCheckIn){
+    if(candidate.checkedIn||this.checkingIn()||!this.api.online())return;
+    const workspace=this.workspace.selectedId(), owner=this.workspace.accountId();
+    this.habitCheckInRequest?.unsubscribe();
+    this.checkingIn.set(true);
+    this.habitError.set('');
+    this.api.checkInFocusHabit(candidate.sessionId).pipe(
+      takeUntilDestroyed(this.destroyRef),finalize(()=>this.checkingIn.set(false))
+    ).subscribe({
+      next:result=>{
+        if(!this.validAccount(owner)||workspace!==this.workspace.selectedId())return;
+        if(this.habitCheckIn()?.sessionId===result.sessionId)this.habitCheckIn.set(result);
+        this.loadHabitCheckIn();
+      },
+      error:()=>{if(this.validAccount(owner)&&workspace===this.workspace.selectedId())this.habitError.set('Could not check in this habit. Try again.');}
+    });
+  }
   active(){return ['RUNNING','PAUSED'].includes(this.session()?.state??'')}
  choose(m:'NORMAL'|'POMODORO'){if(!this.active()&&!this.busy()&&!this.loading()){this.mode.set(m);this.session.set(null);this.savePreference()}}
   estimatedFinish(){return new Date(this.now()+this.remaining()*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}
@@ -214,7 +333,7 @@ export class FocusPage implements OnDestroy {
   progressAriaLabel(){return this.session()?`Session time, ${this.progressPercent()} percent complete`:'Session ready'}
  display(){const n=this.sessionMode()==='NORMAL'?this.elapsed():this.remaining();return `${this.sessionMode()==='NORMAL'?String(Math.floor(n/3600)).padStart(2,'0')+':':''}${String(Math.floor(n/60)%(this.sessionMode()==='NORMAL'?60:Infinity)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
  taskName(id:string){return this.session()?.taskId===id&&this.sessionTaskTitle?this.sessionTaskTitle:this.tasks().find(t=>t.id===id)?.title||`Linked task (${id})`}
- private restore(s:Focus|null){const previous=this.session();if(s?.taskId!==previous?.taskId)this.sessionTaskTitle='';if(s?.taskId)this.sessionTaskTitle=this.tasks().find(t=>t.id===s.taskId)?.title||this.sessionTaskTitle;this.session.set(s);this.onSessionSound(previous,s);if(s){this.mode.set(s.mode??'NORMAL');this.taskId=s.taskId??'';this.taskQuery=this.taskDisplay(this.taskId);if(s.focusDurationMinutes)this.focusMinutes=s.focusDurationMinutes;if(s.shortBreakDurationMinutes)this.shortBreakMinutes=s.shortBreakDurationMinutes;if(s.longBreakDurationMinutes)this.longBreakMinutes=s.longBreakDurationMinutes;if(s.cyclesBeforeLongBreak)this.cyclesBeforeLongBreak=s.cyclesBeforeLongBreak}this.now.set(Date.now()+this.clockOffset)}
+ private restore(s:Focus|null){const previous=this.session();if(s?.taskId!==previous?.taskId)this.sessionTaskTitle='';if(s?.taskId)this.sessionTaskTitle=this.tasks().find(t=>t.id===s.taskId)?.title||this.sessionTaskTitle;this.session.set(s);this.onSessionSound(previous,s);if(s){this.mode.set(s.mode??'NORMAL');if(s.workspaceId===this.workspace.selectedId()){this.taskId=s.taskId??'';this.habitId=s.habitId??'';this.taskQuery=this.habitId?this.habitName(this.habitId):this.taskDisplay(this.taskId);}if(s.focusDurationMinutes)this.focusMinutes=s.focusDurationMinutes;if(s.shortBreakDurationMinutes)this.shortBreakMinutes=s.shortBreakDurationMinutes;if(s.longBreakDurationMinutes)this.longBreakMinutes=s.longBreakDurationMinutes;if(s.cyclesBeforeLongBreak)this.cyclesBeforeLongBreak=s.cyclesBeforeLongBreak}this.now.set(Date.now()+this.clockOffset)}
  recover(refreshDetails=true){
    if(this.busy()||this.loading()||!this.api.online() || this.recoveryRequest?.closed===false)return;
    const owner=this.workspace.accountId();if(!owner)return;
@@ -252,7 +371,7 @@ export class FocusPage implements OnDestroy {
    if(this.mode()==='NORMAL'&&(!Number.isInteger(normalDuration)||normalDuration!<1||normalDuration!>86400))return;
    this.recoveryGeneration++;
    this.busy.set(true);
-   this.api.startFocus(this.mode()==='NORMAL'?normalDuration!:this.focusMinutes*60,this.taskId||undefined,this.mode(),{focusDurationMinutes:this.focusMinutes,shortBreakDurationMinutes:this.shortBreakMinutes,longBreakDurationMinutes:this.longBreakMinutes,cyclesBeforeLongBreak:this.cyclesBeforeLongBreak},this.workspace.selectedId()).pipe(finalize(()=>this.finishAction())).subscribe({
+   this.api.startFocus(this.mode()==='NORMAL'?normalDuration!:this.focusMinutes*60,this.taskId||undefined,this.mode(),{focusDurationMinutes:this.focusMinutes,shortBreakDurationMinutes:this.shortBreakMinutes,longBreakDurationMinutes:this.longBreakMinutes,cyclesBeforeLongBreak:this.cyclesBeforeLongBreak},this.workspace.selectedId(),this.habitId||undefined).pipe(finalize(()=>this.finishAction())).subscribe({
      next:s=>{this.restore(s);this.settingsOpen=false;this.closeCountUp();this.notice.set('Session started.');},
      error:()=>{this.uncertainMutation=true;this.notice.set('Checking server state…');}
    });
@@ -264,7 +383,7 @@ export class FocusPage implements OnDestroy {
    this.busy.set(true);
    this.api.focusAction(s.id,a).pipe(finalize(()=>this.finishAction())).subscribe({next:x=>{
      this.restore(x);this.notice.set(a==='complete'?'Session finished.':a==='cancel'?'Session cancelled.':a==='pause'?'Session paused.':'Session resumed.');
-     if(x.state==='COMPLETED'){this.pip.notifyCompletion(x);this.api.focusHistory(this.workspace.selectedId()).subscribe({next:h=>this.history.set(h),error:()=>this.notice.set('Session finished. History could not be loaded; refresh to retry.')});}
+     if(x.state==='COMPLETED'){this.loadHabitCheckIn();this.pip.notifyCompletion(x);this.api.focusHistory(this.workspace.selectedId()).subscribe({next:h=>this.history.set(h),error:()=>this.notice.set('Session finished. History could not be loaded; refresh to retry.')});}
    },error:()=>{this.uncertainMutation=true;this.notice.set('Checking server state…');}});
  }
  nextLabel(){const s=this.session();if(!s)return 'Start focus';if(s.phase==='FOCUS'&&s.activeDurationSeconds<s.durationSeconds)return 'Start next phase';if(s.phase==='FOCUS')return (s.completedFocusCount??0)>0&&(s.completedFocusCount??0)%(s.cyclesBeforeLongBreak??4)===0?'Start long break':'Start short break';return 'Start focus';}

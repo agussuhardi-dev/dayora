@@ -10,7 +10,10 @@ import app.dayora.identity.application.AccountService;
 import app.dayora.identity.domain.Account;
 import app.dayora.workspace.WorkspaceService;
 import java.security.Principal;
+import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -92,6 +95,77 @@ class TimeEntryIntegrationTest {
     UUID entry = jdbc.queryForObject("select id from time_entry where focus_session_id=? and source='FOCUS'", UUID.class, session.id());
     mvc.perform(delete("/api/time-entries/{id}", entry).principal(owner::toString).param("baseRevision", "1"))
         .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void focusHabitUsesCompletionDateAndCountsOneCheckIn() throws Exception {
+    UUID owner = accounts.create("habit-focus-" + UUID.randomUUID(), "integration-password",
+        "Asia/Makassar", Account.Role.USER).id();
+    UUID workspace = workspaces.personal(owner), habit = UUID.randomUUID();
+    jdbc.update("insert into habit(id,owner_id,workspace_id,name,frequency) values (?,?,?,'Read','DAILY')",
+        habit, owner, workspace);
+    Principal principal = owner::toString;
+    String start = """
+        {"workspaceId":"%s","habitId":"%s","durationSeconds":60}
+        """.formatted(workspace, habit);
+    UUID otherWorkspace = workspaces.create(owner, "Work").id();
+    mvc.perform(post("/api/focus").principal(principal).contentType(MediaType.APPLICATION_JSON)
+        .content(start.replace(workspace.toString(), otherWorkspace.toString()))).andExpect(status().isBadRequest());
+
+    var response = mvc.perform(post("/api/focus").principal(principal).contentType(MediaType.APPLICATION_JSON).content(start))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.habitId").value(habit.toString())).andReturn().getResponse();
+    String session = json.readTree(response.getContentAsString()).get("id").asText();
+    mvc.perform(post("/api/focus/{id}/habit-check-in", session).principal(principal)).andExpect(status().isNotFound());
+
+    // Backdate the active clock so settlement finishes just after midnight in Makassar.
+    var started = java.sql.Timestamp.from(Instant.parse("2026-11-09T15:59:30Z"));
+    jdbc.update("update focus_session set started_at=?, running_since=? where id=?", started, started, UUID.fromString(session));
+    mvc.perform(post("/api/focus/{id}/complete", session).principal(principal)).andExpect(status().isOk());
+    mvc.perform(get("/api/focus/habit-check-in").principal(principal).param("workspaceId", workspace.toString()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.checkIn.date").value("2026-11-10"))
+        .andExpect(jsonPath("$.checkIn.checkedIn").value(false));
+    try (var clients = Executors.newVirtualThreadPerTaskExecutor()) {
+      var web = clients.submit(() -> mvc.perform(post("/api/focus/{id}/habit-check-in", session).principal(principal)));
+      var android = clients.submit(() -> mvc.perform(post("/api/focus/{id}/habit-check-in", session).principal(principal)));
+      web.get(5, TimeUnit.SECONDS).andExpect(status().isOk()).andExpect(jsonPath("$.checkedIn").value(true));
+      android.get(5, TimeUnit.SECONDS).andExpect(status().isOk()).andExpect(jsonPath("$.checkedIn").value(true));
+    }
+    mvc.perform(get("/api/analytics/summary").principal(principal).param("workspaceId", workspace.toString())
+        .param("from", "2026-11-09").param("to", "2026-11-10").param("timezone", "Asia/Makassar"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.focusSeconds").value(60))
+        .andExpect(jsonPath("$.completedSessions").value(1)).andExpect(jsonPath("$.completedHabits").value(1));
+  }
+
+  @Test
+  void pomodoroKeepsHabitAcrossPhasesButBreaksAndCanceledSessionsCannotCheckIn() throws Exception {
+    UUID owner = owner(), workspace = workspaces.personal(owner), habit = UUID.randomUUID();
+    jdbc.update("insert into habit(id,owner_id,workspace_id,name,frequency) values (?,?,?,'Read','DAILY')",
+        habit, owner, workspace);
+    Principal principal = owner::toString;
+    String body = """
+        {"workspaceId":"%s","habitId":"%s","mode":"POMODORO","focusDurationMinutes":1}
+        """.formatted(workspace, habit);
+    var response = mvc.perform(post("/api/focus").principal(principal).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isCreated()).andReturn().getResponse();
+    String canceled = json.readTree(response.getContentAsString()).get("id").asText();
+    mvc.perform(post("/api/focus/{id}/cancel", canceled).principal(principal)).andExpect(status().isOk());
+    mvc.perform(post("/api/focus/{id}/habit-check-in", canceled).principal(principal)).andExpect(status().isNotFound());
+
+    response = mvc.perform(post("/api/focus").principal(principal).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isCreated()).andReturn().getResponse();
+    String session = json.readTree(response.getContentAsString()).get("id").asText();
+    mvc.perform(post("/api/focus/{id}/complete", session).principal(principal)).andExpect(status().isOk());
+    response = mvc.perform(post("/api/focus/{id}/next", session).principal(principal))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.habitId").value(habit.toString()))
+        .andExpect(jsonPath("$.phase").value("SHORT_BREAK")).andReturn().getResponse();
+    String rest = json.readTree(response.getContentAsString()).get("id").asText();
+    mvc.perform(get("/api/focus/habit-check-in").principal(principal).param("workspaceId", workspace.toString()))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.checkIn.sessionId").value(session));
+    mvc.perform(post("/api/focus/{id}/complete", rest).principal(principal)).andExpect(status().isOk());
+    mvc.perform(post("/api/focus/{id}/habit-check-in", rest).principal(principal)).andExpect(status().isNotFound());
+    mvc.perform(post("/api/focus/{id}/next", rest).principal(principal))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.phase").value("FOCUS"))
+        .andExpect(jsonPath("$.habitId").value(habit.toString()));
   }
 
   private UUID owner() {
