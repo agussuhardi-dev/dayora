@@ -6,27 +6,16 @@
   <component name="ChangeListManager">
     <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityBlocking.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityBlocking.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityUsage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/ActivityUsage.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/Data.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/Data.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/PlannerScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/PlannerScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/WorkspaceUi.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/WorkspaceUi.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/ActivityUsageTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/ActivityUsageTest.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/PlannerRequestWindowsTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/PlannerRequestWindowsTest.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/AppFeatureBlocking.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/AppFeatureBlocking.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusServices.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/FocusServices.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/RequiredDeviceSetup.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/app/dayora/android/RequiredDeviceSetup.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/res/values/strings.xml" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/res/values/strings.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/AppFeatureBlockingTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/app/dayora/android/AppFeatureBlockingTest.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../backend/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/README.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/activity/ActivityController.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/activity/ActivityController.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/activity/ActivityRecords.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/java/app/dayora/activity/ActivityRecords.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/db.changelog-master.yaml" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/main/resources/db/changelog/db.changelog-master.yaml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/activity/ActivityIntegrationTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/../backend/src/test/java/app/dayora/activity/ActivityIntegrationTest.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/../dayora-feature-status.md" beforeDir="false" afterPath="$PROJECT_DIR$/../dayora-feature-status.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/README.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.api.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.api.ts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.html" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.spec.ts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.ts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/habits.page.html" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/habits.page.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/habits.page.scss" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/habits.page.scss" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/habits.page.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/habits.page.spec.ts" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

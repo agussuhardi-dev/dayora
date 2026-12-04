@@ -1,1 +1,1 @@
-<resources><string name="app_name">dayora.</string><string name="accessibility_description">Dayora uses the foreground app package and, for supported feature rules, checks interface identifiers on the device. Dayora does not read screen text or take screenshots.</string></resources>
+<resources><string name="app_name">dayora.</string><string name="accessibility_description">Dayora checks the foreground app, interface identifiers, and selected tab labels on the device to apply blocking rules. Screen labels and screenshots are not saved or sent.</string></resources>

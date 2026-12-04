@@ -180,7 +180,7 @@ Semua endpoint di bawah memakai autentikasi akun Dayora. Data Activity berlaku u
 
 Android menyediakan pengaturan di **Activity → Limits**. Isi durasi 1–1.440 menit atau kosongkan kolom untuk menghapus batas perangkat. Android menghitung total penggunaan aplikasi melalui Usage Access sejak tengah malam pada zona yang disimpan bersama aturan. Layanan Accessibility memblokir aplikasi saat total mencapai batas, termasuk di luar Focus. Aturan akun yang sudah disetel juga berlaku.
 
-Android menyediakan **Activity → Rules → Add feature rule** untuk membuat aturan target `FEATURE`, misalnya `com.google.android.youtube/shorts`. Klien Android menerapkan mode `BLOCK_NOW`, `SCHEDULE`, dan `FOCUS` pada fitur yang dikenali. Jika pencatatan aktif, peristiwa pemblokiran dapat dicatat sebagai `BLOCKED` dengan `targetType=FEATURE` dan paket asal pada `application`.
+Android menyediakan **Activity → Rules → Block Shorts, Reels or Stories** untuk membuat aturan target `FEATURE`, misalnya `com.google.android.youtube/shorts`. Android menerapkan blokir langsung, jadwal, Focus, batas harian, dan batas per sesi pada fitur yang dikenali. Backend menyimpan aturannya, sedangkan Android menghitung durasi kuota secara lokal pada setiap perangkat. Jika pencatatan aktif, peristiwa pemblokiran dapat dicatat sebagai `BLOCKED` dengan `targetType=FEATURE` dan paket asal pada `application`.
 
 Migrasi `017-activity-app-icons` menyimpan satu ikon PNG per paket dan akun. Sinkronisasi Android mengisi ikon dari riwayat yang sudah ada jika aplikasi masih terpasang dan dapat diakses. Penghapusan riwayat ikut membersihkan ikon yang sudah kehilangan semua entri terkait.
 

@@ -218,6 +218,14 @@ class ActivityIntegrationTest {
     mvc.perform(get("/api/activity/devices/{id}/policy",device).principal(user))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.rules[?(@.rule.target == 'com.google.android.youtube/shorts' && @.blockingNow == true)]").isNotEmpty());
+    mvc.perform(post("/api/activity/rules").principal(user).contentType(MediaType.APPLICATION_JSON)
+        .content("""
+            {"targetType":"FEATURE","target":"com.facebook.katana/reels","mode":"DAILY_LIMIT","enabled":true,
+             "limitSeconds":900,"limitTimezone":"Asia/Makassar"}
+            """)).andExpect(status().isCreated());
+    mvc.perform(get("/api/activity/devices/{id}/policy",device).principal(user))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rules[?(@.rule.target == 'com.facebook.katana/reels' && @.requiresLocalUsage == true && @.rule.limitSeconds == 900)]").isNotEmpty());
   }
 
   @Test

@@ -139,6 +139,16 @@ internal fun ActivityScreen(r: Repository) {
     }
     val totals=remember(localRows){rankActivityUsage(localRows.filter { it.field("kind")=="USAGE" }
         .groupBy { it.field("target") }.map { (target,rows)->target to rows.sumOf(::duration) })}
+    val weekStart=to.minusDays(6).atStartOfDay(zone).toInstant()
+    val weekUsage=remember(local,weekStart){local.asSequence()
+        .filter { it.field("kind")=="USAGE" && it.field("targetType")=="APP" }
+        .groupBy { it.field("target") }.mapValues { (_,rows) ->
+            rows.sumOf { row ->
+                val end=Instant.parse(row.getString("endedAt"))
+                val start=Instant.parse(row.getString("startedAt"))
+                (end.toEpochMilli()-maxOf(start,weekStart).toEpochMilli()).coerceAtLeast(0)
+            }
+        }}
     val summary=cloudReport?.summary?.optJSONObject("total")
     val accountTargets=cloudReport?.summary?.optJSONArray("targets")?.records().orEmpty()
     val accountTypes=accountTargets.associate { it.field("key") to it.field("type") }
@@ -277,7 +287,14 @@ internal fun ActivityScreen(r: Repository) {
                     Text("App blocking",style=MaterialTheme.typography.titleLarge)
                     FilledTonalButton({editing=JSONObject()}){Icon(Icons.Filled.Add,null);Text("Add app rule")}
                     FilledTonalButton({editing=JSONObject().put("targetType","FEATURE")}){
-                        Icon(Icons.Filled.Add,null);Text("Add feature rule")
+                        Icon(Icons.Filled.Add,null);Text("Block Shorts, Reels or Stories")
+                    }
+                    val suggested=weekUsage.entries.sortedByDescending { it.value }.firstOrNull { top ->
+                        top.value>0 && BlockableFeature.entries.any { it.app==top.key } && top.key in apps
+                    }
+                    suggested?.let { top ->
+                        Text("Most used in the last 7 days · ${apps[top.key]?.label} · ${activityDuration(top.value)}",
+                            style=MaterialTheme.typography.bodySmall)
                     }
                     HorizontalDivider()
                     BlockingPermissionSettings(r)
@@ -286,11 +303,12 @@ internal fun ActivityScreen(r: Repository) {
             items(rules,key={it.getString("id")}){ rule ->
                 val id=rule.field("target")
                 val feature=BlockableFeature.fromTarget(id)
-                val editable=rule.field("targetType")=="APP" ||
-                    (feature!=null && rule.field("mode") in listOf("BLOCK_NOW","SCHEDULE","FOCUS"))
+                val editable=rule.field("targetType")=="APP" || feature!=null
+                val mode=blockModes.find { it.first==rule.field("mode") }?.second?:rule.field("mode")
+                val quota=FeatureQuota.fromRule(rule)?.let { " · ${activityDuration(it.limitMillis)}" }.orEmpty()
                 Card(Modifier.fillMaxWidth()){
                     ListItem(headlineContent={Text(feature?.label?:apps[id]?.label?:id)},
-                        supportingContent={Text((blockModes.find { it.first==rule.field("mode") }?.second?:rule.field("mode"))+
+                        supportingContent={Text(mode+quota+
                             if(!editable) " · Requires a compatible client" else if(rule.optBoolean("enabled"))" · Enabled" else " · Disabled")},
                         leadingContent={
                             val app=activityAppTarget(rule.field("targetType"),id)
@@ -349,7 +367,7 @@ internal fun ActivityScreen(r: Repository) {
             }
         }
     }
-    editing?.let { rule -> ActivityRuleEditor(r,rule,{editing=null}) }
+    editing?.let { rule -> ActivityRuleEditor(r,rule,weekUsage,{editing=null}) }
 }
 
 @Composable
@@ -402,7 +420,7 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable private fun ActivityRuleEditor(r:Repository,rule:JSONObject,close:()->Unit){
+@Composable private fun ActivityRuleEditor(r:Repository,rule:JSONObject,weekUsage:Map<String,Long>,close:()->Unit){
     val action=rememberPageAction()
     val existing=rule.has("id")
     val featureRule=rule.field("targetType")=="FEATURE"
@@ -411,7 +429,7 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
     val apps=remember{r.installedApps()}
     var target by rememberSaveable { mutableStateOf(rule.field("target")) }
     var search by rememberSaveable { mutableStateOf("") }
-    var mode by rememberSaveable { mutableStateOf(rule.field("mode").ifBlank {"FOCUS"}) }
+    var mode by rememberSaveable { mutableStateOf(rule.field("mode").ifBlank {if(featureRule)"BLOCK_NOW" else "FOCUS"}) }
     var enabled by rememberSaveable { mutableStateOf(!existing||rule.optBoolean("enabled")) }
     var minutes by rememberSaveable { mutableStateOf((rule.optLong("limitSeconds",1800)/60).toString()) }
     var starts by rememberSaveable { mutableStateOf(schedule?.field("startsAt")?.take(5)?:"22:00") }
@@ -425,12 +443,21 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
     FeatureSheet(if(existing)"Edit $ruleLabel rule" else "Add $ruleLabel rule",action,close){
         if(featureRule){
             Text("Choose what to block", style=MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                BlockableFeature.entries.forEach { feature ->
-                    FilterChip(target==feature.target,{target=feature.target},{Text(feature.label)})
+            val installed=apps.associateBy { it.packageName }
+            val groups=BlockableFeature.entries.groupBy { it.app }.entries
+                .sortedWith(compareByDescending<Map.Entry<String,List<BlockableFeature>>> { it.key in installed }
+                    .thenByDescending { weekUsage[it.key] ?: 0 })
+            for ((app,features) in groups) {
+                val label=installed[app]?.label ?: "${features.first().label.substringBefore(' ')} · Install to use here"
+                val recent=weekUsage[app]?.takeIf { it>0 }?.let { " · ${activityDuration(it)} in 7 days" }.orEmpty()
+                Text(label+recent,style=MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    features.forEach { feature ->
+                        FilterChip(target==feature.target,{target=feature.target},{Text(feature.label)})
+                    }
                 }
             }
-            Text("Feature detection depends on the app version and whether Accessibility exposes its interface.",
+            Text("Detection depends on the app version. Facebook Reels and TikTok For You are experimental.",
                 style=MaterialTheme.typography.bodySmall)
         }else{
             if(target.isNotBlank()) Text("App · ${apps.firstOrNull { it.packageName==target }?.label?:target}")
@@ -440,8 +467,7 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
             if(matches.isEmpty())Text("No matching apps.")
         }
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            blockModes.filter { !featureRule||it.first in listOf("BLOCK_NOW","SCHEDULE","FOCUS") }
-                .forEach { (value,label)->FilterChip(mode==value,{mode=value},{Text(label)}) }
+            blockModes.forEach { (value,label)->FilterChip(mode==value,{mode=value},{Text(label)}) }
         }
         if(mode=="SCHEDULE"){
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -456,6 +482,8 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
             }
         }
         if(limit)OutlinedTextField(minutes,{minutes=it.filter(Char::isDigit).take(4)},Modifier.fillMaxWidth(),label={Text("Allowed minutes")},singleLine=true)
+        if(featureRule&&limit) Text("Counts time in this feature on each device. Session time resets when you leave the app or lock the screen.",
+            style=MaterialTheme.typography.bodySmall)
         LabelSwitch("Enabled","Apply on supported devices.",enabled,!action.busy){enabled=it}
         Button({action.run{
             val zone=ZoneId.systemDefault().id

@@ -95,10 +95,19 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 
 | Fitur | Status | Cakupan |
 |---|---|---|
-| Pemblokiran bagian dalam aplikasi | **Tersedia · Pending verifikasi perangkat** | Activity → Rules → Add feature rule. Mendukung YouTube Shorts, Instagram Reels dan Stories, serta Facebook Stories pada versi yang mengekspos identitas tampilan lewat Accessibility. Aturan tersimpan di server dan mencakup selalu aktif, saat Focus, dan jadwal. |
+| Pemblokiran bagian dalam aplikasi | **Tersedia · Pending verifikasi perangkat** | **Activity → Rules → Block Shorts, Reels or Stories** mengelompokkan YouTube Shorts, Instagram Reels dan Stories, Facebook Stories dan Reels, serta TikTok For You. Facebook Reels dan TikTok For You berstatus eksperimental. Aturan mendukung blokir langsung, saat Focus, jadwal, batas harian, dan batas per sesi. |
 | Battery optimization | **Tersedia** | Startup dan kartu App blocking menampilkan pengecualian optimisasi dan pembatasan aktivitas latar belakang. Tombol membuka pengaturan baterai dan halaman aplikasi. |
 | Agenda tanggal pada Planner | **Tersedia di APK debug · Pending rilis** | Ketuk tanggal di kalender bulanan untuk melihat event, time block, dan task jatuh tempo. Setiap item dapat dibuka untuk melihat detail. Tanggal kosong menampilkan pesan dan tombol tambah, sedangkan task dimuat dari workspace aktif dengan dukungan cache saat offline. |
 | Alarm target durasi Habit | **Tersedia · Pending verifikasi FCM di perangkat fisik** | Alarm dipicu sekali per sesi saat durasi target yang ditetapkan ketika sesi dimulai tercapai. Sesi yang dihentikan sebelum target tidak menghasilkan alarm target. Android dapat memicu alarm saat counter terlihat, dan FCM menangani notifikasi di latar belakang. Timer terus mencatat durasi sampai Finish. |
+
+### Rencana pemblokiran fitur Android
+
+| Tahap | Status | Cakupan dan kriteria selesai |
+|---|---|---|
+| Verifikasi fitur yang sudah ada | **Pending uji perangkat fisik** | Uji YouTube Shorts, Instagram Reels dan Stories, serta Facebook Stories di aplikasi asli. Pastikan video biasa, feed, dan chat tetap bisa dipakai sesuai aturan yang dipilih. |
+| Facebook Reels dan TikTok For You | **Eksperimental · Pending uji perangkat fisik** | Deteksi memakai identitas pemutar atau label tab yang sedang dipilih. Verifikasi jalur pembukaan dari tab, feed, dan tautan pada aplikasi asli. Facebook Lite belum tercakup. |
+| Pengaturan dan prioritas | **Tersedia di Android** | Aturan dikelompokkan per aplikasi. Katalog mengutamakan aplikasi yang terpasang dan mengurutkannya berdasarkan pemakaian lokal tujuh hari. Kartu App blocking menampilkan status izin. |
+| Batas durasi per fitur | **Tersedia · Pending uji perangkat fisik** | Kuota dihitung lokal per perangkat ketika fitur terdeteksi dan aturan batas aktif. Kuota harian tersimpan lintas restart dan reset tengah malam sesuai zona aturan. Kuota per sesi reset saat keluar dari aplikasi, layar terkunci, atau layanan dimulai ulang. Durasi kuota tidak menambah total Screen Time aplikasi. |
 
 ## Pending verifikasi dan rilis
 
@@ -132,9 +141,9 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 
 | Lingkungan | Hasil |
 |---|---|
-| **Backend** | 75 tes lulus dengan Java 25 dan PostgreSQL 18. Tes API memverifikasi migrasi 017, validasi gambar, pembatasan ikon per akun dan perangkat, serta pembersihan ikon saat riwayat dihapus. |
+| **Backend** | Suite terakhir mencatat 75 tes lulus. Tujuh tes integrasi Activity dijalankan ulang pada PostgreSQL 18, termasuk penyimpanan aturan batas Facebook Reels dan pengirimannya dalam kebijakan perangkat. |
 | **Web** | 93 tes Angular dan build produksi lulus. Tes Activity memverifikasi penggunaan ikon PNG yang tersimpan, favicon situs, dan fallback. Build masih mencatat peringatan ukuran stylesheet Focus. |
-| **Android** | 24 tes unit dan build APK debug lulus. Emulator dengan backend lokal memverifikasi agenda tanggal berisi event saja, task saja, time block dengan task, dan tanggal kosong dengan aksi tambah. Tes unit mencakup event Planner yang melewati tengah malam. Unggah ikon dari HP fisik masih perlu diuji. |
+| **Android** | 27 tes unit dan build APK debug lulus. Tes baru mencakup penanda layar Facebook Reels dan TikTok For You, isolasi kuota per akun, reset tengah malam, dan waktu yang tersimpan setelah restart. Deteksi aplikasi asli serta unggah ikon masih perlu diuji di perangkat fisik. |
 | **Batas harian Android** | Uji UI emulator menyimpan batas satu menit, menjumlahkan pemakaian dari beberapa kali membuka aplikasi, memblokir saat Focus mati, dan mengembalikan penggunaan tanpa batas setelah aturan dihapus. |
 | **Stabilitas sesi** | Uji sebelumnya mencakup login yang bertahan setelah restart, kedaluwarsa saat polling berjalan, dan sesi perangkat lain yang tetap sah setelah logout atau revokasi. |
 

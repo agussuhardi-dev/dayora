@@ -155,6 +155,7 @@ class FocusBlockerService:AccessibilityService(){
  private lateinit var repository:Repository
  private lateinit var usage:ActivityUsage
  private lateinit var blocking:ActivityBlocking
+ private lateinit var featureUsage:FeatureUsageQuota
  private var policyJob:Job?=null
  private var focusWatch:Job?=null
  private var watchedPackage:String?=null
@@ -173,6 +174,7 @@ class FocusBlockerService:AccessibilityService(){
   repository=Repository.get(applicationContext)
   usage=repository.activityUsage
   blocking=ActivityBlocking(this,usage)
+  featureUsage=FeatureUsageQuota(getSharedPreferences("feature-usage",Context.MODE_PRIVATE))
   focusPrefs(this).registerOnSharedPreferenceChangeListener(preferenceListener)
   ContextCompat.registerReceiver(this,screenListener,IntentFilter().apply {
    addAction(Intent.ACTION_SCREEN_ON)
@@ -185,7 +187,10 @@ class FocusBlockerService:AccessibilityService(){
  }
  override fun onDestroy(){
   focusPrefs(this).unregisterOnSharedPreferenceChangeListener(preferenceListener)
-  if(::repository.isInitialized)unregisterReceiver(screenListener)
+  if(::repository.isInitialized){
+   featureUsage.foreground("","",SystemClock.elapsedRealtime(),System.currentTimeMillis())
+   unregisterReceiver(screenListener)
+  }
   handler.removeCallbacksAndMessages(null);policyScope.cancel();super.onDestroy()
  }
  override fun onAccessibilityEvent(event:AccessibilityEvent){
@@ -218,21 +223,40 @@ class FocusBlockerService:AccessibilityService(){
  }
 
  private fun checkForegroundFeature(){
-  if(!repository.authenticated.value||!screenAvailable())return
+  handler.removeCallbacks(checkFeature)
+  val elapsed=SystemClock.elapsedRealtime()
+  val now=System.currentTimeMillis()
+  if(!repository.authenticated.value||!screenAvailable()||featurePackage.isEmpty()){
+   featureUsage.foreground("","",elapsed,now)
+   return
+  }
   val app=featurePackage
-  val features=blocking.activeFeatureRules(app)
-  if(features.isEmpty())return
-  val now=SystemClock.elapsedRealtime()
-  if(lastFeatureBlockAt?.let{now-it<650}==true){
+  featureUsage.foreground(repository.owner,app,elapsed,now)
+  val rules=blocking.featureRulesFor(app)
+  val timestamp=java.time.Instant.ofEpochMilli(now)
+  val timedBlocks=rules.mapNotNull { (feature,rule) -> blocking.timeRuleReason(rule,timestamp)?.let { feature } }.toSet()
+  val limits=rules.mapNotNull { (feature,rule) -> FeatureQuota.fromRule(rule)?.let { feature to it } }.groupBy({it.first},{it.second})
+  if(timedBlocks.isEmpty()&&limits.isEmpty()){
+   featureUsage.observe(null,emptyList(),elapsed,now)
+   return
+  }
+  val root=rootInActiveWindow
+  val feature=root?.let { visibleBlockedFeature(it,app,BlockableFeature.entries.filter { entry -> entry.app==app }) }
+  val blocked=feature in timedBlocks
+  val remaining=featureUsage.observe(feature,if(blocked)emptyList() else limits[feature].orEmpty(),elapsed,now)
+  if(feature==null||!blocked&&(remaining==null||remaining>0)){
+   if(remaining!=null)handler.postDelayed(checkFeature,remaining.coerceIn(150,5_000))
+   return
+  }
+  if(lastFeatureBlockAt?.let{elapsed-it<650}==true){
    handler.postDelayed(checkFeature,650)
    return
   }
-  val root=rootInActiveWindow?:return
-  val feature=visibleBlockedFeature(root,app,features)?:return
-  lastFeatureBlockAt=now
-  if(performGlobalAction(GLOBAL_ACTION_BACK)){
+  lastFeatureBlockAt=elapsed
+  if(performGlobalAction(GLOBAL_ACTION_BACK)||performGlobalAction(GLOBAL_ACTION_HOME)){
    policyScope.launch { usage.logBlocked(app,feature) }
-   Toast.makeText(this,"${feature.label} is blocked",Toast.LENGTH_SHORT).show()
+   val message=if(blocked)"${feature.label} is blocked" else "${feature.label} · Time limit reached"
+   Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
   }
  }
 
@@ -244,6 +268,8 @@ class FocusBlockerService:AccessibilityService(){
   if(!repository.authenticated.value||!screenAvailable()){
    foregroundPackage=""
    featurePackage=""
+   handler.removeCallbacks(checkFeature)
+   featureUsage.foreground("","",SystemClock.elapsedRealtime(),System.currentTimeMillis())
    watchFocus(null)
    return
   }
@@ -257,11 +283,21 @@ class FocusBlockerService:AccessibilityService(){
   val rules=blocking.rulesFor(pkg)
   val featureRules=blocking.featureRulesFor(pkg)
   featurePackage=pkg.takeIf{featureRules.isNotEmpty()}.orEmpty()
+  featureUsage.foreground(repository.owner,pkg,SystemClock.elapsedRealtime(),System.currentTimeMillis())
+  if(featurePackage.isEmpty()){
+   handler.removeCallbacks(checkFeature)
+   featureUsage.observe(null,emptyList(),SystemClock.elapsedRealtime(),System.currentTimeMillis())
+  }
   if(featureRules.any{it.second.field("mode")=="SCHEDULE"}){
    handler.postDelayed(checkFeatureSchedule,60_000-System.currentTimeMillis()%60_000)
   }
   watchFocus(pkg.takeIf{selected||rules.any{it.field("mode")=="FOCUS"}||featureRules.any{it.second.field("mode")=="FOCUS"}})
-  if(selected&&activeFocus(this)){showBlockPage(pkg,null);return}
+  if(selected&&activeFocus(this)){
+   handler.removeCallbacks(checkFeature)
+   featureUsage.observe(null,emptyList(),SystemClock.elapsedRealtime(),System.currentTimeMillis())
+   showBlockPage(pkg,null)
+   return
+  }
   scheduleFeatureCheck()
   if(rules.isEmpty())return
   val started=sessionStarted

@@ -111,7 +111,7 @@ private fun RequiredDeviceSetup(
                 PhotoHeader(R.drawable.dayora_workspace, "Set up Dayora",
                     if (confirmed) "Enable app blocking, then tap Continue." else "Enable app blocking and usage recording, then tap Continue.")
                 DevicePermissionCard(
-                    "App blocking", "Accessibility detects the foreground app and checks interface identifiers on your device for supported feature rules. Your screen text and screenshots are never collected.",
+                    "App blocking", "Accessibility checks the foreground app, interface identifiers, and selected tab labels for supported rules. Dayora processes tab labels on your device.",
                     blocking, Icons.Filled.Shield, "Open Accessibility settings"
                 ) { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
                 DevicePermissionCard(

@@ -6,6 +6,20 @@ import org.junit.Test
 
 class AppFeatureBlockingTest {
     @Test
+    fun newPresetsMatchSpecificViewersAndSelectedTabs() {
+        val reels = BlockableFeature.FACEBOOK_REELS
+        val forYou = BlockableFeature.TIKTOK_FOR_YOU_ASIA
+        assertTrue(reels.matches("com.facebook.katana:id/reels_viewer"))
+        assertFalse(reels.matches("com.facebook.katana:id/story_viewer"))
+        assertTrue(reels.matchesSelectedTab("Reels"))
+        assertFalse(reels.matchesSelectedTab("Videos"))
+        assertFalse(reels.matchesSelectedTab("Watch Reels in your feed"))
+        assertTrue(forYou.matches("com.ss.android.ugc.trill:id/for_you_feed"))
+        assertTrue(forYou.matchesSelectedTab("Untuk Anda"))
+        assertFalse(forYou.matchesSelectedTab("Following"))
+    }
+
+    @Test
     fun resolvesOnlyTheViewerBelongingToTheSelectedFeature() {
         val shorts = BlockableFeature.YOUTUBE_SHORTS
         val reels = BlockableFeature.INSTAGRAM_REELS

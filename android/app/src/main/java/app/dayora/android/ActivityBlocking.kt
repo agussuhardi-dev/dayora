@@ -48,14 +48,7 @@ internal class ActivityBlocking(private val context: Context, private val usage:
         }
     }
 
-    fun activeFeatureRules(app: String): List<BlockableFeature> {
-        val now = Instant.now()
-        return featureRulesFor(app).mapNotNull { (feature, rule) ->
-            feature.takeIf { timeRuleReason(rule, now) != null }
-        }.distinct()
-    }
-
-    private fun timeRuleReason(rule: JSONObject, now: Instant): String? = when (rule.field("mode")) {
+    fun timeRuleReason(rule: JSONObject, now: Instant): String? = when (rule.field("mode")) {
         "FOCUS" -> BLOCKED_DURING_FOCUS.takeIf { activeFocus(context) }
         "BLOCK_NOW" -> "Screen Time block is active".takeIf {
             val until = rule.field("until")
