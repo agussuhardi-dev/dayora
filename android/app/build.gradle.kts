@@ -32,6 +32,7 @@ val firebaseResources = mapOf(
 }.onEach { (_, value) -> require(value.isNotBlank()) { "Firebase configuration must not be blank" } }
 
 android { namespace = "app.dayora.android"; compileSdk = 36
+    sourceSets.getByName("main").kotlin.srcDir(rootProject.file("../mobile/packages/dayora_device/android/src/main/kotlin/app/dayora/shared"))
     // Package the same versioned emoji catalog and license notices as the web client.
     sourceSets.getByName("main").assets.srcDir(rootProject.file("../frontend/public/emoji"))
     buildFeatures { buildConfig = true; resValues = true }

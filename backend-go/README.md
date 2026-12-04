@@ -33,6 +33,8 @@ Untuk membuat admin pertama, set `DAYORA_BOOTSTRAP_ADMIN_USERNAME` dan `DAYORA_B
 
 Pemetaan `sync_device` dan `activity_device` tetap terpisah sampai identitas perangkat lama dapat diverifikasi dari data deployment. Penggabungan kedua tabel tanpa pemetaan bisa mengubah kebijakan unggah Activity.
 
+`deploy.sh` mengambil `DAYORA_GO_DATABASE_URL` dari `.env` dan mengharapkan URI `postgresql://` atau `postgres://`. Skrip menjalankan migrasi dengan image rilis sebelum mengaktifkan konfigurasi baru dan mengganti container. Jika startup gagal setelah migrasi, skrip menampilkan status Compose dan log backend.
+
 ## FCM dan pengujian
 
 Isi `FIREBASE_PROJECT_ID`, path `GOOGLE_APPLICATION_CREDENTIALS`, dan konfigurasi web Firebase dari `.env.example` untuk mengaktifkan push. Worker mengambil job setelah transaksi PostgreSQL commit. Pengiriman mengikuti semantik best-effort. Jika proses berhenti sesudah klaim, job yang sudah diklaim mungkin belum terkirim.

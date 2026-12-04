@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -86,7 +87,7 @@ func (s *Service) token(w http.ResponseWriter, r *http.Request, a identity.Sessi
 	if in.Platform != nil {
 		platform = *in.Platform
 	}
-	if platform != "ANDROID" && platform != "WEB" {
+	if platform != "ANDROID" && platform != "ANDROID_FLUTTER" && platform != "IOS" && platform != "WEB" {
 		web.Error(w, 400)
 		return
 	}
@@ -123,10 +124,11 @@ func (s *Service) token(w http.ResponseWriter, r *http.Request, a identity.Sessi
 }
 
 type job struct {
-	Key   string
-	Owner pgtype.UUID
-	Data  map[string]string
-	Token *string
+	Key      string
+	Owner    pgtype.UUID
+	Data     map[string]string
+	Token    *string
+	Platform string
 }
 type target struct{ Key, Token, Platform string }
 
@@ -145,7 +147,7 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) drain(ctx context.Context) {
 	rows, err := s.DB.Query(ctx, `with next as(select job_key from push_job order by created_at,job_key limit 20 for update skip locked)
 		delete from push_job j using next where j.job_key=next.job_key
-		returning j.job_key,j.owner_id,j.payload,j.token,(j.created_at>now()-interval '15 minutes')`)
+	returning j.job_key,j.owner_id,j.payload,j.token,coalesce(j.token_platform,''),(j.created_at>now()-interval '15 minutes')`)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("claim push jobs", "error", err)
@@ -156,7 +158,7 @@ func (s *Service) drain(ctx context.Context) {
 	for rows.Next() {
 		var item job
 		var fresh bool
-		if err := rows.Scan(&item.Key, &item.Owner, &item.Data, &item.Token, &fresh); err != nil {
+		if err := rows.Scan(&item.Key, &item.Owner, &item.Data, &item.Token, &item.Platform, &fresh); err != nil {
 			rows.Close()
 			return
 		}
@@ -204,7 +206,7 @@ func (s *Service) deliver(ctx context.Context, item job) error {
 		}
 	}
 	if item.Token != nil {
-		return s.send(ctx, target{Token: *item.Token}, item.Data)
+		return s.send(ctx, target{Token: *item.Token, Platform: item.Platform}, item.Data)
 	}
 	rows, err := s.DB.Query(ctx, `select t.token_key,t.token,t.platform from push_device_token t
 		join app_user u on u.id=t.owner_id and u.status='ACTIVE'
@@ -219,7 +221,7 @@ func (s *Service) deliver(ctx context.Context, item job) error {
 	}
 	var first error
 	for _, t := range tokens {
-		if kind == "habit_goal_reached" && t.Platform != "ANDROID" {
+		if kind == "habit_goal_reached" && t.Platform == "WEB" {
 			continue
 		}
 		err := s.send(ctx, t, item.Data)
@@ -238,24 +240,31 @@ var errUnregistered = errors.New("unregistered FCM token")
 func (s *Service) send(ctx context.Context, t target, data map[string]string) error {
 	m := map[string]any{"token": t.Token, "data": data}
 	kind := data["type"]
-	switch kind {
-	case "session_revoked":
+	switch {
+	case t.Platform == "IOS":
+		m["apns"] = applePushConfig(kind, data, time.Now())
+	case kind == "session_revoked":
 		m["android"] = map[string]string{"ttl": "300s"}
 		m["webpush"] = map[string]any{"headers": map[string]string{"TTL": "300"}}
-	case "habit_reminder":
+	case kind == "habit_reminder":
 		if t.Platform == "WEB" {
 			m["webpush"] = map[string]any{"headers": map[string]string{"TTL": "900"}}
 			m["notification"] = map[string]string{"title": data["title"], "body": data["body"]}
 		} else {
 			m["android"] = map[string]string{"ttl": "900s", "priority": "HIGH"}
 		}
-	case "habit_goal_reached":
+	case kind == "habit_goal_reached":
 		m["android"] = map[string]string{"ttl": "300s", "priority": "HIGH"}
 	default:
 		if t.Platform == "WEB" {
 			m["webpush"] = map[string]any{"data": map[string]string{"title": "Dayora", "body": "Your Dayora data changed. Open to refresh.", "tag": "dayora-sync", "url": "/"}}
 		} else if kind != "sync_invalidated" {
 			m["android"] = map[string]string{"priority": "HIGH"}
+		}
+	}
+	if t.Platform == "ANDROID_FLUTTER" {
+		if title, body := mobileNotification(kind, data); title != "" {
+			m["notification"] = map[string]string{"title": title, "body": body}
 		}
 	}
 	body, err := json.Marshal(map[string]any{"message": m})
@@ -290,6 +299,36 @@ func (s *Service) send(ctx context.Context, t target, data map[string]string) er
 		}
 	}
 	return fmt.Errorf("FCM returned HTTP %d", resp.StatusCode)
+}
+
+func applePushConfig(kind string, data map[string]string, now time.Time) map[string]any {
+	ttl := 5 * time.Minute
+	headers := map[string]string{"apns-push-type": "background", "apns-priority": "5"}
+	aps := map[string]any{"content-available": 1}
+	if kind == "habit_reminder" {
+		ttl = 15 * time.Minute
+	}
+	if title, body := mobileNotification(kind, data); title != "" {
+		headers["apns-push-type"] = "alert"
+		headers["apns-priority"] = "10"
+		aps["alert"] = map[string]string{"title": title, "body": body}
+		aps["sound"] = "default"
+	}
+	headers["apns-expiration"] = strconv.FormatInt(now.Add(ttl).Unix(), 10)
+	return map[string]any{"headers": headers, "payload": map[string]any{"aps": aps}}
+}
+
+func mobileNotification(kind string, data map[string]string) (title, body string) {
+	switch kind {
+	case "habit_reminder":
+		return data["title"], data["body"]
+	case "habit_goal_reached":
+		return "Target kebiasaan tercapai", data["habitName"]
+	case "pomodoro_phase_changed":
+		return "Dayora", "Fase Pomodoro berubah. Buka Dayora untuk melihat timer."
+	default:
+		return "", ""
+	}
 }
 
 func fail(w http.ResponseWriter, err error) {

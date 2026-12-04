@@ -160,10 +160,20 @@ func (c Counter) finish(w http.ResponseWriter, r *http.Request, s identity.Sessi
 }
 
 func (c Counter) sleep(w http.ResponseWriter, r *http.Request, s identity.Session) {
-	var in struct{ StartedAt, EndedAt time.Time }
+	var in struct {
+		StartedAt, EndedAt time.Time
+		Source             string
+	}
 	now := time.Now()
 	if web.Decode(w, r, &in, 8192) != nil || in.StartedAt.Before(now.Add(-72*time.Hour)) || in.EndedAt.After(now) ||
 		in.EndedAt.Sub(in.StartedAt) < 3*time.Hour || in.EndedAt.Sub(in.StartedAt) > 12*time.Hour {
+		writeHabitReply(w, 0, nil, ErrInvalid)
+		return
+	}
+	if in.Source == "" {
+		in.Source = "ANDROID_SLEEP_ESTIMATE"
+	}
+	if in.Source != "ANDROID_SLEEP_ESTIMATE" && in.Source != "IOS_HEALTHKIT" {
 		writeHabitReply(w, 0, nil, ErrInvalid)
 		return
 	}
@@ -188,13 +198,13 @@ func (c Counter) sleep(w http.ResponseWriter, r *http.Request, s identity.Sessio
 		var existing bool
 		err = tx.QueryRow(ctx, `select exists(select 1 from habit_timer where owner_id=$1 and habit_id=$2 and
 			((started_at<$4 and (ended_at is null or (ended_at>$3 and ended_at-started_at>interval '3 minutes')))
-			 or (source='ANDROID_SLEEP_ESTIMATE' and ended_at>=$5 and ended_at<$6)))`,
+			 or (source in ('ANDROID_SLEEP_ESTIMATE','IOS_HEALTHKIT') and ended_at>=$5 and ended_at<$6)))`,
 			s.Owner, id, in.StartedAt, in.EndedAt, from, to).Scan(&existing)
 		if err != nil || existing {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `insert into habit_timer(id,owner_id,habit_id,started_at,ended_at,source)
-			values(gen_random_uuid(),$1,$2,$3,$4,'ANDROID_SLEEP_ESTIMATE')`, s.Owner, id, in.StartedAt, in.EndedAt); err != nil {
+			values(gen_random_uuid(),$1,$2,$3,$4,$5)`, s.Owner, id, in.StartedAt, in.EndedAt, in.Source); err != nil {
 			return err
 		}
 		return RecordCheckIn(ctx, tx, s.Owner, id, date)

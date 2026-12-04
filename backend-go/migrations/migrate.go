@@ -17,7 +17,13 @@ var initial string
 //go:embed 000002_push_jobs.sql
 var pushJobs string
 
-var scripts = []string{initial, pushJobs}
+//go:embed 000003_ios_push.sql
+var iosPush string
+
+//go:embed 000004_ios_sleep.sql
+var iosSleep string
+
+var scripts = []string{initial, pushJobs, iosPush, iosSleep}
 
 func Apply(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {

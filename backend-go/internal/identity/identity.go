@@ -379,8 +379,8 @@ func (i *Identity) removeSessions(ctx context.Context, owner, target, current pg
 		if err := postgres.LockAccount(ctx, tx, owner); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `insert into push_job(job_key,owner_id,payload,token)
-			select 'revoke:'||a.id::text||':'||t.token_key,a.owner_id,jsonb_build_object('type','session_revoked','sessionKey',a.id::text),t.token
+		if _, err := tx.Exec(ctx, `insert into push_job(job_key,owner_id,payload,token,token_platform)
+			select 'revoke:'||a.id::text||':'||t.token_key,a.owner_id,jsonb_build_object('type','session_revoked','sessionKey',a.id::text),t.token,t.platform
 			from auth_session a join push_device_token t on t.login_session_id=a.id and t.owner_id=a.owner_id
 			where a.owner_id=$1 and a.id<>$3 and ($2::uuid is null or a.id=$2) and a.expires_at>now()
 			on conflict do nothing`, owner, target, current); err != nil {

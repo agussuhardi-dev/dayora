@@ -1,6 +1,5 @@
 package app.dayora.android
 
-import android.app.usage.UsageEvents
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -16,37 +15,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.time.Duration
-import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-
-internal data class SleepEstimate(val start: Instant, val end: Instant)
-
-internal fun estimateSleep(signals: List<UsageSignal>, zone: ZoneId): List<SleepEstimate> {
-    val estimates = mutableListOf<SleepEstimate>()
-    var screenOffAt: Instant? = null
-    for (signal in signals) {
-        val at = Instant.ofEpochMilli(signal.at)
-        when (signal.type) {
-            UsageEvents.Event.SCREEN_NON_INTERACTIVE -> if (screenOffAt == null) screenOffAt = at
-            UsageEvents.Event.DEVICE_STARTUP, UsageEvents.Event.DEVICE_SHUTDOWN -> screenOffAt = null
-            UsageEvents.Event.SCREEN_INTERACTIVE -> {
-                val start = screenOffAt ?: continue
-                screenOffAt = null
-                val duration = Duration.between(start, at)
-                if (duration < Duration.ofHours(3) || duration > Duration.ofHours(12)) continue
-                val wakeDate = at.atZone(zone).toLocalDate()
-                val midnight = wakeDate.atStartOfDay(zone).toInstant()
-                val morning = wakeDate.atTime(6, 0).atZone(zone).toInstant()
-                val nighttime = Duration.between(maxOf(start, midnight), minOf(at, morning))
-                if (nighttime >= Duration.ofHours(2)) estimates.add(SleepEstimate(start, at))
-            }
-        }
-    }
-    return estimates.groupBy { it.end.atZone(zone).toLocalDate() }.values
-        .map { night -> night.maxBy { Duration.between(it.start, it.end) } }
-        .sortedBy { it.end }
-}
 
 internal class SleepDetection(private val repository: Repository) {
     private val context = repository.context

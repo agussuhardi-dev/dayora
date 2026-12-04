@@ -19,6 +19,9 @@ func TestFirebaseMessageContract(t *testing.T) {
 		{"habit_reminder", "WEB", "notification"},
 		{"habit_goal_reached", "ANDROID", "android"},
 		{"session_revoked", "ANDROID", "webpush"},
+		{"session_revoked", "IOS", "apns"},
+		{"habit_reminder", "IOS", "apns"},
+		{"habit_reminder", "ANDROID_FLUTTER", "notification"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			s := Service{project: "dayora-test", client: &http.Client{Transport: testTransport(func(req *http.Request) (*http.Response, error) {

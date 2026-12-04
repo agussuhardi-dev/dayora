@@ -1,0 +1,17 @@
+name: dayora_device
+description: Dayora device usage access for Flutter background engines.
+publish_to: 'none'
+version: 1.0.0
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: app.dayora.android
+        pluginClass: DayoraDevicePlugin
+      ios:
+        pluginClass: DayoraDevicePlugin
