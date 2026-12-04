@@ -166,6 +166,9 @@ Semua endpoint di bawah memakai autentikasi akun Dayora. Data Activity berlaku u
 | --- | --- |
 | `PUT /api/activity/devices/{id}` dan `GET /api/activity/devices` | Daftarkan UUID perangkat yang stabil dengan `name`, `platform` dan pilihan eksplisit `syncEnabled`. Platform yang tersedia adalah `ANDROID`, `MACOS`, `WINDOWS`, `LINUX`, dan `BROWSER`. |
 | `POST /api/activity/devices/{id}/events` | Kirim maksimal 500 event per batch ketika sinkronisasi diaktifkan. Respons berisi jumlah `stored`, `duplicates`, dan `ignored`. |
+| `GET /api/activity/devices/{id}/icons/missing` | Android membaca maksimal 100 paket aplikasi dari riwayat perangkat yang belum memiliki ikon. Gunakan paket terakhir sebagai `after` untuk halaman selanjutnya. |
+| `PUT /api/activity/devices/{id}/icons` | Android dengan sinkronisasi aktif dapat mengirim hingga 40 ikon dalam `{"icons":[{"target":"com.example.app","png":"…"}]}`. Server menerima PNG Base64 berukuran 48 × 48 piksel untuk aplikasi yang tercatat pada perangkat tersebut. |
+| `GET /api/activity/icons?targets=…` | Baca ikon maksimal 40 paket yang dipisahkan koma dari akun yang sedang login. |
 | `GET /api/activity/timeline` | Gunakan `from` dan `to` sebagai waktu ISO 8601. Filter opsionalnya `deviceId` dan `category`. Gunakan `after` dari `nextCursor` untuk halaman berikutnya. |
 | `GET /api/activity/contexts` | Ambil interval Focus dan Habit sesuai rentang waktu ISO 8601. Pakai hasilnya untuk memberi konteks pada timeline. |
 | `GET /api/activity/report` | Gunakan `from` dan `to` sebagai tanggal inklusif. Filter opsionalnya `timezone`, `deviceId`, dan `category`. Zona waktu bawaan mengikuti akun. |
@@ -178,6 +181,8 @@ Semua endpoint di bawah memakai autentikasi akun Dayora. Data Activity berlaku u
 Android menyediakan pengaturan di **Activity → Limits**. Isi durasi 1–1.440 menit atau kosongkan kolom untuk menghapus batas perangkat. Android menghitung total penggunaan aplikasi melalui Usage Access sejak tengah malam pada zona yang disimpan bersama aturan. Layanan Accessibility memblokir aplikasi saat total mencapai batas, termasuk di luar Focus. Aturan akun yang sudah disetel juga berlaku.
 
 Android menyediakan **Activity → Rules → Add feature rule** untuk membuat aturan target `FEATURE`, misalnya `com.google.android.youtube/shorts`. Klien Android menerapkan mode `BLOCK_NOW`, `SCHEDULE`, dan `FOCUS` pada fitur yang dikenali. Jika pencatatan aktif, peristiwa pemblokiran dapat dicatat sebagai `BLOCKED` dengan `targetType=FEATURE` dan paket asal pada `application`.
+
+Migrasi `017-activity-app-icons` menyimpan satu ikon PNG per paket dan akun. Sinkronisasi Android mengisi ikon dari riwayat yang sudah ada jika aplikasi masih terpasang dan dapat diakses. Penghapusan riwayat ikut membersihkan ikon yang sudah kehilangan semua entri terkait.
 
 Contoh batch penggunaan browser yang masih bisa dikelompokkan ke aplikasi desktop.
 

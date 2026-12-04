@@ -116,9 +116,15 @@
         <fieldset class="weekdays">
           <legend>Repeat on · {{ weekdays.length }} selected</legend>
           @for (day of days; track day) {
-            <button mat-stroked-button type="button" [attr.aria-label]="day"
-              [attr.aria-pressed]="weekdays.includes($index + 1)" [disabled]="!canChange()"
-              (click)="selectDay($index + 1, !weekdays.includes($index + 1))">{{ day.slice(0, 3) }}</button>
+            @let selected = weekdays.includes($index + 1);
+            <button mat-stroked-button class="weekday-option" type="button" [attr.aria-label]="day"
+              [attr.aria-pressed]="selected" [disabled]="!canChange()"
+              (click)="selectDay($index + 1, !selected)">
+              <span class="weekday-option-content">
+                <span class="weekday-option-mark" aria-hidden="true">✓</span>
+                {{ day.slice(0, 3) }}
+              </span>
+            </button>
           }
           <div class="weekday-shortcuts">
             <button mat-button type="button" (click)="weekdays = [1,2,3,4,5]" [disabled]="!canChange()">Weekdays</button>

@@ -186,14 +186,32 @@
   font-size: .85rem;
 }
 
-.weekdays button {
+.weekdays .weekday-option {
   min-width: 0;
   padding-inline: 10px;
 }
 
-.weekdays button[aria-pressed='true'] {
-  background: var(--dayora-hover);
-  border-color: var(--dayora-primary);
+.weekday-option-content {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.weekday-option-mark {
+  visibility: hidden;
+  width: 1em;
+  font-weight: 800;
+}
+
+.weekdays .weekday-option[aria-pressed='true'] {
+  background-color: var(--mat-sys-primary-container);
+  border-color: var(--mat-sys-on-primary-container);
+  color: var(--mat-sys-on-primary-container);
+  font-weight: 700;
+}
+
+.weekday-option[aria-pressed='true'] .weekday-option-mark {
+  visibility: visible;
 }
 
 .habit-color {

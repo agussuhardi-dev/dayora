@@ -49,6 +49,15 @@ internal fun JSONObject.recordPath(collection: String) = "$collection/${getStrin
 internal fun JSONArray.records() = List(length()) { getJSONObject(it) }
 internal suspend fun Repository.getRecords(path: String) = JSONArray(request("GET", path)).records()
 internal suspend fun Repository.getRecord(path: String) = JSONObject(request("GET", path))
+internal suspend fun Repository.taskPages(workspaceId: String? = null): List<JSONObject> = buildList {
+    val workspace = workspaceId?.let { "&workspaceId=${queryValue(it)}" }.orEmpty()
+    var page = 0
+    do {
+        val result = getRecord("/api/tasks?page=$page&size=100$workspace")
+        addAll(result.getJSONArray("content").records())
+        page++
+    } while (page < result.optInt("totalPages", 1))
+}
 internal fun queryValue(value: String): String = java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
 
 internal class PageAction(private val scope: CoroutineScope) {

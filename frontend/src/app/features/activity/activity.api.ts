@@ -18,6 +18,7 @@ export interface ActivityItem {
   startedAt:string; endedAt:string|null; time:ActivityTime;
 }
 export interface ActivityTimeline { items:ActivityItem[]; nextCursor:string|null }
+export interface ActivityAppIcon { target: string; png: string }
 export interface ActivityTimerContext {
   context:'FOCUS'|'HABIT'; id:string; workspaceId:string|null; from:string; to:string;
 }
@@ -35,6 +36,9 @@ export class ActivityApi {
   private readonly root='/api/activity';
 
   devices(){return this.http.get<ActivityDevice[]>(this.root+'/devices');}
+  appIcons(targets: readonly string[]){
+    return this.http.get<ActivityAppIcon[]>(this.root+'/icons',{params:{targets:targets.join(',')}});
+  }
   report(query:ActivityQuery,timezone:string){return this.http.get<ActivityReport>(this.root+'/report',{params:{...query,timezone}});}
   timeline(query:ActivityQuery,after?:string){
     return this.http.get<ActivityTimeline>(this.root+'/timeline',{params:{...query,size:25,...(after?{after}:{})}});

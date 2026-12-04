@@ -11,6 +11,17 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class ActivityUsageTest {
+    @Test fun resolvesInstalledAppsAndPublicSiteFaviconsSeparately() {
+        val youtubeShorts = "com.google.android.youtube/shorts"
+        val app = activityAppTarget("FEATURE", youtubeShorts)
+        assertEquals("com.google.android.youtube", app)
+        assertEquals(null, activityFaviconHost("FEATURE", youtubeShorts, app))
+        assertEquals(null, activityAppTarget("FEATURE", "youtube.com/shorts", "com.android.chrome"))
+        assertEquals("youtube.com", activityFaviconHost("FEATURE", "youtube.com/shorts", null))
+        assertEquals(null, activityFaviconHost("DOMAIN", "router.local", null))
+        assertEquals(null, activityFaviconHost("DOMAIN", "192.168.0.1", null))
+    }
+
     @Test fun initialSetupRequiresBothPermissionsAndStartedRecording() {
         assertFalse(deviceSetupComplete(false,true,true))
         assertFalse(deviceSetupComplete(true,false,true))

@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { ActivityApi, ActivityItem, ActivityReport, ActivityTime } from './activity.api';
 import { ActivityPage } from './activity.page';
+import { ActivityTargetIcon, activityTargetDisplay } from './activity-target-icon.component';
 
 describe('ActivityPage',()=>{
   it('renders account time and follows the timeline cursor, then saves an app rule',async()=>{
@@ -17,6 +18,7 @@ describe('ActivityPage',()=>{
       application:null,category:'STUDY',startedAt:'2026-12-03T02:00:00Z',endedAt:'2026-12-03T02:01:20Z',time};
     const api={
       devices:vi.fn(()=>of([{id:'phone',name:'Demo phone',platform:'ANDROID',syncEnabled:true}])),
+      appIcons:vi.fn(()=>of([{target:'com.sample.reader',png:'aWNvbg=='}])),
       report:vi.fn(()=>of(report)),timeline:vi.fn()
         .mockReturnValueOnce(of({items:[row],nextCursor:'second'}))
         .mockReturnValueOnce(of({items:[{...row,id:'event-two',target:'com.sample.notes'}],nextCursor:null})),
@@ -30,6 +32,8 @@ describe('ActivityPage',()=>{
     expect(fixture.nativeElement.textContent).toContain('1m 20s');
     expect(fixture.nativeElement.textContent).toContain('Demo phone');
     expect(fixture.componentInstance.topTargets().map(target=>target.key)).toEqual(['example.com','com.sample.reader']);
+    expect(fixture.nativeElement.querySelector('.target-row img[src="https://example.com/favicon.ico"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.target-row img[src="data:image/png;base64,aWNvbg=="]')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('80%');
     expect(fixture.nativeElement.textContent).toContain('20%');
     await fixture.componentInstance.loadMore();
@@ -55,5 +59,39 @@ describe('ActivityPage',()=>{
     page.limitMinutes=null;
     page.saveDailyLimit();
     expect(api.setDailyLimit).toHaveBeenLastCalledWith('phone','com.sample.reader',null,expect.any(String));
+  });
+});
+describe('Activity target icons', () => {
+  it('uses official packaged app icons and HTTPS website favicons', () => {
+    expect(activityTargetDisplay('APP', 'com.whatsapp')).toEqual({
+      label: 'WhatsApp', icon: 'apps', image: 'icons/activity/com.whatsapp.webp',
+    });
+    expect(activityTargetDisplay('FEATURE', 'com.google.android.youtube/shorts').image)
+      .toBe('icons/activity/com.google.android.youtube.webp');
+    expect(activityTargetDisplay('DOMAIN', 'news.example.com', 'com.android.chrome').image)
+      .toBe('https://news.example.com/favicon.ico');
+    expect(activityTargetDisplay('FEATURE', 'youtube.com/shorts').image).toBe('https://youtube.com/favicon.ico');
+    expect(activityTargetDisplay('APP', 'com.sample.reader').image).toBeUndefined();
+    expect(activityTargetDisplay('DOMAIN', 'router.local').image).toBeUndefined();
+    expect(activityTargetDisplay('DOMAIN', '192.168.0.1').image).toBeUndefined();
+  });
+
+  it('keeps a visible Material fallback when no image is available or the favicon fails', () => {
+    const fixture = TestBed.createComponent(ActivityTargetIcon);
+    fixture.componentRef.setInput('fallback', 'language');
+    fixture.detectChanges();
+    const materialIcon: HTMLElement = fixture.nativeElement.querySelector('mat-icon');
+    expect(materialIcon.classList.contains('hidden')).toBe(false);
+    fixture.componentRef.setInput('image', 'https://example.com/favicon.ico');
+    fixture.detectChanges();
+    const image: HTMLImageElement = fixture.nativeElement.querySelector('img');
+    expect(image.getAttribute('referrerpolicy')).toBe('no-referrer');
+    image.dispatchEvent(new Event('load'));
+    fixture.detectChanges();
+    expect(materialIcon.classList.contains('hidden')).toBe(true);
+    image.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('img')).toBeNull();
+    expect(materialIcon.classList.contains('hidden')).toBe(false);
   });
 });

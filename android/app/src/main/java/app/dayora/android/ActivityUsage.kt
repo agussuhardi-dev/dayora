@@ -6,13 +6,17 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
 import android.os.Process
+import android.util.Base64
+import androidx.core.graphics.drawable.toBitmap
 import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -21,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -157,7 +162,16 @@ internal class ActivityUsage(private val repository: Repository) {
         if (tracking(owner) && hasPermission()) capture(owner,System.currentTimeMillis())
         try {
             refreshPolicyLocked(owner)
-            if (syncing(owner)) upload(owner)
+            if (syncing(owner)) {
+                upload(owner)
+                try {
+                    syncAppIcons(owner)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if ((e as? HttpFailure)?.status != 404) android.util.Log.d("DayoraActivity", "App icons will retry on the next sync")
+                }
+            }
         } finally { changes.update { it+1 } }
     }
 
@@ -299,6 +313,35 @@ internal class ActivityUsage(private val repository: Repository) {
         val events = JSONArray(batch.map { JSONObject(it.json) })
         repository.request("POST","/api/activity/devices/${deviceId(owner)}/events",JSONObject().put("events",events).toString(),focused=true)
         repository.db.withTransaction { batch.forEach { repository.db.store().put(it.copy(pending=false)) } }
+    }
+
+    private suspend fun syncAppIcons(owner: String) {
+        check(owner == repository.owner && syncing(owner))
+        val path = "/api/activity/devices/${deviceId(owner)}/icons"
+        val cursorKey = "${key(owner)}.iconCursor"
+        val after = prefs.getString(cursorKey, null)
+        val page = JSONArray(repository.request("GET", "$path/missing" +
+            (after?.let { "?after=${queryValue(it)}" } ?: ""), focused = true))
+        val targets = (0 until page.length()).map(page::getString)
+        val icons = withContext(Dispatchers.IO) {
+            targets.mapNotNull { target ->
+                runCatching {
+                    val bitmap = context.packageManager.getApplicationIcon(target).toBitmap(48, 48)
+                    val buffer = ByteArrayOutputStream()
+                    if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer)) {
+                        JSONObject().put("target", target).put("png", Base64.encodeToString(buffer.toByteArray(), Base64.NO_WRAP))
+                    } else null
+                }.getOrNull()
+            }
+        }
+        if (icons.isNotEmpty()) repository.csrf()
+        for (batch in icons.chunked(40)) {
+            check(owner == repository.owner && syncing(owner))
+            val body = JSONObject().put("icons", JSONArray(batch)).toString()
+            repository.request("PUT", path, body, focused = true)
+        }
+        if (targets.size == 100) prefs.edit().putString(cursorKey, targets.last()).apply()
+        else prefs.edit().remove(cursorKey).apply()
     }
 
     suspend fun appMillis(app: String, from: Long, to: Long): Long {

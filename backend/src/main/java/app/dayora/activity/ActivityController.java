@@ -19,11 +19,13 @@ class ActivityController {
   private final ActivityRecords records;
   private final ActivityReports reports;
   private final ActivityRules rules;
+  private final ActivityAppIcons icons;
 
-  ActivityController(ActivityRecords records, ActivityReports reports, ActivityRules rules) {
+  ActivityController(ActivityRecords records, ActivityReports reports, ActivityRules rules, ActivityAppIcons icons) {
     this.records = records;
     this.reports = reports;
     this.rules = rules;
+    this.icons = icons;
   }
 
   @GetMapping("/devices")
@@ -38,6 +40,22 @@ class ActivityController {
   @PostMapping("/devices/{id}/events")
   ActivityRecords.Result ingest(@PathVariable UUID id, @RequestBody @Valid ActivityRecords.Batch batch, Principal principal) {
     return records.ingest(owner(principal), id, batch);
+  }
+
+  @GetMapping("/icons")
+  ResponseEntity<List<ActivityAppIcons.Icon>> appIcons(@RequestParam List<String> targets, Principal principal) {
+    return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(icons.list(owner(principal), targets));
+  }
+
+  @GetMapping("/devices/{id}/icons/missing")
+  List<String> missingIcons(@PathVariable UUID id, @RequestParam(required=false) String after, Principal principal) {
+    return icons.missing(owner(principal), id, after);
+  }
+
+  @PutMapping("/devices/{id}/icons")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void saveIcons(@PathVariable UUID id, @RequestBody @Valid ActivityAppIcons.Batch batch, Principal principal) {
+    icons.save(owner(principal), id, batch);
   }
 
   @GetMapping("/timeline")

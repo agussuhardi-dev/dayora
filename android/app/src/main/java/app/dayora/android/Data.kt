@@ -339,9 +339,9 @@ class Repository private constructor(val context:Context) {
    }catch(e:HttpFailure){if(e.status==401){if(unsafe)db.store().state(op.id,"pending");throw e};db.store().state(op.id,if(e.status==409)"conflict" else "error");message.value="${op.kind}: ${e.message}. Local edit retained; review Sync issues."}catch(e:Exception){if(unsafe)message.value="Uncertain ${op.kind} request retained. Review server before retrying.";throw e}
   }
   for(kind in listOf("workspaces","tasks","calendar","focus/history","settings")){
-   val path=when(kind){"tasks"->"/api/tasks?page=";"calendar"->"/api/calendar?from=${java.time.Instant.now()}&to=${java.time.Instant.now().plusSeconds(6*86400)}";"focus/history"->"/api/focus/history?since=${java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()}";else->"/api/$kind"}
+   val path=when(kind){"calendar"->"/api/calendar?from=${java.time.Instant.now()}&to=${java.time.Instant.now().plusSeconds(6*86400)}";"focus/history"->"/api/focus/history?since=${java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()}";else->"/api/$kind"}
    val values=mutableListOf<JSONObject>()
-   if(kind=="tasks"){var page=0;do{val result=JSONObject(request("GET",path+page+"&size=100"));val array=result.getJSONArray("content");for(i in 0 until array.length())values.add(array.getJSONObject(i));page++}while(page<result.optInt("totalPages",1))}
+   if(kind=="tasks")values.addAll(taskPages())
    else {val raw=request("GET",path);if(kind=="settings")values.add(JSONObject(raw).put("id","settings")) else {val array=JSONArray(raw);for(i in 0 until array.length())values.add(array.getJSONObject(i))}}
    if(kind=="focus/history"){
     focusMutex.withLock {

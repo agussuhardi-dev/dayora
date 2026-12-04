@@ -1,5 +1,5 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -14,15 +14,16 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTabsModule } from '@angular/material/tabs';
-import { firstValueFrom, forkJoin, Observable } from 'rxjs';
+import { catchError, firstValueFrom, forkJoin, Observable, of } from 'rxjs';
 import { InvalidationService } from '../../invalidation.service';
+import { ActivityTargetIcon, activityTargetDisplay } from './activity-target-icon.component';
 import { ActivityApi, ActivityCategory, ActivityDevice, ActivityItem, ActivityReport, ActivityRule, ActivityTarget,
   RuleInput, RuleMode, TargetType } from './activity.api';
 
 @Component({
   imports:[DatePipe,DecimalPipe,FormsModule,MatButtonModule,MatCardModule,MatChipsModule,MatNativeDateModule,
     MatDatepickerModule,MatFormFieldModule,MatIconModule,MatInputModule,MatProgressBarModule,MatSelectModule,
-    MatSlideToggleModule,MatTabsModule],
+    MatSlideToggleModule,MatTabsModule,ActivityTargetIcon],
   templateUrl:'./activity.page.html',
   styleUrl:'./activity.page.scss'
 })
@@ -50,6 +51,7 @@ export class ActivityPage {
   readonly next=signal<string|null>(null);
   readonly rules=signal<ActivityRule[]>([]);
   readonly exclusions=signal<ActivityTarget[]>([]);
+  private readonly appIcons = signal(new Map<string, string>());
   readonly loading=signal(false);
   readonly busy=signal(false);
   readonly loadingMore=signal(false);
@@ -75,17 +77,14 @@ export class ActivityPage {
   limitMinutes:number|null=null;
 
   share(milliseconds:number){return this.totalTargetMillis() ? milliseconds/this.totalTargetMillis()*100 : 0;}
-  targetDisplay(type:string,key:string){
-    if(type!=='APP')return {label:key,icon:type==='DOMAIN'?'language':'play_circle'};
-    const known:Record<string,{label:string;icon:string}> = {
-      'com.android.chrome':{label:'Chrome',icon:'language'},
-      'com.google.android.youtube':{label:'YouTube',icon:'smart_display'},
-      'com.instagram.android':{label:'Instagram',icon:'photo_camera'},
-      'com.whatsapp':{label:'WhatsApp',icon:'chat'},
-      'com.zhiliaoapp.musically':{label:'TikTok',icon:'music_note'},
-      'com.spotify.music':{label:'Spotify',icon:'headphones'},
-    };
-    return known[key]??{label:key,icon:'apps'};
+  targetDisplay(type: string, key: string, application?: string | null){
+    const target = this.appIconTarget(type, key);
+    return activityTargetDisplay(type, key, application, target ? this.appIcons().get(target) : undefined);
+  }
+
+  private appIconTarget(type: string, target: string) {
+    if (type === 'APP' || type === 'FEATURE') return target.toLowerCase().split('/', 1)[0];
+    return undefined;
   }
 
   loadDailyLimit(){
@@ -110,6 +109,29 @@ export class ActivityPage {
   exclusion:ActivityTarget={targetType:'APP',target:''};
 
   constructor(){
+    effect(onCleanup => {
+      const targets = new Set<string>();
+      const add = (type: string, key: string) => {
+        const target = this.appIconTarget(type, key);
+        if (target) targets.add(target);
+      };
+      for (const row of this.topTargets()) add(row.type, row.key);
+      for (const row of this.timeline()) add(row.targetType, row.target);
+      for (const rule of this.rules()) add(rule.targetType, rule.target);
+      for (const target of this.exclusions()) add(target.targetType, target.target);
+      const keys = [...targets];
+      if (!keys.length) {
+        this.appIcons.set(new Map());
+        return;
+      }
+      const batches = [];
+      for (let index = 0; index < keys.length; index += 20) {
+        batches.push(this.api.appIcons(keys.slice(index, index + 20)).pipe(catchError(() => of([]))));
+      }
+      const request = forkJoin(batches).subscribe(results =>
+        this.appIcons.set(new Map(results.flat().map(icon => [icon.target, icon.png]))));
+      onCleanup(() => request.unsubscribe());
+    });
     this.setRange(7);
     void this.loadSettings();
     inject(InvalidationService).invalidated.pipe(takeUntilDestroyed(this.destroy)).subscribe(()=>{

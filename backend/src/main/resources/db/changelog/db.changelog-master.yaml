@@ -31,3 +31,5 @@ databaseChangeLog:
       file: db/changelog/changes/015-habit-goal-alarm.sql
   - include:
       file: db/changelog/changes/016-habit-templates.sql
+  - include:
+      file: db/changelog/changes/017-activity-app-icons.sql

@@ -2,6 +2,8 @@
 
 The Today session confirmation uses a four-second excerpt and a poster frame from Samer Daboul's hourglass clip. [Source video](https://www.pexels.com/video/close-up-view-of-a-sand-timer-1196530/) · [Pexels license](https://www.pexels.com/license/)
 
+Activity prefers icons synced from Android through `/api/activity/icons`. The fallback app assets in `public/icons/activity` come from the official Google Play listings identified by their package filenames. The browser requests website favicons from each recorded host at `/favicon.ico`, with the referrer suppressed. A Material icon appears when an app image or favicon is unavailable. [YouTube on Google Play](https://play.google.com/store/apps/details?id=com.google.android.youtube)
+
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.2.6.
 
 ## Development server

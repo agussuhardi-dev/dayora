@@ -140,9 +140,31 @@ internal fun ActivityScreen(r: Repository) {
     val totals=remember(localRows){rankActivityUsage(localRows.filter { it.field("kind")=="USAGE" }
         .groupBy { it.field("target") }.map { (target,rows)->target to rows.sumOf(::duration) })}
     val summary=cloudReport?.summary?.optJSONObject("total")
-    val accountUsage=remember(cloudReport){rankActivityUsage(cloudReport?.summary?.optJSONArray("targets")
-        ?.records().orEmpty().map { row->row.field("key") to (row.optJSONObject("time")?.optLong("totalMillis")?:0) })}
+    val accountTargets=cloudReport?.summary?.optJSONArray("targets")?.records().orEmpty()
+    val accountTypes=accountTargets.associate { it.field("key") to it.field("type") }
+    val accountUsage=remember(cloudReport){rankActivityUsage(accountTargets
+        .map { row->row.field("key") to (row.optJSONObject("time")?.optLong("totalMillis")?:0) })}
     val accountRows=cloudReport?.timeline?.optJSONArray("items")?.records().orEmpty()+accountExtra
+    val cloudApps = when (tab) {
+        1 -> accountRows.mapNotNull { activityAppTarget(it.field("targetType"), it.field("target"), it.field("application")) } +
+            accountUsage.take(5).mapNotNull { activityAppTarget(accountTypes[it.first].orEmpty(), it.first) }
+        2 -> rules.mapNotNull { activityAppTarget(it.field("targetType"), it.field("target")) }
+        else -> emptyList()
+    }.filterNot(apps::containsKey).distinct()
+    val owner = r.owner
+    val cloudIcons by produceState(emptyMap<String, String>(), owner, cloudApps, cloudReport) {
+        value = emptyMap()
+        for (batch in cloudApps.chunked(20)) {
+            try {
+                val icons = r.getRecords("/api/activity/icons?targets=${queryValue(batch.joinToString(","))}")
+                if (r.owner == owner) value = value + icons.associate { it.field("target") to it.field("png") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                break
+            }
+        }
+    }
 
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
         item {
@@ -187,7 +209,9 @@ internal fun ActivityScreen(r: Repository) {
                         Text(value,style=MaterialTheme.typography.displaySmall)
                     }
                     if(totals.isEmpty())Text("No app usage in this range.")
-                    UsageRanking(totals,"Most used apps") { apps[it]?.label?:it }
+                    UsageRanking(totals,"Most used apps", { apps[it]?.label?:it }) { id ->
+                        ActivityTargetIcon(apps[id]?.icon, null, null, Icons.Filled.Apps)
+                    }
                 }
             }
         }
@@ -206,7 +230,13 @@ internal fun ActivityScreen(r: Repository) {
                     }
                     Text("${summary.optLong("blockedAttempts")} blocked attempts")
                     if(accountRows.isEmpty())Text("Sync device activity to see it here.")
-                    UsageRanking(accountUsage,"Most used apps and sites") { apps[it]?.label?:it }
+                    UsageRanking(accountUsage,"Most used apps and sites",
+                        { BlockableFeature.fromTarget(it)?.label ?: apps[it]?.label ?: it }) { id ->
+                        val type = accountTypes[id].orEmpty()
+                        val app = activityAppTarget(type, id)
+                        ActivityTargetIcon(apps[app]?.icon, cloudIcons[app], activityFaviconHost(type, id, app),
+                            if (type == "DOMAIN") Icons.Filled.Language else Icons.Filled.Apps)
+                    }
                 }
             }
         }
@@ -216,13 +246,20 @@ internal fun ActivityScreen(r: Repository) {
             items(rows,key={it.field("deviceId")+"|"+it.getString("id")}){ row ->
                 val kind=row.field("kind")
                 val id=row.field("target")
+                val type=row.field("targetType")
+                val app=activityAppTarget(type,id,row.field("application"))
                 val stamp=activityTime.format(Instant.parse(row.getString("startedAt")).atZone(zone))
                 val time=if(tab==0)duration(row) else row.optJSONObject("time")?.optLong("totalMillis")?:0
-                val icon=when(kind){"BLOCKED"->Icons.Filled.Block;"STATE"->Icons.Filled.Lock;else->Icons.Filled.Apps}
+                val icon=when {
+                    kind=="BLOCKED" -> Icons.Filled.Block
+                    kind=="STATE" -> Icons.Filled.Lock
+                    type=="DOMAIN" -> Icons.Filled.Language
+                    else -> Icons.Filled.Apps
+                }
                 Card(Modifier.fillMaxWidth()){
                     ListItem(headlineContent={Text(BlockableFeature.fromTarget(id)?.label?:apps[id]?.label?:id)},
                         supportingContent={Text(stamp)},
-                        leadingContent={Icon(icon,null)},
+                        leadingContent={ActivityTargetIcon(apps[app]?.icon,cloudIcons[app],activityFaviconHost(type,id,app),icon)},
                         trailingContent={Text(if(kind=="BLOCKED")"Blocked" else if(kind=="STATE")"Device state" else activityDuration(time))})
                 }
             }
@@ -255,7 +292,10 @@ internal fun ActivityScreen(r: Repository) {
                     ListItem(headlineContent={Text(feature?.label?:apps[id]?.label?:id)},
                         supportingContent={Text((blockModes.find { it.first==rule.field("mode") }?.second?:rule.field("mode"))+
                             if(!editable) " · Requires a compatible client" else if(rule.optBoolean("enabled"))" · Enabled" else " · Disabled")},
-                        leadingContent={Icon(Icons.Filled.Block,null)},
+                        leadingContent={
+                            val app=activityAppTarget(rule.field("targetType"),id)
+                            ActivityTargetIcon(apps[app]?.icon,cloudIcons[app],activityFaviconHost(rule.field("targetType"),id,app),Icons.Filled.Block)
+                        },
                         trailingContent={
                             Row {
                                 if(editable)IconButton({editing=rule}){Icon(Icons.Filled.Edit,"Edit rule")}
@@ -287,7 +327,7 @@ internal fun ActivityScreen(r: Repository) {
                         Text(listOfNotNull(limit?.let { "On this device · ${activityDuration(it * 1000L)}" },
                             accountLimit?.let { "Account · ${activityDuration(it * 1000L)}" }).joinToString("  •  ")
                             .ifEmpty { "No daily limit" })
-                    }, leadingContent={Icon(Icons.Filled.Timer,null)}, trailingContent={Icon(Icons.Filled.ChevronRight,null)})
+                    }, leadingContent={ActivityTargetIcon(app.icon,null,null,Icons.Filled.Timer)}, trailingContent={Icon(Icons.Filled.ChevronRight,null)})
                 }
             }
         }
@@ -337,11 +377,13 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
     )
 }
 
-@Composable private fun UsageRanking(totals:List<Pair<String,Long>>,title:String,label:(String)->String){
+@Composable private fun UsageRanking(totals:List<Pair<String,Long>>,title:String,label:(String)->String,
+                                     icon:@Composable (String)->Unit){
     val max=totals.firstOrNull()?.second?:return
     Text(title,style=MaterialTheme.typography.titleSmall)
     totals.take(5).forEach { (id,time) ->
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+            icon(id)
             Text(label(id),Modifier.weight(1f));Text(activityDuration(time))
         }
         val progress by animateFloatAsState((time.toFloat()/max).coerceIn(0f,1f),label="app usage")

@@ -78,7 +78,7 @@
               @let display = targetDisplay(target.type,target.key);
               <div class="target-usage">
                 <div class="target-row">
-                  <mat-icon aria-hidden="true">{{display.icon}}</mat-icon>
+                  <app-activity-target-icon [image]="display.image" [fallback]="display.icon" />
                   <span [title]="target.key">{{display.label}}</span><strong>{{format(target.time.totalMillis)}}</strong>
                 </div>
                 <div class="target-meter">
@@ -93,11 +93,17 @@
         <mat-card class="timeline" appearance="outlined">
           <h2>Timeline</h2>
           @for(item of timeline();track item.deviceId+item.id){
+            @let display = targetDisplay(item.targetType,item.target,item.application);
             <article class="timeline-row">
-              <mat-icon>{{item.kind==='BLOCKED'?'block':item.kind==='STATE'?'lock_clock':'apps'}}</mat-icon>
+              <app-activity-target-icon [image]="display.image" [fallback]="item.kind==='BLOCKED'?'block':display.icon" />
               <div>
-                <strong>{{item.application?item.application+' → ':''}}{{item.target}}</strong>
-                <span>{{deviceName(item.deviceId)}} · {{item.startedAt | date:'MMM d, HH:mm'}}</span>
+                <strong [title]="item.target">{{display.label}}</strong>
+                <span>
+                  {{deviceName(item.deviceId)}} · {{item.startedAt | date:'MMM d, HH:mm'}}
+                  @if(item.application && !item.target.startsWith(item.application + '/')){
+                    · {{targetDisplay('APP',item.application).label}}
+                  }
+                </span>
                 @if(item.kind==='USAGE'){
                   <span class="item-context">
                     @if(item.time.focusMillis){<span>Focus {{format(item.time.focusMillis)}}</span>}
@@ -143,8 +149,8 @@
         @for(rule of dailyLimits();track rule.id){
           @let display = targetDisplay('APP',rule.target);
           <div class="rule-row">
-            <mat-icon aria-hidden="true">{{display.icon}}</mat-icon>
-            <div><strong>{{display.label}}</strong><div class="muted">{{rule.deviceId?deviceName(rule.deviceId):'Account'}} · {{format((rule.limitSeconds??0)*1000)}}</div></div>
+            <app-activity-target-icon [image]="display.image" [fallback]="display.icon" />
+            <div><strong [title]="rule.target">{{display.label}}</strong><div class="muted">{{rule.deviceId?deviceName(rule.deviceId):'Account'}} · {{format((rule.limitSeconds??0)*1000)}}</div></div>
             @if(rule.deviceId && isAndroidDevice(rule.deviceId)){
               @if(rule.deviceId; as id){
                 <button mat-button type="button" [disabled]="busy()" (click)="limitDevice=id;limitApp=rule.target;loadDailyLimit()">Edit</button>
@@ -197,8 +203,10 @@
           <h2>Saved rules</h2>
           <p class="muted">Android applies app rules. Domain and feature targets are available for compatible clients.</p>
           @for(rule of rules();track rule.id){
+            @let display = targetDisplay(rule.targetType,rule.target);
             <article class="rule-row">
-              <div><strong>{{rule.target}}</strong><span>{{modeName(rule.mode)}} · {{rule.enabled?'Enabled':'Disabled'}}</span></div>
+              <app-activity-target-icon [image]="display.image" [fallback]="display.icon" />
+              <div><strong [title]="rule.target">{{display.label}}</strong><span>{{modeName(rule.mode)}} · {{rule.enabled?'Enabled':'Disabled'}}</span></div>
               <button mat-icon-button type="button" (click)="edit(rule)" [attr.aria-label]="'Edit '+rule.target"><mat-icon>edit</mat-icon></button>
               <button mat-icon-button type="button" (click)="confirmRuleDelete.set(rule.id)" [attr.aria-label]="'Remove '+rule.target"><mat-icon>delete_outline</mat-icon></button>
               @if(confirmRuleDelete()===rule.id){
@@ -227,7 +235,10 @@
             <button mat-stroked-button [disabled]="busy()||!exclusion.target.trim()">Add exclusion</button>
           </form>
           @for(target of exclusions();track target.targetType+target.target){
-            <div class="rule-row"><div><strong>{{target.target}}</strong><span>{{target.targetType}}</span></div>
+            @let display = targetDisplay(target.targetType,target.target);
+            <div class="rule-row">
+              <app-activity-target-icon [image]="display.image" [fallback]="display.icon" />
+              <div><strong [title]="target.target">{{display.label}}</strong><span>{{target.targetType}}</span></div>
               <button mat-icon-button type="button" (click)="removeExclusion(target)" [disabled]="busy()"
                 [attr.aria-label]="'Remove exclusion for '+target.target"><mat-icon>close</mat-icon></button>
             </div>

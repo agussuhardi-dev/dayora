@@ -5,6 +5,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlannerRequestWindowsTest {
@@ -37,5 +39,15 @@ class PlannerRequestWindowsTest {
         val end = start.plus(Duration.ofDays(1))
 
         assertEquals(listOf(start to end), calendarRequestWindows(start, end))
+    }
+
+    @Test
+    fun dailyAgendaIncludesOvernightEventsAndExcludesItemsTouchingOnlyTheBoundary() {
+        val start = Instant.parse("2026-12-03T16:00:00Z")
+        val end = start.plus(Duration.ofDays(1))
+        assertTrue(plannerIntervalsOverlap(start.minusSeconds(600), start.plusSeconds(600), start, end))
+        assertTrue(plannerIntervalsOverlap(end.minusSeconds(600), end.plusSeconds(600), start, end))
+        assertFalse(plannerIntervalsOverlap(start.minusSeconds(600), start, start, end))
+        assertFalse(plannerIntervalsOverlap(end, end.plusSeconds(600), start, end))
     }
 }

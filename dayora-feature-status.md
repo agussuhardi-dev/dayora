@@ -53,6 +53,7 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 | Rekam waktu penggunaan aplikasi | **Tersedia di Android** | Mencatat aplikasi yang digunakan saat timer berjalan maupun mati, interval perangkat terkunci, dan percobaan membuka aplikasi yang diblokir. Penggunaan mengikuti data Usage Access Android. |
 | Izin Android | **Tersedia** | Setup mewajibkan Accessibility untuk blocker dan Usage Access untuk pencatatan penggunaan. Riwayat lokal dapat digunakan dengan sinkronisasi akun dimatikan. |
 | Riwayat dan laporan Activity | **Tersedia di web dan Android** | Android menampilkan riwayat perangkat, ringkasan, ranking penggunaan terlama, dan laporan akun. Web menampilkan perangkat, timeline, penggunaan terlama, serta waktu di dalam dan di luar timer dari data akun yang telah disinkronkan. |
+| Ikon aplikasi dan situs di Activity | **Tersedia di web dan Android · Pending rilis** | Android memakai ikon aplikasi terpasang dan mengunggah ikon untuk paket yang punya riwayat tersinkronisasi. Ikon aplikasi disimpan per akun lewat migrasi 017 dan dipakai di web serta Android. Domain mengambil favicon dari situs. Web memakai katalog lokal atau ikon Material sebagai cadangan. |
 | Sinkronisasi dan privasi Activity | **Tersedia** | Sinkronisasi penggunaan bersifat opsional. Backend mendukung ingest batch, deduplikasi, pengecualian target, dan penghapusan riwayat. Android bisa menghapus riwayat lokal. |
 | Blokir aplikasi langsung, menurut jadwal, atau selama Focus | **Tersedia di Android** | Accessibility menegakkan aturan per aplikasi. Backend menyimpan aturan tingkat akun atau perangkat. Web dapat mengelola aturan untuk klien yang mendukungnya. |
 | Batas durasi per sesi aplikasi | **Tersedia di Android** | Jenis aturan Session limit menghitung penggunaan dari awal sesi aplikasi di perangkat. |
@@ -96,7 +97,7 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 |---|---|---|
 | Pemblokiran bagian dalam aplikasi | **Tersedia · Pending verifikasi perangkat** | Activity → Rules → Add feature rule. Mendukung YouTube Shorts, Instagram Reels dan Stories, serta Facebook Stories pada versi yang mengekspos identitas tampilan lewat Accessibility. Aturan tersimpan di server dan mencakup selalu aktif, saat Focus, dan jadwal. |
 | Battery optimization | **Tersedia** | Startup dan kartu App blocking menampilkan pengecualian optimisasi dan pembatasan aktivitas latar belakang. Tombol membuka pengaturan baterai dan halaman aplikasi. |
-| Detail task pada Planner | **Tersedia** | Ketuk tanggal bertask di kalender bulanan untuk membuka detail atau memilih salah satu task. Agenda juga menampilkan task jatuh tempo dan tautan dari event. |
+| Agenda tanggal pada Planner | **Tersedia di APK debug · Pending rilis** | Ketuk tanggal di kalender bulanan untuk melihat event, time block, dan task jatuh tempo. Setiap item dapat dibuka untuk melihat detail. Tanggal kosong menampilkan pesan dan tombol tambah, sedangkan task dimuat dari workspace aktif dengan dukungan cache saat offline. |
 | Alarm target durasi Habit | **Tersedia · Pending verifikasi FCM di perangkat fisik** | Alarm dipicu sekali per sesi saat durasi target yang ditetapkan ketika sesi dimulai tercapai. Sesi yang dihentikan sebelum target tidak menghasilkan alarm target. Android dapat memicu alarm saat counter terlihat, dan FCM menangani notifikasi di latar belakang. Timer terus mencatat durasi sampai Finish. |
 
 ## Pending verifikasi dan rilis
@@ -108,6 +109,7 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 | Batas harian per perangkat | **Pending rilis** | Pasang backend dengan endpoint terbaru dan APK Android. Verifikasi terakhir memakai backend lokal dan APK debug. |
 | Pembaruan Android terakhir | **Pending rilis** | Pasang backend dengan migrasi Liquibase `015-habit-goal-alarm`, aktifkan FCM untuk alarm latar belakang, dan distribusikan APK terbaru. |
 | Katalog template Habit | **Pending rilis** | Pasang backend dengan migrasi Liquibase `016-habit-templates`, lalu rilis web dan APK yang membaca katalog bersama. |
+| Sinkronisasi ikon Activity | **Pending rilis** | Pasang backend dengan migrasi `017-activity-app-icons`, rilis web dan APK terbaru, lalu jalankan sinkronisasi Activity di Android untuk mengisi ikon. |
 | Wear OS | **Pending verifikasi** | Uji pairing, relay, pengiriman aksi tertunda, dan penggunaan harian pada jam fisik. |
 | Backup dan restore | **Pending verifikasi** | Uji prosedur backup dan restore PostgreSQL beserta sesi, task, kalender, dan riwayat di lingkungan uji. |
 
@@ -130,9 +132,9 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 
 | Lingkungan | Hasil |
 |---|---|
-| **Backend** | 74 tes lulus dengan Java 25 dan PostgreSQL 18. Tes API memverifikasi task langsung tersimpan dengan relasi project dan permintaan dengan project yang tidak tersedia tidak membuat task. Migrasi dari database kosong mengisi 70 template Habit. |
-| **Web** | 91 tes Angular dan build produksi lulus. Tes mencakup pembuatan task dari project terpilih, pemilihan template Habit, serta urutan, filter, dan paginasi riwayat Today. Build masih mencatat peringatan ukuran stylesheet Focus. |
-| **Android** | 22 tes unit dan build APK debug lulus dengan pemilih template terbaru. Uji emulator sebelumnya memverifikasi pengaturan baterai saat startup, detail dan daftar task di Planner, penyimpanan aturan Shorts, serta notifikasi di kanal audio alarm saat target Habit tercapai. Deteksi di aplikasi pihak ketiga dan pengiriman FCM masih perlu diuji pada perangkat fisik. |
+| **Backend** | 75 tes lulus dengan Java 25 dan PostgreSQL 18. Tes API memverifikasi migrasi 017, validasi gambar, pembatasan ikon per akun dan perangkat, serta pembersihan ikon saat riwayat dihapus. |
+| **Web** | 93 tes Angular dan build produksi lulus. Tes Activity memverifikasi penggunaan ikon PNG yang tersimpan, favicon situs, dan fallback. Build masih mencatat peringatan ukuran stylesheet Focus. |
+| **Android** | 24 tes unit dan build APK debug lulus. Emulator dengan backend lokal memverifikasi agenda tanggal berisi event saja, task saja, time block dengan task, dan tanggal kosong dengan aksi tambah. Tes unit mencakup event Planner yang melewati tengah malam. Unggah ikon dari HP fisik masih perlu diuji. |
 | **Batas harian Android** | Uji UI emulator menyimpan batas satu menit, menjumlahkan pemakaian dari beberapa kali membuka aplikasi, memblokir saat Focus mati, dan mengembalikan penggunaan tanpa batas setelah aturan dihapus. |
 | **Stabilitas sesi** | Uji sebelumnya mencakup login yang bertahan setelah restart, kedaluwarsa saat polling berjalan, dan sesi perangkat lain yang tetap sah setelah logout atau revokasi. |
 

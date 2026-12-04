@@ -163,6 +163,7 @@ class ActivityRecords {
         delete from activity_event where owner_id=? and (?::uuid is null or device_id=?)
           and span && tstzrange(?,?,'[)')
         """, owner, device, device, range.start(), range.end());
+    if (removed > 0) ActivityAppIcons.prune(jdbc, owner);
     events.invalidate(owner);
     return new PurgeResult(removed);
   }

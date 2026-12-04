@@ -11,13 +11,17 @@ import app.dayora.focus.domain.FocusSession;
 import app.dayora.identity.application.AccountService;
 import app.dayora.identity.domain.Account;
 import app.dayora.workspace.WorkspaceService;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.security.Principal;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Base64;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -45,6 +49,47 @@ class ActivityIntegrationTest {
 
   @BeforeEach
   void setup() { mvc = MockMvcBuilders.webAppContextSetup(context).build(); }
+
+  @Test
+  void syncsIconsOnlyForRecordedAppsAndRemovesOrphansWithHistory() throws Exception {
+    Principal user = account()::toString, other = account()::toString;
+    UUID phone = UUID.randomUUID(), otherPhone = UUID.randomUUID();
+    register(user, phone, "ANDROID", true);
+    register(other, otherPhone, "ANDROID", false);
+    String reader = "com.example.reader", notes = "com.example.notes";
+    upload(user, phone, usage(UUID.randomUUID(), "APP", reader, 1, 10) + "," +
+        usage(UUID.randomUUID(), "APP", notes, 2, 12)).andExpect(status().isOk());
+    String missing = "/api/activity/devices/{id}/icons/missing";
+    mvc.perform(get(missing, phone).principal(user)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(2));
+    var bytes = new ByteArrayOutputStream();
+    ImageIO.write(new BufferedImage(48, 48, BufferedImage.TYPE_INT_ARGB), "png", bytes);
+    String icon = Base64.getEncoder().encodeToString(bytes.toByteArray());
+    String uploadPath = "/api/activity/devices/{id}/icons";
+    String body = """
+        {"icons":[{"target":"%s","png":"%s"},{"target":"com.example.unused","png":"%s"}]}
+        """.formatted(reader, icon, icon);
+    mvc.perform(put(uploadPath, otherPhone).principal(other).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isConflict());
+    mvc.perform(put(uploadPath, phone).principal(user).contentType(MediaType.APPLICATION_JSON)
+        .content(body.replace(icon, "AAAA")))
+        .andExpect(status().isBadRequest());
+    mvc.perform(put(uploadPath, phone).principal(user).contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isNoContent());
+    mvc.perform(get(missing, phone).principal(user)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0]").value(notes));
+    String read = "/api/activity/icons";
+    mvc.perform(get(read).principal(user).param("targets", reader + ",com.example.unused"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].target").value(reader)).andExpect(jsonPath("$[0].png").isNotEmpty());
+    mvc.perform(get(read).principal(other).param("targets", reader)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(0));
+    mvc.perform(delete("/api/activity/history").principal(user)
+        .param("from", START.toString()).param("to", START.plusSeconds(60).toString()))
+        .andExpect(status().isOk());
+    mvc.perform(get(read).principal(user).param("targets", reader)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(0));
+  }
 
   @Test
   void recordsIndependentlyOfTimersAndReportsOverlapsOnce() throws Exception {

@@ -1,4 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +40,32 @@ describe('HabitsPage',()=>{
     page.name='Read';page.frequency='WEEKLY';await page.save();expect(api.createHabit).toHaveBeenCalledTimes(1);
     page.selectDay(2,true);page.selectDay(5,true);page.selectDay(7,true);page.selectDay(5,false);
     await page.save();expect(api.createHabit).toHaveBeenLastCalledWith(expect.objectContaining({frequency:'WEEKLY',weekdays:'2,7'}));
+  });
+  it('marks each selected weekday and clears the mark when deselected', async () => {
+    fixture.detectChanges();
+    const add: HTMLButtonElement = fixture.nativeElement.querySelector('.habit-header-actions button[mat-flat-button]');
+    add.click();
+    await fixture.whenStable();
+    const repeat = await TestbedHarnessEnvironment.documentRootLoader(fixture)
+      .getHarness(MatSelectHarness.with({ selector: '[name="frequency"]' }));
+    await repeat.open();
+    await repeat.clickOptions({ text: 'Selected weekdays' });
+    const monday = document.querySelector<HTMLButtonElement>('.weekday-option[aria-label="Monday"]')!;
+    const sunday = document.querySelector<HTMLButtonElement>('.weekday-option[aria-label="Sunday"]')!;
+    const visibleMark = (button: HTMLButtonElement) =>
+      getComputedStyle(button.querySelector('.weekday-option-mark')!).visibility;
+    expect(visibleMark(monday)).toBe('hidden');
+    monday.click();
+    sunday.click();
+    fixture.detectChanges();
+    expect(monday.getAttribute('aria-pressed')).toBe('true');
+    expect(sunday.getAttribute('aria-pressed')).toBe('true');
+    expect(visibleMark(monday)).toBe('visible');
+    expect(visibleMark(sunday)).toBe('visible');
+    monday.click();
+    fixture.detectChanges();
+    expect(visibleMark(monday)).toBe('hidden');
+    expect(visibleMark(sunday)).toBe('visible');
   });
   it('edits with revision; archives and confirms deletion',async()=>{
     page.edit(habit);page.name='Run';await page.save();expect(api.updateHabit).toHaveBeenCalledWith(expect.objectContaining({name:'Run',revision:2}));

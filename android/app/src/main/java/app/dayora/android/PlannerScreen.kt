@@ -44,7 +44,8 @@ fun PlannerScreen(r: Repository, workspaceId: String) {
         else -> day to day.plusDays(1)
     }
     var editing by remember(workspaceId) { mutableStateOf<JSONObject?>(null) }
-    var choosingTasks by remember(workspaceId) { mutableStateOf(emptyList<PlannerTaskRef>()) }
+    var dayAgendaOpen by rememberSaveable(workspaceId) { mutableStateOf(false) }
+    var openEvent by remember(workspaceId) { mutableStateOf<PlannerItem?>(null) }
     var openTask by remember(workspaceId) { mutableStateOf<PlannerTaskRef?>(null) }
     var linkedEvent by remember(workspaceId) { mutableStateOf<JSONObject?>(null) }
     val from = queryStart.atStartOfDay(zone).toInstant()
@@ -56,28 +57,29 @@ fun PlannerScreen(r: Repository, workspaceId: String) {
             }.awaitAll().flatten().distinctBy { it.getString("id") }
         }
     }
+    val taskResult = workspaceResult(r, workspaceId) { r.taskPages(workspaceId) }
     val changes by r.changed.collectAsState()
     var cached by remember(workspaceId) { mutableStateOf(emptyList<JSONObject>()) }
-    var pendingDelete by remember(workspaceId) { mutableStateOf(emptySet<String>()) }
-    var tasks by remember(workspaceId) { mutableStateOf(emptyList<JSONObject>()) }
+    var pendingEventDeletes by remember(workspaceId) { mutableStateOf(emptySet<String>()) }
+    var pendingTaskDeletes by remember(workspaceId) { mutableStateOf(emptySet<String>()) }
+    var cachedTasks by remember(workspaceId) { mutableStateOf(emptyList<JSONObject>()) }
     LaunchedEffect(workspaceId, changes) {
         cached = r.list("calendar").filter { it.field("workspaceId") == workspaceId }
-        tasks = r.list("tasks").filter { it.field("workspaceId") == workspaceId }
-        pendingDelete = r.db.store().pending(r.owner, "calendar").filter { it.deleted }.map { it.id }.toSet()
+        cachedTasks = r.list("tasks").filter { it.field("workspaceId") == workspaceId }
+        pendingEventDeletes = r.db.store().pending(r.owner, "calendar").filter { it.deleted }.map { it.id }.toSet()
+        pendingTaskDeletes = r.db.store().pending(r.owner, "tasks").filter { it.deleted }.map { it.id }.toSet()
     }
     val rangeStart = (if (weekView) monday else day).atStartOfDay(zone).toInstant()
     val rangeEnd = (if (weekView) weekEnd else day.plusDays(1)).atStartOfDay(zone).toInstant()
-    val pending = cached.filter { it.optBoolean("_pending") }.associateBy { it.getString("id") }
-    val visibleEvents = ((result.data ?: cached).associateBy { it.getString("id") } + pending).values
-        .filterNot { it.getString("id") in pendingDelete }
+    val visibleEvents = plannerRecords(result.data, cached, pendingEventDeletes)
         .map { PlannerItem(it, Instant.parse(it.getString("startsAt")), Instant.parse(it.getString("endsAt"))) }
-    val entries = visibleEvents.filter { it.overlaps(rangeStart, rangeEnd) }.sortedBy { it.start }.map { it.event }
+        .sortedBy { it.start }
+    val entries = visibleEvents.filter { it.overlaps(rangeStart, rangeEnd) }
+    val tasks = plannerRecords(taskResult.data, cachedTasks, pendingTaskDeletes)
     val tasksById = tasks.associateBy { it.field("id") }
     val tasksByDate = tasks.groupBy { it.field("dueDate") }
-    val linkedIds = entries.map { it.field("taskId") }.toSet()
     val dueTasks = (if (weekView) (0L..6L).map { monday.plusDays(it) } else listOf(day))
         .flatMap { tasksByDate[it.toString()].orEmpty() }
-        .filterNot { it.field("id") in linkedIds }
     fun linkedTask(event: JSONObject): PlannerTaskRef? = event.field("taskId").takeIf(String::isNotBlank)?.let { id ->
         PlannerTaskRef(id, tasksById[id]?.field("title") ?: event.field("title"))
     }
@@ -85,6 +87,15 @@ fun PlannerScreen(r: Repository, workspaceId: String) {
         val start = date.atStartOfDay(zone).toInstant()
         val end = date.plusDays(1).atStartOfDay(zone).toInstant()
         return visibleEvents.filter { it.overlaps(start, end) }
+    }
+    fun openTaskDetail(task: PlannerTaskRef, event: JSONObject? = null) {
+        linkedEvent = event
+        openTask = task
+        openEvent = null
+    }
+    fun showDate(date: LocalDate) {
+        selected = date.toString()
+        dayAgendaOpen = true
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -97,7 +108,7 @@ fun PlannerScreen(r: Repository, workspaceId: String) {
                 for (option in listOf("Month", "Week", "Day")) {
                     FilterChip(view == option, { view = option }, { Text(option) })
                 }
-                IconButton({ result.refresh++; r.schedule() }) { Icon(Icons.Filled.Refresh, "Refresh planner") }
+                IconButton({ result.refresh++; taskResult.refresh++; r.schedule() }) { Icon(Icons.Filled.Refresh, "Refresh planner") }
             }
         }
         item {
@@ -117,15 +128,7 @@ fun PlannerScreen(r: Repository, workspaceId: String) {
             }
         }
         if (monthView) item {
-            PlannerMonth(month, calendarStart, day, today, { date ->
-                selected = date.toString()
-                linkedEvent = null
-                val due = tasksByDate[date.toString()].orEmpty().map { PlannerTaskRef(it.field("id"), it.field("title")) }
-                val linked = eventsOn(date).mapNotNull { linkedTask(it.event) }
-                val matches = (due + linked).distinctBy { it.id }
-                if (matches.size == 1) openTask = matches.single()
-                if (matches.size > 1) choosingTasks = matches
-            }) { date ->
+            PlannerMonth(month, calendarStart, day, today, ::showDate) { date ->
                 !tasksByDate[date.toString()].isNullOrEmpty() || eventsOn(date).isNotEmpty()
             }
         }
@@ -136,49 +139,65 @@ fun PlannerScreen(r: Repository, workspaceId: String) {
                 TextButton({ selected = today.toString() }) { Text("Today") }
             }
         }
-        if (entries.isEmpty() && dueTasks.isEmpty() && !result.loading && result.error.isBlank()) item {
+        if (taskResult.error.isNotBlank()) item { WorkspaceStatus(taskResult) }
+        if (entries.isEmpty() && dueTasks.isEmpty() && !result.loading && !taskResult.loading &&
+            result.error.isBlank() && taskResult.error.isBlank()) item {
             GlassCard(Modifier.fillMaxWidth(), hero = true) {
                 Text("No events or tasks scheduled", style = MaterialTheme.typography.titleMedium)
                 TextButton({ editing = JSONObject() }) { Text("Schedule an event or time block") }
             }
         }
-        items(entries, key = { "event:${it.getString("id")}" }) { event ->
-            val timeBlock = event.field("kind") == "TIME_BLOCK"
-            val start = Instant.parse(event.getString("startsAt")).atZone(zone).format(DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm"))
-            val end = Instant.parse(event.getString("endsAt")).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))
-            FeatureRow(
-                if (timeBlock) Icons.Filled.EventBusy else Icons.Filled.Event,
-                event.field("title"), "$start–$end · ${if (timeBlock) "Time block" else "Event"}"
-            ) {
-                val task = linkedTask(event)
-                if (task == null) editing = event else {
-                    linkedEvent = event
-                    openTask = task
-                }
-            }
+        items(entries, key = { "event:${it.event.getString("id")}" }) { item ->
+            PlannerEventRow(item, zone, linkedTask(item.event)) { openEvent = item }
         }
         items(dueTasks, key = { "task:${it.getString("id")}" }) { task ->
             FeatureRow(Icons.Filled.TaskAlt, task.field("title"), "Due ${task.field("dueDate")}") {
-                linkedEvent = null
-                openTask = PlannerTaskRef(task.field("id"), task.field("title"))
+                openTaskDetail(PlannerTaskRef(task.field("id"), task.field("title")))
             }
         }
     }
-    editing?.let { event -> PlannerEditor(r, workspaceId, day, event) { editing = null } }
-    if (choosingTasks.isNotEmpty()) {
-        FeatureSheet("Tasks · ${day.format(DateTimeFormatter.ofPattern("d MMM"))}", rememberPageAction(), { choosingTasks = emptyList() }) {
-            choosingTasks.forEach { task ->
-                FeatureRow(Icons.Filled.TaskAlt, task.title, "View task details") {
-                    choosingTasks = emptyList()
-                    openTask = task
+    val editor = editing
+    val task = openTask
+    val event = openEvent
+    when {
+        editor != null -> PlannerEditor(r, workspaceId, day, editor, tasks) { editing = null }
+        task != null -> {
+            val editEvent = linkedEvent?.let { item -> { openTask = null; linkedEvent = null; editing = item } }
+            PlannerTaskDetail(r, workspaceId, task, tasksById[task.id], editEvent) { openTask = null; linkedEvent = null }
+        }
+        event != null -> {
+            PlannerEventDetail(event, zone, linkedTask(event.event),
+                edit = { openEvent = null; editing = event.event },
+                showTask = { openTaskDetail(it, event.event) },
+                close = { openEvent = null })
+        }
+        dayAgendaOpen -> FeatureSheet("Agenda · ${day.format(DateTimeFormatter.ofPattern("EEE, d MMM"))}",
+            rememberPageAction(), { dayAgendaOpen = false }) {
+            WorkspaceStatus(result)
+            WorkspaceStatus(taskResult)
+            if (entries.isEmpty() && dueTasks.isEmpty() && !result.loading && !taskResult.loading &&
+                result.error.isBlank() && taskResult.error.isBlank()) {
+                Text("No events, time blocks, or tasks for this date.")
+            }
+            entries.forEach { item -> PlannerEventRow(item, zone, linkedTask(item.event)) { openEvent = item } }
+            dueTasks.forEach { item ->
+                FeatureRow(Icons.Filled.TaskAlt, item.field("title"), "Task due on this date") {
+                    openTaskDetail(PlannerTaskRef(item.field("id"), item.field("title")))
                 }
             }
+            FilledTonalButton({ editing = JSONObject() }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Add, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add event or time block")
+            }
         }
     }
-    openTask?.let { task ->
-        val editEvent = linkedEvent?.let { event -> { openTask = null; linkedEvent = null; editing = event } }
-        PlannerTaskDetail(r, workspaceId, task, tasksById[task.id], editEvent) { openTask = null; linkedEvent = null }
-    }
+}
+
+private fun plannerRecords(remote: List<JSONObject>?, cached: List<JSONObject>, deleted: Set<String>): List<JSONObject> {
+    val pending = cached.filter { it.optBoolean("_pending") }.associateBy { it.field("id") }
+    return ((remote ?: cached).associateBy { it.field("id") } + pending).values
+        .filterNot { it.field("id") in deleted }
 }
 
 private data class PlannerTaskRef(val id: String, val title: String)
@@ -218,7 +237,41 @@ internal fun calendarRequestWindows(from: Instant, to: Instant): List<Pair<Insta
 }
 
 private data class PlannerItem(val event: JSONObject, val start: Instant, val end: Instant) {
-    fun overlaps(from: Instant, to: Instant) = start < to && end > from
+    val timeBlock get() = event.field("kind") == "TIME_BLOCK"
+    val label get() = if (timeBlock) "Time block" else "Event"
+    val icon get() = if (timeBlock) Icons.Filled.EventBusy else Icons.Filled.Event
+    fun overlaps(from: Instant, to: Instant) = plannerIntervalsOverlap(start, end, from, to)
+
+    fun timeLabel(zone: ZoneId): String {
+        val starts = start.atZone(zone)
+        val ends = end.atZone(zone)
+        val full = DateTimeFormatter.ofPattern("EEE, d MMM · HH:mm")
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        return starts.format(full) + " – " + ends.format(if (starts.toLocalDate() == ends.toLocalDate()) clock else full)
+    }
+}
+
+internal fun plannerIntervalsOverlap(start: Instant, end: Instant, from: Instant, to: Instant) =
+    start < to && end > from
+
+@Composable
+private fun PlannerEventRow(item: PlannerItem, zone: ZoneId, task: PlannerTaskRef?, open: () -> Unit) {
+    val detail = listOfNotNull(item.label, item.timeLabel(zone), task?.title).joinToString(" · ")
+    FeatureRow(item.icon, item.event.field("title"), detail, open)
+}
+
+@Composable
+private fun PlannerEventDetail(item: PlannerItem, zone: ZoneId, task: PlannerTaskRef?, edit: () -> Unit,
+                               showTask: (PlannerTaskRef) -> Unit, close: () -> Unit) {
+    FeatureSheet(item.label + " details", rememberPageAction(), close) {
+        Text(item.event.field("title"), style = MaterialTheme.typography.headlineSmall)
+        Text(item.timeLabel(zone))
+        item.event.field("category").takeIf(String::isNotBlank)?.let { Text(it) }
+        if (task != null) FeatureRow(Icons.Filled.TaskAlt, task.title, "Linked task") { showTask(task) }
+        OutlinedButton(edit, Modifier.fillMaxWidth(), enabled = !item.event.optBoolean("_pending")) {
+            Text("Edit calendar item")
+        }
+    }
 }
 
 @Composable
@@ -265,7 +318,8 @@ private fun PlannerMonth(month: YearMonth, first: LocalDate, selected: LocalDate
 }
 
 @Composable
-private fun PlannerEditor(r: Repository, workspaceId: String, day: LocalDate, event: JSONObject, close: () -> Unit) {
+private fun PlannerEditor(r: Repository, workspaceId: String, day: LocalDate, event: JSONObject,
+                          tasks: List<JSONObject>, close: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val action = rememberPageAction()
     val existing = event.has("id")
@@ -278,8 +332,6 @@ private fun PlannerEditor(r: Repository, workspaceId: String, day: LocalDate, ev
     var projectId by rememberSaveable { mutableStateOf(event.field("projectId")) }
     var delete by remember { mutableStateOf(false) }
     val projects = workspaceResult(r) { r.getRecords("/api/workspaces/$workspaceId/projects").filter { !it.optBoolean("archived") || it.field("id") == projectId } }
-    var tasks by remember { mutableStateOf(emptyList<JSONObject>()) }
-    LaunchedEffect(workspaceId) { tasks = r.list("tasks").filter { it.field("workspaceId") == workspaceId && !it.optBoolean("_pending") } }
     FeatureSheet(if (existing) "Edit calendar item" else "New calendar item", action, close) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!block, { block = false }, { Text("Event") })
@@ -288,7 +340,7 @@ private fun PlannerEditor(r: Repository, workspaceId: String, day: LocalDate, ev
         OutlinedTextField(title, { title = it.take(240) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
         LocalTimestampFields("Start", from, { from = it })
         LocalTimestampFields("End", to, { to = it })
-        RecordPicker("Task (optional)", tasks, taskId, { taskId = it }, "title")
+        RecordPicker("Task (optional)", tasks.filterNot { it.optBoolean("_pending") }, taskId, { taskId = it }, "title")
         RecordPicker("Project (optional)", projects.data.orEmpty(), projectId, { projectId = it }, "name")
         Button({
             action.run {
