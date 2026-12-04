@@ -41,3 +41,9 @@
 @keyframes fill { from { transform:scaleX(0); } to { transform:scaleX(1); } }
 @media(max-width:740px) { .charts,.settings-columns { grid-template-columns:1fr; }.metric-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(prefers-reduced-motion:reduce) { .activity-page *, .activity-page *::before { animation:none!important; transition:none!important; } }
+
+.target-usage { padding-block: 4px; }
+.target-meter { display: grid; grid-template-columns: minmax(0,1fr) 4em; align-items: center; gap: 10px; padding-inline-start: 34px; }
+.target-meter span { text-align: right; color: var(--dayora-muted); font-variant-numeric: tabular-nums; }
+.daily-limit-form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.daily-limit-form mat-form-field { flex: 1 1 160px; min-width: 0; }

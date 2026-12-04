@@ -6,7 +6,7 @@ import { WorkspaceService } from '../workspace.service';
 import { Api, Task } from '../api';
 import { firstValueFrom, of, Subject } from 'rxjs';
 import { CdkDragDrop } from '@angular/cdk/drag-drop';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
 import { TaskLabelPickerComponent } from './task-label-picker.component';
 import { MatDatepicker } from '@angular/material/datepicker';
@@ -15,6 +15,38 @@ const defaultStatuses = [{id:'todo',workspaceId:'w1',name:'To do',category:'UNST
 const api = {online:signal(true),projects:()=>of([]),labels:()=>of([]),createLabel:()=>of({}),deleteLabel:()=>of(null),taskStatuses:()=>of(defaultStatuses)} as unknown as Api;
 
 describe('TasksPage component integration', () => {
+  it('creates a task in the project opened from Projects and keeps it in the filtered list', async () => {
+    const project = { id: 'p1', workspaceId: 'w1', name: 'Planning', archived: false, revision: 1, totalTasks: 0, completedTasks: 0 };
+    const tasks = signal<Task[]>([]);
+    const create = vi.fn().mockImplementation(async (title: string, workspaceId: string, projectId: string) => {
+      const task: Task = { id: 'created', title, workspaceId, projectId, revision: 1 };
+      tasks.set([task]);
+      return task;
+    });
+    TestBed.configureTestingModule({ providers: [
+      provideRouter([]),
+      { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({ project: 'p1' }) } } },
+      { provide: Api, useValue: { ...api, projects: () => of([project]) } },
+      { provide: TaskStore, useValue: { tasks, status: signal(''), load: vi.fn(), create } },
+      { provide: WorkspaceService, useValue: { selectedId: signal('w1'), workspaces: signal([]), matches: (task: Task) => task.workspaceId === 'w1' } },
+    ] });
+    const fixture = TestBed.createComponent(TasksPage);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    expect(page.activeProject()?.id).toBe('p1');
+    page.title = 'Draft agenda';
+    await page.add();
+    expect(create).toHaveBeenCalledWith('Draft agenda', 'w1', 'p1');
+    expect(page.workspaceTasks()[0].projectId).toBe('p1');
+    expect(page.title).toBe('');
+    page.selectProject('foreign-project');
+    page.title = 'Keep draft';
+    await page.add();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(page.title).toBe('Keep draft');
+  });
+
   it('adds a task into the current workspace and clears the input on success', async () => {
     const tasks = signal<Task[]>([]);
     const store = {

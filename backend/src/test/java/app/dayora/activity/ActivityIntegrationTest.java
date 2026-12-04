@@ -166,6 +166,13 @@ class ActivityIntegrationTest {
             {"targetType":"DOMAIN","target":"example.com","mode":"SCHEDULE","enabled":true,
              "schedule":{"timezone":"Asia/Makassar","startsAt":"22:00","endsAt":"06:00","weekdays":[5]}}
             """)).andExpect(status().isCreated()).andExpect(jsonPath("$.schedule.weekdays[0]").value(5));
+    mvc.perform(post("/api/activity/rules").principal(user).contentType(MediaType.APPLICATION_JSON)
+        .content("""
+            {"targetType":"FEATURE","target":"com.google.android.youtube/shorts","mode":"BLOCK_NOW","enabled":true}
+            """)).andExpect(status().isCreated());
+    mvc.perform(get("/api/activity/devices/{id}/policy",device).principal(user))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rules[?(@.rule.target == 'com.google.android.youtube/shorts' && @.blockingNow == true)]").isNotEmpty());
   }
 
   @Test

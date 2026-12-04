@@ -1,6 +1,6 @@
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -11,7 +11,7 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { TaskStore } from '../task-store.service';
-import { Api, Label, Task as TaskModel, TaskStatus } from '../api';
+import { Api, Label, Project, Task as TaskModel, TaskStatus } from '../api';
 import { firstValueFrom } from 'rxjs';
 import { TaskLabelPickerComponent } from './task-label-picker.component';
 import { WorkspaceService } from '../workspace.service';
@@ -38,11 +38,11 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
     @media(max-width:800px){.editor .task-grid{grid-template-columns:1fr 1fr}}
     @media(max-width:520px){.editor .task-grid{grid-template-columns:1fr}}
 
-    :host .add-task-form{grid-template-columns:minmax(0,1fr) auto;gap:14px;padding:14px;border:1px solid var(--dayora-glass-border);border-radius:18px;background:color-mix(in srgb,var(--dayora-glass-strong) 78%,transparent)}
+    :host .add-task-form{grid-template-columns:minmax(0,1fr) minmax(150px,210px) auto;gap:14px;padding:14px;border:1px solid var(--dayora-glass-border);border-radius:18px;background:color-mix(in srgb,var(--dayora-glass-strong) 78%,transparent)}
     :host .add-task-form mat-form-field{width:100%;margin:0}
     :host .add-task-form .primary{min-height:56px;padding-inline:22px;border:0;border-radius:14px;background:linear-gradient(135deg,var(--dayora-primary),var(--dayora-primary-dark));box-shadow:0 9px 18px color-mix(in srgb,var(--dayora-primary) 28%,transparent);color:#fff;white-space:nowrap}
     :host .add-task-form .primary:hover:not(:disabled){transform:translateY(-1px)}
-    @media(max-width:560px){:host .add-task-form{grid-template-columns:1fr;padding:12px}:host .add-task-form .primary{width:100%}}
+    @media(max-width:640px){:host .add-task-form{grid-template-columns:1fr;padding:12px}:host .add-task-form .primary{width:100%}}
 
     .tasks-page .heading{align-items:center;margin-bottom:20px}
     .tasks-page .eyebrow{margin-bottom:7px;letter-spacing:.14em}
@@ -139,15 +139,40 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
     @media(prefers-reduced-motion:reduce){.view-toggle button,.task-title,.board,.board-column,.board-card,.cdk-drag-animating,.board-cards.cdk-drop-list-dragging .board-card,.task-item{scroll-behavior:auto;transition:none}.board-card:hover,.board-card:focus-within,.task-item:hover{transform:none}}
   `],
   template: `<main class="planning-page tasks-page">
-    <header class="heading"><div><p class="eyebrow">TASKS · {{workspaceName()}}</p><h1>Make space for <em>progress.</em></h1><p class="subtitle">One workspace. A clear next step.</p></div><p class="status" role="status">{{store.status()}}</p></header>
+    <header class="heading dayora-hero" data-hero="desk"><div><p class="eyebrow">TASKS · {{workspaceName()}}</p><h1>Make space for <em>progress.</em></h1><p class="subtitle">One workspace. A clear next step.</p></div><p class="status" role="status">{{store.status()}}</p></header>
     @if (!workspace.selectedId()) { <p class="notice" role="status">Select a workspace to manage tasks.</p> }
-    <section class="panel glass-surface" aria-labelledby="add-task-title"><div class="panel-heading"><h2 id="add-task-title">Add a task</h2><p class="muted">In {{workspaceName()}}</p></div><form class="task-form add-task-form" (ngSubmit)="add()"><mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Task title</mat-label><input matInput [(ngModel)]="title" name="title" required maxlength="240" placeholder="What needs doing?"></mat-form-field><button mat-flat-button class="primary" [disabled]="creating() || !title.trim() || !workspace.selectedId()">{{creating() ? 'Adding…' : 'Add task'}}</button></form></section>
-    @if (message()) { <p class="notice" role="alert">{{message()}}</p> } @if (duplicateWarning()) { <p class="notice" role="alert">An active task titled “{{duplicateWarning()}}” already exists in this workspace. <button mat-button type="button" (click)="add(true)" [disabled]="creating()">Add anyway</button></p> }
+    <section class="panel glass-surface" aria-labelledby="add-task-title">
+      <div class="panel-heading">
+        <h2 id="add-task-title">Add a task</h2>
+        <p class="muted">In {{workspaceName()}} @if(activeProject(); as project){ · {{project.name}} }</p>
+      </div>
+      <form class="task-form add-task-form" (ngSubmit)="add()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Task title</mat-label>
+          <input matInput [(ngModel)]="title" name="title" required maxlength="240" placeholder="What needs doing?">
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Project</mat-label>
+          <mat-select [value]="projectFilter" (selectionChange)="selectProject($event.value)" [disabled]="creating() || !workspace.selectedId()">
+            <mat-option value="">All projects</mat-option>
+            <mat-option value="__none">No project</mat-option>
+            @for (project of projects(); track project.id) {
+              <mat-option [value]="project.id">{{project.name}}{{project.archived ? ' · Archived' : ''}}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <button mat-flat-button class="primary" [disabled]="!canAdd()">{{creating() ? 'Adding…' : 'Add task'}}</button>
+      </form>
+      @if (projectFilter && projectFilter !== '__none' && (!activeProject() || activeProject()?.archived)) {
+        <p class="muted" role="status">{{projectsLoading() ? 'Loading project…' : 'Choose an available project to add a task.'}}</p>
+      }
+    </section>
+    @if (message()) { <p class="notice" role="alert">{{message()}}</p> } @if (duplicateWarning()) { <p class="notice" role="alert">An active task titled “{{duplicateWarning()}}” already exists in {{activeProject()?.name || 'this workspace'}}. <button mat-button type="button" (click)="add(true)" [disabled]="!canAdd()">Add anyway</button></p> }
     <section class="panel glass-surface" aria-labelledby="task-list-title"><div class="panel-heading"><h2 id="task-list-title">Your tasks</h2>@if(workspace.selectedId()){<a mat-button [routerLink]="['/workspaces',workspace.selectedId(),'settings']">Workflow & labels</a>}<p class="muted count">{{tasks().length}} of {{workspaceTasks().length}} tasks</p></div>
       <p class="muted" role="status">{{statusesLoading() ? 'Loading statuses…' : labelsLoading() ? 'Loading labels…' : statusError() || labelError()}}</p>
       <div class="view-toggle" role="group" aria-label="Task view"><button mat-button type="button" [attr.aria-pressed]="view()==='list'" (click)="setView('list')">List</button><button mat-button type="button" [attr.aria-pressed]="view()==='board'" (click)="setView('board')">Board</button></div>
       @if(view()==='board'){
-        <div class="board" cdkDropListGroup aria-label="Task board">
+        <div class="board dayora-reveal" cdkDropListGroup aria-label="Task board">
           @for(s of statuses();track s.id){
             <section class="board-column" [style.--status-color]="s.color" [attr.aria-label]="s.name">
               <div class="board-header">
@@ -203,7 +228,7 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
         </div>
       }
       @if(view()==='list'){
-        <div class="filters-bar" role="group" aria-label="Filter tasks"><mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Project</mat-label><mat-select [(ngModel)]="projectFilter" name="project-filter"><mat-option value="">All projects</mat-option><mat-option value="__none">No project</mat-option>@for(p of projects();track p.id){<mat-option [value]="p.id">{{p.name}}</mat-option>}</mat-select></mat-form-field>
+        <div class="filters-bar" role="group" aria-label="Filter tasks">
           <button type="button" class="filter-chip" [class.active]="filter === ''" (click)="filter=''">
             <span>All</span>
             <span class="filter-count">{{count('')}}</span>
@@ -334,7 +359,8 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
     </section></main>`,
 })
 export class TasksPage {
-  title=''; filter=''; projectFilter=''; projects=signal<import('../api').Project[]>([]); view=signal<'list'|'board'>(this.readView()); message=signal(''); creating=signal(false); saving=signal<string[]>([]); editing=signal(''); duplicateWarning=signal('');
+  title=''; filter=''; projectFilter=''; projects=signal<Project[]>([]); projectsLoading=signal(false); view=signal<'list'|'board'>(this.readView()); message=signal(''); creating=signal(false); saving=signal<string[]>([]); editing=signal(''); duplicateWarning=signal('');
+  private initialProject = inject(ActivatedRoute, { optional: true })?.snapshot.queryParamMap.get('project') ?? '';
   labels=signal<Label[]>([]); labelsLoading=signal(false); labelsReady=signal(false); labelError=signal(''); private labelGeneration=0;
   statuses=signal<TaskStatus[]>([]); statusesLoading=signal(false); statusesReady=signal(false); statusError=signal(''); private statusGeneration=0; private projectGeneration=0;
   private drafts=new Map<string,TaskModel>();
@@ -361,16 +387,46 @@ export class TasksPage {
   }
   private deletingDialog=false;
   private dialog=inject(MatDialog);
-  constructor(public store:TaskStore,public workspace:WorkspaceService,public api:Api){void this.store.load();effect(()=>{this.workspace.selectedId();this.drafts.clear();this.editing.set('');this.projectFilter='';this.title='';this.message.set('');void this.store.load();void this.loadLabels();void this.loadStatuses();void this.loadProjects();});}
+  constructor(public store:TaskStore,public workspace:WorkspaceService,public api:Api){
+    void this.store.load();
+    effect(() => {
+      const workspaceId = this.workspace.selectedId();
+      this.drafts.clear();
+      this.editing.set('');
+      this.selectProject(workspaceId ? this.initialProject : '');
+      if (workspaceId) this.initialProject = '';
+      this.title = '';
+      this.message.set('');
+      void this.store.load();
+      void this.loadLabels();
+      void this.loadStatuses();
+      void this.loadProjects();
+    });
+  }
+  selectProject(id: string) {
+    this.projectFilter = id;
+    this.duplicateWarning.set('');
+  }
+  activeProject() {
+    return this.projects().find(project => project.id === this.projectFilter && project.workspaceId === this.workspace.selectedId());
+  }
+  canAdd() {
+    const project = this.activeProject();
+    return !this.creating() && !!this.workspace.selectedId() && !!this.title.trim() && this.title.trim().length <= 240
+      && (!this.projectFilter || this.projectFilter === '__none' || (!!project && !project.archived));
+  }
   async loadProjects(){
     const id=this.workspace.selectedId(),generation=++this.projectGeneration;
     this.projects.set([]);
+    this.projectsLoading.set(!!id);
     if(!id)return;
     try{
       const projects=await firstValueFrom(this.api.projects(id));
       if(generation===this.projectGeneration&&id===this.workspace.selectedId())this.projects.set(projects);
     }catch{
       if(generation===this.projectGeneration&&id===this.workspace.selectedId())this.message.set('Could not load projects.');
+    }finally{
+      if(generation===this.projectGeneration)this.projectsLoading.set(false);
     }
   }
   async loadStatuses(){const id=this.workspace.selectedId(),generation=++this.statusGeneration;this.statuses.set([]);this.statusesReady.set(false);this.statusesLoading.set(false);this.statusError.set('');this.filter='';if(!id)return;this.statusesLoading.set(true);try{const statuses=await firstValueFrom(this.api.taskStatuses(id));if(generation===this.statusGeneration&&id===this.workspace.selectedId()){this.statuses.set(this.orderedStatuses(statuses));this.statusesReady.set(true);}}catch{if(generation===this.statusGeneration)this.statusError.set('Could not load statuses.');}finally{if(generation===this.statusGeneration)this.statusesLoading.set(false);}}
@@ -384,6 +440,26 @@ export class TasksPage {
   async save(task:TaskModel){if(!this.canSave(task)||!this.workspace.selectedId()||!this.workspace.matches(task))return;const draft={...this.draft(task),title:this.draft(task).title.trim(),workspaceId:task.workspaceId||this.workspace.selectedId()};if(!draft.title||draft.title.length>240||(draft.notes?.length||0)>10000||!['NONE','LOW','MEDIUM','HIGH'].includes(draft.priority||'NONE')||!this.statuses().some(s=>s.id===draft.statusId)){this.message.set('Use a title up to 240 characters and notes up to 10,000 characters.');return;}await this.change(task,()=>this.store.update(draft));}
   private async change(task:TaskModel,action:()=>Promise<unknown>){const workspaceId=this.workspace.selectedId();this.saving.update(v=>[...v,task.id]);this.message.set('');try{await action();if(this.workspace.selectedId()===workspaceId)this.message.set(this.store.status());}catch{if(this.workspace.selectedId()===workspaceId)this.message.set(this.store.status()+' Your edits remain here; copy them before leaving.');}finally{this.saving.update(v=>v.filter(id=>id!==task.id));}}
   private hasActiveDuplicate(title:string){return this.workspaceTasks().some(t=>['UNSTARTED','STARTED'].includes(this.statuses().find(s=>s.id===this.status(t))?.category||'')&&t.title.trim().toLocaleLowerCase()===title.toLocaleLowerCase());}
-  async add(confirmed=false){const title=this.title.trim(),id=this.workspace.selectedId();if(!title||title.length>240||!id||this.creating())return;if((!confirmed||this.duplicateWarning()!==title)&&this.hasActiveDuplicate(title)){this.duplicateWarning.set(title);return;}this.duplicateWarning.set('');const existing=new Set(this.store.tasks().map(t=>t.id));this.creating.set(true);this.message.set('');try{await this.store.create(title,id);if(this.workspace.selectedId()===id){if(this.store.tasks().some(t=>!existing.has(t.id)&&t.title===title&&this.workspace.matches(t))){if(this.title.trim()===title)this.title='';}else this.message.set(this.store.status()||'Task could not be added. Your title is retained.');}}catch{if(this.workspace.selectedId()===id)this.message.set('Task could not be added. Your title is retained.');}finally{this.creating.set(false);}}
+  async add(confirmed = false) {
+    if (!this.canAdd()) return;
+    const title = this.title.trim(), workspaceId = this.workspace.selectedId(), projectId = this.activeProject()?.id;
+    if ((!confirmed || this.duplicateWarning() !== title) && this.hasActiveDuplicate(title)) {
+      this.duplicateWarning.set(title);
+      return;
+    }
+    this.duplicateWarning.set('');
+    this.creating.set(true);
+    this.message.set('');
+    try {
+      const task = await (projectId ? this.store.create(title, workspaceId, projectId) : this.store.create(title, workspaceId));
+      if (this.workspace.selectedId() === workspaceId && this.workspace.matches(task) && this.title.trim() === title) this.title = '';
+    } catch (error) {
+      if (this.workspace.selectedId() === workspaceId) {
+        this.message.set(projectId && (error as { status?: number }).status === 400
+          ? 'Could not add to this project. Check that it is still active. Your title is retained.'
+          : 'Task could not be added. Your title is retained.');
+      }
+    } finally { this.creating.set(false); }
+  }
   async remove(task:TaskModel){const workspaceId=this.workspace.selectedId();if(!workspaceId||this.deletingDialog||this.saving().includes(task.id)||!this.workspace.matches(task))return;this.deletingDialog=true;try{const confirmed=await firstValueFrom(this.dialog.open(TaskDeleteDialogComponent,{data:{title:task.title},width:'min(440px, 92vw)',maxWidth:'92vw',autoFocus:'first-tabbable',restoreFocus:true,role:'alertdialog'}).afterClosed());if(confirmed===true&&workspaceId===this.workspace.selectedId()&&this.workspace.matches(task)&&!this.saving().includes(task.id))await this.change(task,()=>this.store.remove(task));}finally{this.deletingDialog=false;}}
 }

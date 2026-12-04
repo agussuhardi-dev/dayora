@@ -1,8 +1,9 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { HabitCounterComponent } from './habit-counter.component';
+import { TodayHistoryComponent } from './today-history.component';
 import { WorkspaceService } from '../../workspace.service';
 import { FocusPage } from '../focus/focus.page';
 import { Api, Event, Task } from '../../api';
@@ -13,11 +14,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   standalone: true,
-  imports: [RouterLink, MatIconModule, MatTabsModule, FocusPage, HabitCounterComponent],
+  imports: [RouterLink, MatIconModule, MatTabsModule, FocusPage, HabitCounterComponent, TodayHistoryComponent],
   template: `<main class="today-page">
-    <header class="welcome">
+    <header class="welcome dayora-hero" data-hero="morning">
       <div class="welcome-copy">
-        <span class="today-date">{{today}}</span>
         <h1>{{greeting()}}</h1>
       </div>
       <div class="day-summary glass-surface" aria-label="Today's overview">
@@ -26,14 +26,15 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
         <div><strong>{{events().length}}</strong><span>Schedule</span></div>
       </div>
     </header>
-    <mat-tab-group [selectedIndex]="counterTab()" [preserveContent]="true" animationDuration="160ms">
-      <mat-tab label="Focus"><app-focus /></mat-tab>
+    <mat-tab-group [selectedIndex]="counterTab()" (selectedIndexChange)="counterTab.set($event)" [preserveContent]="true" animationDuration="160ms">
+      <mat-tab label="Focus"><app-focus (counterChanged)="followCounter($event)" /></mat-tab>
       <mat-tab label="Habit"><ng-template matTabContent><app-habit-counter /></ng-template></mat-tab>
     </mat-tab-group>
+    <app-today-history [tasks]="tasks()" />
     @if (loading()) { <p class="state glass-surface" role="status"><mat-icon>hourglass_top</mat-icon> Loading…</p> }
     @if (error()) { <p class="state error glass-surface" role="alert">{{error()}} <button (click)="load()">Try again</button></p> }
     @if (!loading() && !error()) {
-      <div class="dashboard-grid">
+      <div class="dashboard-grid dayora-reveal">
         <section class="card glass-surface" aria-labelledby="tasks-title">
           <div class="card-head">
             <h2 id="tasks-title"><mat-icon>checklist</mat-icon> Tasks</h2>
@@ -42,7 +43,11 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
           @if(activeTasks().length){
             <ul class="task-list">
               @for(t of activeTasks().slice(0, 5); track t.id){
-                <li><span class="check"></span><span>{{t.title}}</span></li>
+                <li><span class="check"></span><span>{{t.title}}</span>
+                  @if (t.status === 'IN_PROGRESS' || (typeof t.status === 'object' && t.status.category === 'STARTED')) {
+                    <small class="task-progress">In progress</small>
+                  }
+                </li>
               }
             </ul>
           }@else{
@@ -73,8 +78,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
     .today-page { max-width: 1080px; margin: auto; padding: 32px 20px 56px; color: var(--dayora-text); }
     .welcome { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin: 0 0 24px; }
     .welcome-copy { min-width: 0; }
-    .today-date { color: var(--dayora-primary-dark); font-size: .75rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
-    .welcome h1 { margin: 7px 0 0; font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.055em; line-height: 1.05; font-weight: 750; }
+    .welcome h1 { margin: 0; font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.055em; line-height: 1.05; font-weight: 750; }
     .welcome-copy p { margin: 9px 0 0; color: var(--dayora-muted); font-size: .9rem; }
     .day-summary { display: flex; align-items: center; gap: 18px; padding: 13px 18px; border: 1px solid var(--dayora-glass-border); border-radius: 16px; color: var(--dayora-muted); white-space: nowrap; }
     .day-summary div { display: grid; gap: 1px; }
@@ -95,6 +99,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
     .task-list li, .event-list li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 10px; border-radius: 10px; background: color-mix(in srgb, var(--dayora-primary) 4%, transparent); font-size: .84rem; }
     .task-list li span:last-child, .event-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .check { width: 14px; height: 14px; flex-shrink: 0; border: 1.5px solid var(--dayora-primary); border-radius: 50%; }
+    .task-progress { margin-inline-start: auto; color: var(--dayora-muted); white-space: nowrap; }
     .event-list time { min-width: 60px; color: var(--dayora-primary); font-size: .78rem; font-weight: 700; }
     .empty { padding: 32px 0; text-align: center; color: var(--dayora-muted); font-size: .85rem; }
     .empty p { margin: 0; }
@@ -115,21 +120,29 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
   `]
 })
 export class TodayPage {
-  readonly counterTab=signal(inject(ActivatedRoute).snapshot.queryParamMap.get('tab')==='habits'?1:0);
-  readonly today = new Intl.DateTimeFormat('en-US',{day:'numeric',month:'long',year:'numeric'}).format(new Date());
-  readonly tasks=signal<Task[]>([]); readonly events=signal<Event[]>([]); readonly scheduleError=signal(''); readonly loading=signal(true); readonly error=signal(''); private request=0;
+  private readonly openedFromHabitLink = inject(ActivatedRoute).snapshot.queryParamMap.get('tab') === 'habits';
+  readonly counterTab=signal(this.openedFromHabitLink?1:0);
+  private firstCounter = true;
+  readonly tasks=computed<Task[]>(()=>this.workspace.selectedId()?this.store.tasks().filter(task=>this.workspace.matches(task)):[]);
+  readonly events=signal<Event[]>([]); readonly scheduleError=signal(''); readonly loading=signal(true); readonly error=signal(''); private request=0;
   constructor(private api:Api, public workspace:WorkspaceService, private store:TaskStore, invalidation:InvalidationService, private destroy:DestroyRef){
     invalidation.invalidated.pipe(takeUntilDestroyed(destroy)).subscribe(()=>this.load());
     effect(onCleanup=>{const id=workspace.selectedId(),request=++this.request;onCleanup(()=>this.request++);this.load(id,request);});
   }
   greeting(){const h=new Date().getHours();return h<12?'Good morning':h<18?'Good afternoon':'Good evening'}
+  followCounter(counter: 'focus'|'habit'|null) {
+    const keepHabitLink = this.firstCounter && this.openedFromHabitLink && counter === 'focus';
+    this.firstCounter = false;
+    if (counter && !keepHabitLink) this.counterTab.set(counter === 'habit' ? 1 : 0);
+  }
   workspaceName(){return this.workspace.workspaces().find(w=>w.id===this.workspace.selectedId())?.name||'No workspace selected'}
-  activeTasks(){return this.tasks().filter(t=>(t.status||'TODO')==='TODO'||t.status==='IN_PROGRESS')}
+  activeTasks(){return this.tasks().filter(t=>!t.completedAt &&
+    (typeof t.status==='object' ? ['UNSTARTED','STARTED'].includes(t.status.category) : !t.status||['TODO','IN_PROGRESS'].includes(t.status)))}
   private current(id:string,request:number){return this.request===request&&this.workspace.selectedId()===id}
   load(id=this.workspace.selectedId(),request=++this.request){
-    this.loading.set(true);this.error.set('');this.scheduleError.set('');this.tasks.set([]);this.events.set([]);if(!id){this.loading.set(false);return;}
+    this.loading.set(true);this.error.set('');this.scheduleError.set('');this.events.set([]);if(!id){this.loading.set(false);return;}
     const start=new Date();start.setHours(0,0,0,0);const end=new Date(start);end.setDate(end.getDate()+1);
-    void this.store.load().then(()=>{if(!this.current(id,request))return;this.tasks.set(this.store.tasks().filter(t=>this.workspace.matches(t)));if(this.store.status().startsWith('Tasks could'))this.error.set(this.store.status());});
+    void this.store.load().then(()=>{if(this.current(id,request)&&this.store.status().startsWith('Tasks could'))this.error.set(this.store.status());});
     this.api.events(start.toISOString(),end.toISOString(),id).pipe(takeUntilDestroyed(this.destroy)).subscribe({
       next:events=>{if(this.current(id,request)){this.events.set(events.filter(e=>this.workspace.matches(e)).sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt)));this.loading.set(false);}},
       error:()=>{if(this.current(id,request)){this.scheduleError.set('Schedule could not be loaded.');this.loading.set(false);}}

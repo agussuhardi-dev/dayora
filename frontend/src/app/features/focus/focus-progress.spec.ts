@@ -43,14 +43,19 @@ describe('Focus ring progress', () => {
       api:{online:()=>true,focusStatus},workspace:{accountId:()=> 'account',selectedId:()=> 'work'},destroyRef:{onDestroy:()=>()=>{}},
       recoveryGeneration:0,session:signal(running),mode:signal('NORMAL'),now:signal(0),notice:signal(''),
       busy:signal(false),loading:signal(false),recovered:signal(true),habitCounterRunning:signal(false),loadHistory:vi.fn(),taskDisplay:()=>'',
+      counterChanged: { emit: vi.fn() },
     });
     page.recover(false);
     expect(page.display()).toBe('00:00:45');
     expect(page.notice()).toBe('Session paused.');
+    page.taskId='draft';
+    page.settingsOpen=true;
     page.recover(false);
     expect(page.session()).toBe(finished);
     expect(page.active()).toBe(false);
-    expect(page.display()).toBe('00:00:45');
+    expect(page.display()).toBe('00:00:00');
+    expect(page.taskId).toBe('');
+    expect(page.settingsOpen).toBe(false);
     expect(page.notice()).toBe('Session finished.');
   });
   it('keeps the local clock active only for a running session on a visible tab', () => {

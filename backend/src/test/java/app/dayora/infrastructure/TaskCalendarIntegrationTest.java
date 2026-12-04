@@ -57,9 +57,26 @@ class TaskCalendarIntegrationTest {
   @Test void invalidationCounterIsMonotonicAndAccountScoped() {
     UUID owner=owner(),other=owner();
     entityManager.flush();
+    String sequence = "select next_sequence from account_event_counter where owner_id=?";
+    long ownerStart = jdbc.queryForObject(sequence, Long.class, owner);
+    long otherStart = jdbc.queryForObject(sequence, Long.class, other);
     events.invalidate(owner); events.invalidate(owner); events.invalidate(other);
-    assertEquals(3L,jdbc.queryForObject("select next_sequence from account_event_counter where owner_id=?",Long.class,owner));
-    assertEquals(2L,jdbc.queryForObject("select next_sequence from account_event_counter where owner_id=?",Long.class,other));
+    assertEquals(ownerStart + 2, jdbc.queryForObject(sequence, Long.class, owner));
+    assertEquals(otherStart + 1, jdbc.queryForObject(sequence, Long.class, other));
+  }
+
+  @Test void startingFocusMovesOnlyTheSelectedTodoTaskToInProgress() {
+    UUID owner = owner();
+    entityManager.flush();
+    var task = tasks.create(owner, "Read", null, null, null);
+    var other = tasks.create(owner, "Write", null, null, null);
+    assertEquals(TaskStatus.TODO, task.status());
+    var session = focus.start(owner, task.id(), 60);
+    assertEquals(TaskStatus.IN_PROGRESS, tasks.get(owner, task.id()).status());
+    assertEquals(TaskStatus.TODO, tasks.get(owner, other.id()).status());
+    assertThrows(app.dayora.focus.domain.FocusSession.Conflict.class, () -> focus.start(owner, other.id(), 60));
+    assertEquals(TaskStatus.TODO, tasks.get(owner, other.id()).status());
+    assertEquals(task.id(), session.taskId());
   }
 
   @Test void timeBlockUsesWorkspaceProjectAndSurvivesLegacyEdits() {

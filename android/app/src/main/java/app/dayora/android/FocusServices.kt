@@ -143,6 +143,8 @@ class FocusForegroundService:Service(){
  }
 }
 class FocusBlockerService:AccessibilityService(){
+ private var lastFeatureBlockAt:Long?=null
+ private var featurePackage=""
  private var lastBlockedPackage=""
  private var lastBlockAt=0L
  private var foregroundPackage=""
@@ -157,6 +159,8 @@ class FocusBlockerService:AccessibilityService(){
  private var focusWatch:Job?=null
  private var watchedPackage:String?=null
  private val recheck=Runnable{checkForeground()}
+ private val checkFeature=Runnable{checkForegroundFeature()}
+ private val checkFeatureSchedule=Runnable{checkForeground()}
  private val preferenceListener=SharedPreferences.OnSharedPreferenceChangeListener{_,key->
   if(key=="blockedEnabled"||key=="blockedUntil"||key=="blocked")scheduleForegroundCheck()
  }
@@ -189,7 +193,12 @@ class FocusBlockerService:AccessibilityService(){
   when(event.eventType){
    AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> checkForeground(eventPackage)
    AccessibilityEvent.TYPE_WINDOWS_CHANGED -> scheduleForegroundCheck()
-   AccessibilityEvent.TYPE_VIEW_SCROLLED -> if(!eventPackage.isNullOrBlank()&&eventPackage!=foregroundPackage)checkForeground(eventPackage)
+   AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+    if(!eventPackage.isNullOrBlank()&&eventPackage!=foregroundPackage)checkForeground(eventPackage)
+    if(eventPackage==featurePackage)scheduleFeatureCheck()
+   }
+   AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_SELECTED ->
+    if(eventPackage==featurePackage)scheduleFeatureCheck()
   }
  }
  private fun scheduleForegroundCheck(){
@@ -204,12 +213,37 @@ class FocusBlockerService:AccessibilityService(){
  private fun screenAvailable()=getSystemService(PowerManager::class.java).isInteractive&&
   !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+ private fun scheduleFeatureCheck(){
+  if(featurePackage.isNotEmpty()&&!handler.hasCallbacks(checkFeature))handler.postDelayed(checkFeature,180)
+ }
+
+ private fun checkForegroundFeature(){
+  if(!repository.authenticated.value||!screenAvailable())return
+  val app=featurePackage
+  val features=blocking.activeFeatureRules(app)
+  if(features.isEmpty())return
+  val now=SystemClock.elapsedRealtime()
+  if(lastFeatureBlockAt?.let{now-it<650}==true){
+   handler.postDelayed(checkFeature,650)
+   return
+  }
+  val root=rootInActiveWindow?:return
+  val feature=visibleBlockedFeature(root,app,features)?:return
+  lastFeatureBlockAt=now
+  if(performGlobalAction(GLOBAL_ACTION_BACK)){
+   policyScope.launch { usage.logBlocked(app,feature) }
+   Toast.makeText(this,"${feature.label} is blocked",Toast.LENGTH_SHORT).show()
+  }
+ }
+
  private fun checkForeground(eventPackage:String?=null){
   if(!::blocking.isInitialized)return
   handler.removeCallbacks(recheck)
+  handler.removeCallbacks(checkFeatureSchedule)
   policyJob?.cancel()
   if(!repository.authenticated.value||!screenAvailable()){
    foregroundPackage=""
+   featurePackage=""
    watchFocus(null)
    return
   }
@@ -221,8 +255,14 @@ class FocusBlockerService:AccessibilityService(){
   }
   val selected=shouldBlockPackage(true,pkg,packageName,repository.blockedPackages())
   val rules=blocking.rulesFor(pkg)
-  watchFocus(pkg.takeIf{selected||rules.any{it.optString("mode")=="FOCUS"}})
+  val featureRules=blocking.featureRulesFor(pkg)
+  featurePackage=pkg.takeIf{featureRules.isNotEmpty()}.orEmpty()
+  if(featureRules.any{it.second.field("mode")=="SCHEDULE"}){
+   handler.postDelayed(checkFeatureSchedule,60_000-System.currentTimeMillis()%60_000)
+  }
+  watchFocus(pkg.takeIf{selected||rules.any{it.field("mode")=="FOCUS"}||featureRules.any{it.second.field("mode")=="FOCUS"}})
   if(selected&&activeFocus(this)){showBlockPage(pkg,null);return}
+  scheduleFeatureCheck()
   if(rules.isEmpty())return
   val started=sessionStarted
   policyJob=policyScope.launch {

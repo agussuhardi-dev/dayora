@@ -62,7 +62,7 @@ Model:
 ```
 
 - `GET /api/tasks?page=0&size=100&workspaceId={uuid}`: Pageable list task.
-- `POST /api/tasks`: Create task baru (status default: `TODO`, priority: `NONE`).
+- `POST /api/tasks` membuat task baru dengan status default `TODO` dan prioritas `NONE`. Field opsional `projectId` menetapkan project aktif dalam workspace yang sama pada saat task dibuat.
 - `PUT /api/tasks/{id}?baseRevision={revision}`: Update task.
   - Jika `baseRevision` tidak cocok dengan server, mengembalikan HTTP `409 Conflict`. Klien harus me-reload data terbaru.
 - `PUT /api/tasks/{id}/project?baseRevision={revision}`: Tetapkan project melalui `{"projectId":"UUID"}` atau lepas dengan `{"projectId":null}`.

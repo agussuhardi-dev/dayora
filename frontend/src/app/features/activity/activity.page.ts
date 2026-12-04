@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -20,7 +20,7 @@ import { ActivityApi, ActivityCategory, ActivityDevice, ActivityItem, ActivityRe
   RuleInput, RuleMode, TargetType } from './activity.api';
 
 @Component({
-  imports:[DatePipe,FormsModule,MatButtonModule,MatCardModule,MatChipsModule,MatNativeDateModule,
+  imports:[DatePipe,DecimalPipe,FormsModule,MatButtonModule,MatCardModule,MatChipsModule,MatNativeDateModule,
     MatDatepickerModule,MatFormFieldModule,MatIconModule,MatInputModule,MatProgressBarModule,MatSelectModule,
     MatSlideToggleModule,MatTabsModule],
   templateUrl:'./activity.page.html',
@@ -63,6 +63,48 @@ export class ActivityPage {
   readonly topTargets=computed(()=>[...(this.report()?.targets??[])]
     .filter(target=>target.time.totalMillis>0)
     .sort((a,b)=>b.time.totalMillis-a.time.totalMillis||a.key.localeCompare(b.key)).slice(0,8));
+  readonly totalTargetMillis=computed(()=>this.report()?.targets.reduce((sum,item)=>sum+item.time.totalMillis,0)??0);
+  readonly androidDevices=computed(()=>this.devices().filter(device=>device.platform==='ANDROID'));
+  readonly dailyLimits=computed(()=>this.rules().filter(rule=>rule.mode==='DAILY_LIMIT'&&rule.targetType==='APP'&&rule.enabled));
+  readonly appOptions=computed(()=>[...new Set([
+    ...(this.report()?.targets??[]).filter(item=>item.type==='APP').map(item=>item.key),
+    ...this.dailyLimits().map(item=>item.target),
+  ])].sort());
+  limitDevice='';
+  limitApp='';
+  limitMinutes:number|null=null;
+
+  share(milliseconds:number){return this.totalTargetMillis() ? milliseconds/this.totalTargetMillis()*100 : 0;}
+  targetDisplay(type:string,key:string){
+    if(type!=='APP')return {label:key,icon:type==='DOMAIN'?'language':'play_circle'};
+    const known:Record<string,{label:string;icon:string}> = {
+      'com.android.chrome':{label:'Chrome',icon:'language'},
+      'com.google.android.youtube':{label:'YouTube',icon:'smart_display'},
+      'com.instagram.android':{label:'Instagram',icon:'photo_camera'},
+      'com.whatsapp':{label:'WhatsApp',icon:'chat'},
+      'com.zhiliaoapp.musically':{label:'TikTok',icon:'music_note'},
+      'com.spotify.music':{label:'Spotify',icon:'headphones'},
+    };
+    return known[key]??{label:key,icon:'apps'};
+  }
+
+  loadDailyLimit(){
+    const rule=this.dailyLimits().filter(item=>item.deviceId===this.limitDevice&&item.target===this.limitApp.trim().toLowerCase());
+    const seconds=Math.min(...rule.map(item=>item.limitSeconds??Infinity));
+    this.limitMinutes=Number.isFinite(seconds)?Math.ceil(seconds/60):null;
+  }
+
+  saveDailyLimit(minutes=this.limitMinutes){
+    const app=this.limitApp.trim().toLowerCase();
+    if(!this.androidDevices().some(device=>device.id===this.limitDevice)||!app)return;
+    if(minutes!==null&&(!Number.isInteger(minutes)||minutes<1||minutes>1440)){
+      this.settingsError.set('Enter 1–1,440 minutes or leave the field empty.');return;
+    }
+    const timezone=this.dailyLimits().find(rule=>rule.deviceId===this.limitDevice&&rule.target===app)?.limitTimezone??this.timezone;
+    void this.change(this.api.setDailyLimit(this.limitDevice,app,minutes,timezone),
+      minutes===null?'Device limit removed.':'Daily limit saved.',()=>{this.limitMinutes=minutes;});
+  }
+
   draft=this.blankRule();
   editing?:ActivityRule;
   exclusion:ActivityTarget={targetType:'APP',target:''};
@@ -195,6 +237,7 @@ export class ActivityPage {
     }finally{this.busy.set(false);}
   }
 
+  isAndroidDevice(id:string){return this.androidDevices().some(item=>item.id===id);}
   deviceName(id:string){return this.devices().find(device=>device.id===id)?.name??'Device';}
   modeName(mode:RuleMode){return this.modes.find(item=>item.id===mode)?.label??mode;}
   format(milliseconds:number){

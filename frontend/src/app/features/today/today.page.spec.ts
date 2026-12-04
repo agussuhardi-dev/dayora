@@ -44,9 +44,12 @@ describe('TodayPage', () => {
       () => new TodayPage(api, workspace, store, realtime, destroy)
     );
 
-    page.tasks.set(store.tasks() as any);
     expect(page.greeting()).toMatch(/Good (morning|afternoon|evening)/);
     expect(page.workspaceName()).toBe('Personal');
     expect(page.activeTasks().map(t => t.id)).toEqual(['1', '3']);
+    page.followCounter('habit');
+    expect(page.counterTab()).toBe(1);
+    page.followCounter('focus');
+    expect(page.counterTab()).toBe(0);
   });
 });

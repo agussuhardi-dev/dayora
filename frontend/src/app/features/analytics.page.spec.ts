@@ -5,6 +5,7 @@ import { of } from 'rxjs';
 import { Api } from '../api';
 import { WorkspaceService } from '../workspace.service';
 import { AnalyticsPage } from './analytics.page';
+import { ActivityApi } from './activity/activity.api';
 
 describe('AnalyticsPage Material date filters', () => {
   it('sends selected calendar dates to both reports without timezone conversion', async () => {
@@ -15,7 +16,7 @@ describe('AnalyticsPage Material date filters', () => {
     ]))};
     const workspace = {selectedId:signal('workspace'),workspaces:signal([{id:'workspace',name:'Personal'}])};
     TestBed.configureTestingModule({imports:[AnalyticsPage],providers:[
-      provideRouter([]), {provide:Api,useValue:api}, {provide:WorkspaceService,useValue:workspace},
+      provideRouter([]), {provide:Api,useValue:api}, {provide:WorkspaceService,useValue:workspace}, {provide:ActivityApi,useValue:{}},
     ]});
     const fixture = TestBed.createComponent(AnalyticsPage);
     fixture.detectChanges();

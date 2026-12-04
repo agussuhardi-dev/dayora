@@ -168,7 +168,7 @@ const PRESET_COLORS = [
         }
       </details>
     }
-    <header class="heading">
+    <header class="heading dayora-hero" data-hero="desk">
       <div>
         <p class="eyebrow">PLANNER · {{workspaceName()}}</p>
         <h1>Shape your <em>schedule.</em></h1>
@@ -178,7 +178,7 @@ const PRESET_COLORS = [
 
     <div class="cal-shell">
       <!-- Topbar Navigator -->
-      <section class="cal-topbar glass-surface">
+      <section class="cal-topbar glass-surface dayora-reveal">
         <div class="cal-nav-group">
           @if(viewMode()==='week'){
             <button type="button" class="nav-arrow" (click)="shiftMonth(-1)" title="Previous month" aria-label="Previous month"><mat-icon>keyboard_double_arrow_left</mat-icon></button>

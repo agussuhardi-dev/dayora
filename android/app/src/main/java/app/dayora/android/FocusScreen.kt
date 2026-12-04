@@ -101,6 +101,14 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
     LaunchedEffect(latest?.optString("id"),latest?.optString("state")) {
         latest?.optString("mode")?.takeIf{it=="NORMAL"||it=="POMODORO"}?.let{mode=it}
     }
+    LaunchedEffect(loaded, active?.field("id"), active?.field("state"), latest?.field("state"), habitCounterRunning) {
+        if (!loaded || (active == null && latest == null && !habitCounterRunning)) return@LaunchedEffect
+        confirmAction = null
+        choosingEndTime = false
+        picking = false
+        query = ""
+        taskId = ""
+    }
     val nextPhase = latest?.takeIf { !activityChanged && active == null && it.optString("state") == "COMPLETED" && it.optString("mode") == "POMODORO" && it.optString("workspaceId") == workspaceId }
     val runningSinceMs = if (active?.optString("state") == "RUNNING") runCatching { Instant.parse(active.getString("runningSince")).toEpochMilli() }.getOrNull() else null
     LaunchedEffect(active?.optString("state"), runningSinceMs) {
@@ -185,7 +193,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         ) {
             if (error.isNotEmpty()) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
             val running = active?.optString("state") == "RUNNING"
-            val displayedSession = active ?: latest?.takeIf { it.optString("mode") == mode }
+            val displayedSession = active
             val timer = focusTimer(displayedSession?.optLong("durationSeconds") ?: minutes * 60L, displayedSession?.optLong("activeDurationSeconds") ?: 0L, runningSinceMs, now)
             val normal = (displayedSession?.optString("mode") ?: mode) == "NORMAL"
             val display = if (normal) timer.elapsed else timer.remaining
@@ -226,7 +234,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
             }
             if (habitError.isNotEmpty()) Text(habitError, color = MaterialTheme.colorScheme.error)
             val enabled = online && loaded && !busy && error.isEmpty()
-            if (habitCounterRunning) Text("Finish the Habit Counter to resume Focus.", style = MaterialTheme.typography.bodySmall)
+            if (habitCounterRunning) Text("Finish the Habit to resume Focus.", style = MaterialTheme.typography.bodySmall)
             Surface(
                 Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
@@ -271,18 +279,26 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         }
     }
 
-    confirmAction?.let { captured -> GlassDialog({ confirmAction = null }) {
-        Text(when(captured.action){"pause"->"Pause focus?";"cancel"->"Cancel session?";else->"Finish session?"}, style = MaterialTheme.typography.headlineSmall)
-        Text(when(captured.action){"pause"->"Resume when you are ready.";"cancel"->"Keep this session in history without adding tracked time.";else->"Save your progress and end this session."}, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton({ confirmAction = null }) { Text("Keep working") }
-            Button({
+    confirmAction?.let { captured ->
+        SessionConfirmationDialog(
+            title = when (captured.action) { "pause" -> "Pause focus?"; "cancel" -> "Cancel session?"; else -> "Finish session?" },
+            description = when (captured.action) {
+                "pause" -> "Your timer will hold its current time until you resume."
+                "cancel" -> "The session will appear as cancelled in history."
+                else -> "End this session and save it to your history."
+            },
+            confirmLabel = when (captured.action) { "pause" -> "Pause"; "cancel" -> "Cancel session"; else -> "Finish" },
+            cancelLabel = "Keep working",
+            onDismiss = { confirmAction = null },
+            onConfirm = {
                 val current = sessions.firstOrNull { it.optString("id") == captured.sessionId }
                 confirmAction = null
-                if (captured.matches(current?.optString("id"), current?.optString("state"))) request("/api/focus/${captured.sessionId}/${captured.action}") else error = "Session changed elsewhere. Refresh before retrying."
-            }) { Text(when(captured.action){"pause"->"Pause";"cancel"->"Cancel session";else->"Finish"}) }
-        }
-    } }
+                if (captured.matches(current?.optString("id"), current?.optString("state"))) {
+                    request("/api/focus/${captured.sessionId}/${captured.action}")
+                } else error = "Session changed elsewhere. Refresh before retrying."
+            },
+        )
+    }
 
     if (picking) GlassDialog({ picking = false }) {
         Text("Choose activity", style = MaterialTheme.typography.headlineSmall)

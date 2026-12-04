@@ -1,28 +1,31 @@
 # Dayora — Status Fitur
 
-Terakhir diaudit pada 3 Desember 2026 berdasarkan kode di workspace dan hasil pengujian yang tercatat. Status deployment produksi tidak diaudit.
+Terakhir diperbarui pada 4 Desember 2026 berdasarkan kode di workspace dan hasil pengujian yang tercatat. Status produksi belum diverifikasi.
 
 ## Ringkasan status
 
 | Status | Fitur utama | Detail |
 |---|---|---|
-| **Tersedia** | Planner, Focus/Pomodoro, Time Entries, Analytics, Tasks, Habits, Workspace, dan Notes di web dan Android. | [Enam pilar](#enam-pilar) |
+| **Tersedia** | Planner, Focus/Pomodoro, Time Entries, Analytics, Tasks, Projects, Habits, Workspace, dan Notes di web dan Android. | [Enam pilar](#enam-pilar) |
 | **Tersedia** | Screen Time dan blokir aplikasi di Android, laporan Activity di web dan Android, serta pengelolaan perangkat login. | [Screen Time](#screen-time-dan-pemblokiran) · [Akun dan perangkat](#akun-platform-dan-operasional) |
-| **Parsial** | Offline lintas modul, pendamping Wear OS, suspensi Device Owner, serta dukungan backend untuk domain dan fitur aplikasi. | [Screen Time](#screen-time-dan-pemblokiran) · [Platform](#akun-platform-dan-operasional) |
-| **Pending verifikasi** | FCM langsung, skenario blocker/batas harian pada HP fisik, Wear OS pada jam fisik, serta backup dan restore. | [Verifikasi](#pending-verifikasi-dan-rilis) |
-| **Pending rilis** | Batas harian per aplikasi Android sudah lulus uji emulator. Rilis memerlukan backend dan APK terbaru. | [Rilis](#pending-verifikasi-dan-rilis) |
-| **Belum dibuat** | Collector desktop, ekstensi browser, dan pemblokiran bagian aplikasi seperti Stories dan Reels. | [Backlog fitur](#backlog-fitur) |
-| **Dihapus** | WebSocket dan halaman terpisah `/focus` serta `/projects`. | [Rute dan mekanisme lama](#rute-dan-mekanisme-yang-dihentikan) |
+| **Tersedia di Android** | Detail task Planner, status optimisasi baterai, aturan Shorts, Reels, dan Stories, serta alarm target Habit. | [Pembaruan Android](#pemblokiran-habit-dan-planner-android) |
+| **Parsial** | Offline lintas modul, pendamping Wear OS, suspensi Device Owner, serta pencatatan dan pemblokiran domain. | [Screen Time](#screen-time-dan-pemblokiran) · [Platform](#akun-platform-dan-operasional) |
+| **Pending verifikasi** | Deteksi fitur aplikasi dan alarm Habit melalui FCM pada HP fisik, skenario blocker dan batas harian, Wear OS, serta backup dan restore. | [Verifikasi](#pending-verifikasi-dan-rilis) |
+| **Pending rilis** | Batas harian per aplikasi dan pembaruan Android terakhir. Rilis alarm target Habit memerlukan migrasi 015. | [Rilis](#pending-verifikasi-dan-rilis) |
+| **Belum dibuat** | Collector desktop dan ekstensi browser untuk mencatat serta memblokir situs. | [Backlog fitur](#backlog-fitur) |
+| **Dihapus** | WebSocket dan halaman terpisah `/focus`. | [Rute dan mekanisme lama](#rute-dan-mekanisme-yang-dihentikan) |
 
 ## Enam pilar
 
+Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. Animasi mengikuti preferensi reduced motion perangkat.
+
 | Pilar | Status | Yang sudah tersedia | Batas saat ini |
 |---|---|---|---|
-| **Plan** | Tersedia di web dan Android | Event kalender, planner, timetable dan time block dengan zona waktu serta relasi task/project opsional. Web punya tampilan minggu dan bulan, drag, dan resize. Android punya agenda harian/mingguan dan pemilih tanggal serta waktu. | Drag dan resize tersedia di web. Recurrence dan integrasi kalender eksternal belum dibuat. |
+| **Plan** | Tersedia di web dan Android | Event kalender, planner, timetable dan time block dengan zona waktu serta relasi task/project opsional. Web punya tampilan minggu dan bulan, drag, dan resize. Android punya kalender bulanan, agenda harian/mingguan, serta pemilih tanggal dan waktu. | Drag dan resize tersedia di web. Recurrence dan integrasi kalender eksternal belum dibuat. |
 | **Focus** | Tersedia di web dan Android, parsial di Wear OS | Count Up, Pomodoro, start/pause/resume/complete/cancel, perpindahan fase, riwayat sesi, pengaturan durasi, dan task opsional. Timer web ada di Today, termasuk mini player di browser yang mendukungnya. Android punya notifikasi timer serta pemblokiran aplikasi. | Pengiriman FCM langsung dan regresi lifecycle Android/Wear OS masih pending verifikasi perangkat fisik. |
-| **Track** | Tersedia di web dan Android | Focus otomatis mencatat durasi aktual. Time Entries mendukung catatan manual dan relasi task opsional. Analytics memuat ringkasan serta laporan harian per workspace dan zona laporan. Web menampilkan durasi dalam format mudah dibaca, tanggal terbaru di atas, dan pagination. | Pembuatan catatan manual memerlukan koneksi. Screen Time dan cakupan perangkat dijelaskan di bawah. |
-| **Tasks** | Tersedia di web dan Android | Buat, ubah, hapus, atur prioritas, deadline, custom status, label, dan project. Project punya progres task dan arsip. | Android mengaitkan project dan label setelah task tersinkronisasi. Subtask dan pengulangan task belum dibuat. |
-| **Habits** | Tersedia di web dan Android | Habit counter di tab **Today → Habits**, pilihan habit berbentuk tombol, ikon/emoji, warna, jadwal setiap hari atau hari yang dipilih, streak, target durasi harian, target mingguan, dan pengingat dengan audio. | Pengiriman pengingat end-to-end lewat Firebase masih pending verifikasi perangkat. |
+| **Track** | Tersedia di web dan Android | Focus otomatis mencatat durasi aktual. Time Entries mendukung catatan manual dan relasi task opsional. Analytics menampilkan ringkasan, tren, serta laporan harian dengan format durasi yang mudah dibaca dan pagination terbaru di atas. Web dan Android menyediakan Pie Chart harian/mingguan/bulanan untuk proporsi waktu Focus, Manual, dan Habit. Android juga menyediakan tren interaktif, pilihan periode 7/30/90 hari, serta ekspor CSV. Habit tetap dihitung per akun. | Pembuatan catatan manual memerlukan koneksi. Screen Time dan cakupan perangkat dijelaskan di bawah. |
+| **Tasks** | Tersedia di web dan Android | Buat, ubah, hapus, atur prioritas, deadline, custom status, label, dan project. Menu **Projects** di web (`/projects`) dan Android (**More → Projects**) menampilkan progres task serta menyediakan pengelolaan arsip per workspace. | Android mengaitkan project dan label setelah task tersinkronisasi. Subtask dan pengulangan task belum dibuat. |
+| **Habits** | Tersedia di web dan Android | Habit counter di tab **Today → Habits**, pilihan habit berbentuk tombol, ikon/emoji, warna, jadwal setiap hari atau hari yang dipilih, streak, target durasi harian, target mingguan, dan pengingat dengan audio. Android memakai kalender Material untuk memilih tanggal riwayat, pemilih jam untuk pengingat, serta pilihan cepat untuk hari dan target. Detail **Reminder** menampilkan status suara, tombol tes, dan pengaturan notifikasi Android. | Pengiriman FCM ke HP fisik teramati di log. Pemutaran kanal baru pada HP fisik masih perlu diverifikasi. |
 | **Workspace** | Tersedia di web dan Android | Workspace Personal otomatis, pengelolaan multi-workspace, status, label, Projects, dan Notes. Notes mendukung pencarian judul serta isi, teks biasa, editor dan pratinjau Markdown. | Pratinjau Markdown Android mendukung judul, daftar, teks tebal/miring, dan cuplikan kode. Berbagi workspace dan kolaborasi antarakun belum dibuat. |
 
 ### Timer dan pengingat
@@ -31,6 +34,16 @@ Terakhir diaudit pada 3 Desember 2026 berdasarkan kode di workspace dan hasil pe
 - Scheduler backend menyelesaikan fase Pomodoro yang mencapai batas durasi. Pergantian fase diproses oleh server, termasuk pemulihan setelah restart.
 - Android mengecek jendela yang aktif saat status Focus berubah. Saat aplikasi dengan aturan blokir Focus atau layar blokir terlihat, Android mengecek server sekitar setiap lima detik sebagai cadangan. Setelah blokir dilepas, pengguna kembali ke aplikasi yang sedang dipakai.
 - Habit berlaku di tingkat akun. Memulai habit counter menjeda Focus atau Pomodoro yang sedang berjalan. Backend mencatat progres otomatis ketika counter diakhiri setelah **lebih dari tiga menit**. Durasi tiga menit atau kurang belum memenuhi syarat.
+- Web dan Android menampilkan daftar Habit yang ringkas. Target, pengingat, dan riwayat tersedia saat membuka rincian habit. Form Material memakai katalog emoji Unicode yang sama, dengan kategori dan pencarian kata kunci Inggris serta Indonesia.
+- Web dan Android menyediakan **Habits → Templates** untuk mencari 70 kegiatan dalam bahasa Inggris atau Indonesia. Katalog bersama mencakup makan, jalan kaki, bermain, perawatan diri, pekerjaan rumah, belajar, serta kegiatan keluarga. Memilih template mengisi draft yang bisa diubah sebelum disimpan. Migrasi Liquibase 016 mengisi kembali katalog setelah database dibuat ulang.
+- Today dapat memulai Focus untuk task **To do**. Backend mengubah task terpilih menjadi **In progress** dalam transaksi yang sama. Perubahan Focus/Habit memicu pembacaan ulang lewat FCM dan menutup kontrol sesi yang sudah kedaluwarsa.
+- **Today → Today's history** di web menampilkan sesi Focus dan Habit, penggunaan aplikasi atau situs yang tersinkronisasi, catatan waktu manual, dan task selesai. Daftar memakai batas hari lokal browser, urutan terbaru, filter kategori, dan **Show more**. Focus, catatan manual, dan task mengikuti workspace aktif, sedangkan Activity dan Habit mengikuti akun. API yang ada hanya menyediakan nama untuk sesi Habit aktif atau terakhir. Sesi Habit lain tampil sebagai **Habit session**.
+- Di web, task baru memakai project yang dipilih pada halaman **Tasks**. Tombol **Add task** di kartu **Projects** membuka form dengan project terpilih. Backend menyimpan relasi saat membuat task dan memvalidasi project aktif di workspace terkait.
+- Pie Chart Analytics web menampilkan **Counters**, **Apps & sites**, dan **Timer context**. Dua tampilan Activity memakai data penggunaan yang tersinkron, termasuk penggunaan di luar timer. Akses situs memerlukan collector yang mengirim data domain.
+- Target durasi harian Habit di Android bisa dipilih tanpa keyboard melalui pilihan cepat atau pemilih jam dan menit.
+- Habit bawaan akun adalah **Sleep**, **Shower**, **Exercise**, dan **Read**. Migrasi mempertahankan data habit yang sudah ada dan memakai habit **Sleep** atau **Tidur** yang sudah ada untuk estimasi.
+- **Habits → Sleep → Automatic sleep** mengaktifkan estimasi per perangkat Android. Setelah layar aktif kembali, periode layar tidak aktif selama 3–12 jam dengan minimal dua jam antara tengah malam dan pukul 06.00 dapat dicatat sebagai sesi Sleep. Backend melewati sesi manual yang beririsan dan menerima maksimal satu estimasi per tanggal bangun. Android dan web menandai sumber estimasi. Pengujian langsung di perangkat masih pending.
+- Di halaman Today web dan Android, dialog menampilkan sesi aktif dan habit yang dipilih sebelum pengguna mengonfirmasi perpindahan. Animasi jam pasir mengikuti preferensi reduced motion.
 - Pengingat habit mengikuti hari yang dipilih dan zona waktu akun. Pengingat hanya dikirim ketika habit aktif pada hari tersebut dan progresnya belum tercatat. Audio di web mengikuti izin browser.
 
 ## Screen Time dan pemblokiran
@@ -43,10 +56,11 @@ Terakhir diaudit pada 3 Desember 2026 berdasarkan kode di workspace dan hasil pe
 | Sinkronisasi dan privasi Activity | **Tersedia** | Sinkronisasi penggunaan bersifat opsional. Backend mendukung ingest batch, deduplikasi, pengecualian target, dan penghapusan riwayat. Android bisa menghapus riwayat lokal. |
 | Blokir aplikasi langsung, menurut jadwal, atau selama Focus | **Tersedia di Android** | Accessibility menegakkan aturan per aplikasi. Backend menyimpan aturan tingkat akun atau perangkat. Web dapat mengelola aturan untuk klien yang mendukungnya. |
 | Batas durasi per sesi aplikasi | **Tersedia di Android** | Jenis aturan Session limit menghitung penggunaan dari awal sesi aplikasi di perangkat. |
-| Batas harian per aplikasi | **Tersedia di Android, pending rilis** | **More → Activity → Limits** mengatur 1–1.440 menit per hari. Kolom kosong menghapus batas perangkat. Aturan akun yang sudah disetel turut berlaku. Pemakaian dijumlahkan di perangkat sejak tengah malam pada zona waktu aturan. Pemblokiran berlaku saat batas tercapai, termasuk ketika counter mati. |
+| Batas harian per aplikasi | **Pengaturan tersedia di web dan Android, pending rilis** | **Activity → Daily limits** di web dan **More → Activity → Limits** di Android mengatur aturan perangkat yang sama, dengan durasi 1–1.440 menit per hari. Kolom kosong menghapus batas perangkat. Aturan akun yang sudah disetel turut berlaku. Pemakaian dijumlahkan di perangkat sejak tengah malam pada zona waktu aturan. Pemblokiran berlaku saat batas tercapai, termasuk ketika counter mati. |
 | Suspensi aplikasi oleh sistem Android | **Parsial** | Opsi khusus Focus untuk instalasi yang sudah berstatus Device Owner. Instalasi biasa memakai Accessibility. Uji operasional membutuhkan perangkat khusus. [Panduan Device Owner](android/DEVICE_OWNER.md) |
-| Pencatatan situs dan fitur aplikasi | **Parsial** | Backend menerima tipe target aplikasi, domain, fitur, dan interval perangkat. Android saat ini mengirim penggunaan berdasarkan paket aplikasi. Collector URL browser dan aktivitas spesifik di dalam aplikasi belum dibuat. |
-| Pemblokiran situs dan fitur aplikasi | **Parsial di backend** | Backend dapat menyimpan aturan domain atau fitur, misalnya Stories dan video pendek. Klien penegak aturan di browser atau di dalam aplikasi Android belum dibuat. |
+| Pencatatan situs dan fitur aplikasi | **Parsial** | Android dapat mencatat peristiwa blokir pada fitur yang terdeteksi ketika pencatatan Activity aktif. Durasi penggunaan masih dihitung per paket aplikasi. Collector domain browser masih dalam backlog. |
+| Pemblokiran bagian dalam aplikasi | **Tersedia di Android · Pending verifikasi perangkat fisik** | Aturan Shorts, Reels, dan Stories diterapkan melalui Accessibility pada versi aplikasi yang kompatibel. Lihat jalur pengaturan dan cakupan di [Pembaruan Android](#pemblokiran-habit-dan-planner-android). |
+| Pemblokiran situs | **Tersedia di backend · Klien dalam backlog** | Backend menyimpan aturan domain. Penerapannya membutuhkan ekstensi browser. |
 
 ## Akun, platform, dan operasional
 
@@ -57,7 +71,10 @@ Terakhir diaudit pada 3 Desember 2026 berdasarkan kode di workspace dan hasil pe
 | Daftar perangkat dan logout jarak jauh | **Tersedia di web dan Android** | **Settings → Signed-in devices** menampilkan nama perangkat, waktu login, dan aktivitas terakhir. Pengguna bisa mengeluarkan satu atau semua perangkat lain. Pencabutan di server sudah diuji. FCM ke perangkat yang dicabut masih pending verifikasi langsung. |
 | Sinkronisasi dan offline | **Parsial** | Backend menyediakan bootstrap, push/pull, revisi, cursor, dan deduplikasi. Web memiliki PWA dan penyimpanan lokal. Android memiliki Room, antrean offline untuk Tasks dan Planner, serta layar Sync issues. Sejumlah layar dan aksi timer masih memakai REST langsung. |
 | Wear OS | **Parsial** | Companion timer Count Up/Pomodoro melalui relay ponsel, pairing, dan antrean aksi. Modul sudah pernah dibangun. Pairing, pemulihan koneksi, dan aksi saat offline perlu diuji end-to-end pada jam fisik. |
-| Android native | **Tersedia** | Jetpack Compose Material 3, tema dan warna aksen, foto, animasi, serta efek suara. [Sumber dan lisensi aset](android/ASSETS.md) |
+| Android native | **Tersedia** | Jetpack Compose Material 3, tema dan warna aksen, serta header foto dan transisi masuk yang konsisten. Foto dan efek suara dibundel di APK. Animasi mengikuti pengaturan perangkat. [Sumber dan lisensi aset](android/ASSETS.md) |
+| App lock Android | **Tersedia di APK debug, pending verifikasi perangkat** | Opsi **Settings → App lock** otomatis membuka prompt biometrik atau PIN layar saat Dayora dibuka dalam keadaan terkunci. Tombol **Unlock** tersedia setelah prompt ditutup. Pengaturan berlaku per akun di perangkat tersebut. |
+| Pengaturan latar belakang Android | **Tersedia di APK debug · Status startup terverifikasi di emulator** | **Set up Dayora**, **Settings → Android**, dan kartu **App blocking** menampilkan status pengecualian optimisasi serta pembatasan aktivitas latar belakang. Dayora membaca ulang status ketika pengguna kembali dari pengaturan Android. Pengecualian baterai bersifat opsional. Sakelar **Always run in background** tersedia di **Settings → Android**. |
+| Setup izin Android | **Tersedia di APK debug, pending verifikasi perangkat** | Layar setup muncul saat pertama kali atau ketika App blocking nonaktif, lalu menunggu tombol **Continue**. Kartu **App blocking** di Settings dan Activity menampilkan status serta pintasan Accessibility, Usage Access, optimasi baterai, dan notifikasi. |
 | Setup dan migrasi server | **Tersedia** | Spring Boot, PostgreSQL, Liquibase, `run.sh`, dan Docker Compose. Baseline telah diuji pada database kosong. Perubahan database tercatat hingga migrasi `013`. [Panduan backend](backend/README.md) |
 
 ### Catatan backend
@@ -72,15 +89,25 @@ Terakhir diaudit pada 3 Desember 2026 berdasarkan kode di workspace dan hasil pe
 |---|---|---|
 | WebSocket | Dihapus | FCM memicu pembacaan ulang melalui REST atau sync. |
 | Halaman web `/focus` | Dialihkan | Timer ada di Today. Riwayat tersedia di `/focus/history`. |
-| Halaman web `/projects` | Dihapus | Project dikelola melalui Workspace Settings di web dan **More → Projects** di Android. |
+
+### Pemblokiran, Habit, dan Planner Android
+
+| Fitur | Status | Cakupan |
+|---|---|---|
+| Pemblokiran bagian dalam aplikasi | **Tersedia · Pending verifikasi perangkat** | Activity → Rules → Add feature rule. Mendukung YouTube Shorts, Instagram Reels dan Stories, serta Facebook Stories pada versi yang mengekspos identitas tampilan lewat Accessibility. Aturan tersimpan di server dan mencakup selalu aktif, saat Focus, dan jadwal. |
+| Battery optimization | **Tersedia** | Startup dan kartu App blocking menampilkan pengecualian optimisasi dan pembatasan aktivitas latar belakang. Tombol membuka pengaturan baterai dan halaman aplikasi. |
+| Detail task pada Planner | **Tersedia** | Ketuk tanggal bertask di kalender bulanan untuk membuka detail atau memilih salah satu task. Agenda juga menampilkan task jatuh tempo dan tautan dari event. |
+| Alarm target durasi Habit | **Tersedia · Pending verifikasi FCM di perangkat fisik** | Alarm dipicu sekali per sesi saat durasi target yang ditetapkan ketika sesi dimulai tercapai. Sesi yang dihentikan sebelum target tidak menghasilkan alarm target. Android dapat memicu alarm saat counter terlihat, dan FCM menangani notifikasi di latar belakang. Timer terus mencatat durasi sampai Finish. |
 
 ## Pending verifikasi dan rilis
 
 | Pekerjaan | Status | Langkah tersisa |
 |---|---|---|
-| FCM lintas perangkat | **Pending verifikasi** | Uji Start/Pause/Resume/Finish, pengingat habit dan audionya, serta logout jarak jauh memakai Firebase aktif pada perangkat penerima. |
-| Android pada perangkat fisik | **Pending verifikasi** | Ulangi blokir saat timer dimulai dari web, batas harian dengan timer mati, reset tengah malam, dan pemulihan setelah layar terkunci atau proses dihentikan. |
+| FCM lintas perangkat | **Pending verifikasi** | Uji Start/Pause/Resume/Finish, pengingat jadwal Habit, alarm target Habit di latar belakang, dan logout jarak jauh memakai Firebase aktif pada perangkat penerima. Periksa juga bunyi alarm pada perangkat fisik. |
+| Android pada perangkat fisik | **Pending verifikasi** | Uji deteksi Shorts, Reels, dan Stories pada aplikasi asli, blokir saat timer dimulai dari web, batas harian dengan timer mati, reset tengah malam, dan pemulihan setelah layar terkunci atau proses dihentikan. |
 | Batas harian per perangkat | **Pending rilis** | Pasang backend dengan endpoint terbaru dan APK Android. Verifikasi terakhir memakai backend lokal dan APK debug. |
+| Pembaruan Android terakhir | **Pending rilis** | Pasang backend dengan migrasi Liquibase `015-habit-goal-alarm`, aktifkan FCM untuk alarm latar belakang, dan distribusikan APK terbaru. |
+| Katalog template Habit | **Pending rilis** | Pasang backend dengan migrasi Liquibase `016-habit-templates`, lalu rilis web dan APK yang membaca katalog bersama. |
 | Wear OS | **Pending verifikasi** | Uji pairing, relay, pengiriman aksi tertunda, dan penggunaan harian pada jam fisik. |
 | Backup dan restore | **Pending verifikasi** | Uji prosedur backup dan restore PostgreSQL beserta sesi, task, kalender, dan riwayat di lingkungan uji. |
 
@@ -90,7 +117,6 @@ Terakhir diaudit pada 3 Desember 2026 berdasarkan kode di workspace dan hasil pe
 |---|---|---|
 | Collector desktop | **Belum dibuat** | Klien native macOS, Windows, dan Linux untuk mencatat pemakaian aplikasi di dalam maupun di luar timer. Backend Activity sudah menerima data perangkat desktop. |
 | Pencatatan dan pemblokiran situs | **Belum dibuat di klien** | Ekstensi browser untuk mencatat domain dan menegakkan aturan blokir. Backend sudah mendukung data dan aturan domain. |
-| Pemblokiran bagian dalam aplikasi | **Belum dibuat di klien** | Deteksi dan pemblokiran bagian seperti Stories, Reels, dan video pendek. |
 | Offline penuh | **Parsial** | Jadikan modul dan aksi yang masih memerlukan REST langsung tersedia saat offline. |
 | Ekspor data pengguna | **Belum dibuat** | Ekspor data akun melalui aplikasi. |
 | Distribusi Wear OS | **Belum dirilis** | Distribusi companion Wear OS untuk penggunaan produksi. |
@@ -98,14 +124,15 @@ Terakhir diaudit pada 3 Desember 2026 berdasarkan kode di workspace dan hasil pe
 | Tasks dan Workspace lanjutan | **Belum dibuat** | Subtask, pengulangan task, dan kolaborasi antarakun. |
 | Login SSO/OIDC | **Belum dibuat** | Konfigurasi provider dan pengaitan identitas ke akun Dayora. Dependensi backend tersedia. |
 | iOS dan widget | **Gagasan roadmap** | Implementasi klien iOS dan widget. [Arah produk awal](product-foundation-personal-productivity-app.md) |
+| Pengingat ulang Habit | **Pending** | Jadwalkan ulang pengingat berdasarkan sisa target ketika sesi dihentikan terlalu awal. |
 
 ## Validasi terakhir yang tercatat
 
 | Lingkungan | Hasil |
 |---|---|
-| **Backend** | 69 tes lulus dengan Java 25 dan PostgreSQL 17. Cakupan termasuk migrasi dari database kosong, sesi dan revokasi, Activity, serta penetapan/penghapusan batas perangkat. Enam tes Activity dijalankan ulang setelah menambah kasus aturan lama yang duplikat. |
-| **Web** | 83 tes Angular dan build produksi lulus. Uji Chrome mencakup daftar perangkat, pembatalan konfirmasi, sign-out sendiri dan perangkat lain, serta percobaan ulang setelah kegagalan. Build masih mencatat peringatan anggaran ukuran stylesheet Focus. |
-| **Android** | 12 tes unit dan build APK debug lulus. Emulator dengan backend lokal menguji blokir aplikasi saat sedang di-scroll serta respons saat Pause, Resume, fase istirahat, dan Cancel, dengan FCM dimatikan. |
+| **Backend** | 74 tes lulus dengan Java 25 dan PostgreSQL 18. Tes API memverifikasi task langsung tersimpan dengan relasi project dan permintaan dengan project yang tidak tersedia tidak membuat task. Migrasi dari database kosong mengisi 70 template Habit. |
+| **Web** | 91 tes Angular dan build produksi lulus. Tes mencakup pembuatan task dari project terpilih, pemilihan template Habit, serta urutan, filter, dan paginasi riwayat Today. Build masih mencatat peringatan ukuran stylesheet Focus. |
+| **Android** | 22 tes unit dan build APK debug lulus dengan pemilih template terbaru. Uji emulator sebelumnya memverifikasi pengaturan baterai saat startup, detail dan daftar task di Planner, penyimpanan aturan Shorts, serta notifikasi di kanal audio alarm saat target Habit tercapai. Deteksi di aplikasi pihak ketiga dan pengiriman FCM masih perlu diuji pada perangkat fisik. |
 | **Batas harian Android** | Uji UI emulator menyimpan batas satu menit, menjumlahkan pemakaian dari beberapa kali membuka aplikasi, memblokir saat Focus mati, dan mengembalikan penggunaan tanpa batas setelah aturan dihapus. |
 | **Stabilitas sesi** | Uji sebelumnya mencakup login yang bertahan setelah restart, kedaluwarsa saat polling berjalan, dan sesi perangkat lain yang tetap sah setelah logout atau revokasi. |
 

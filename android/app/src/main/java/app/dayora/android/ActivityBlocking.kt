@@ -40,26 +40,45 @@ internal class ActivityBlocking(private val context: Context, private val usage:
         }
     }
 
+    fun featureRulesFor(app: String): List<Pair<BlockableFeature, JSONObject>> {
+        if (BlockableFeature.entries.none { it.app == app }) return emptyList()
+        return usage.rules().mapNotNull { rule ->
+            if (!rule.optBoolean("enabled") || rule.optString("targetType") != "FEATURE") return@mapNotNull null
+            BlockableFeature.fromTarget(rule.field("target"))?.takeIf { it.app == app }?.let { it to rule }
+        }
+    }
+
+    fun activeFeatureRules(app: String): List<BlockableFeature> {
+        val now = Instant.now()
+        return featureRulesFor(app).mapNotNull { (feature, rule) ->
+            feature.takeIf { timeRuleReason(rule, now) != null }
+        }.distinct()
+    }
+
+    private fun timeRuleReason(rule: JSONObject, now: Instant): String? = when (rule.field("mode")) {
+        "FOCUS" -> BLOCKED_DURING_FOCUS.takeIf { activeFocus(context) }
+        "BLOCK_NOW" -> "Screen Time block is active".takeIf {
+            val until = rule.field("until")
+            until.isBlank() || runCatching { now < Instant.parse(until) }.getOrDefault(false)
+        }
+        "SCHEDULE" -> "Blocked by your schedule".takeIf {
+            val schedule = rule.optJSONObject("schedule") ?: return@takeIf false
+            runCatching {
+                val start = LocalTime.parse(schedule.getString("startsAt"))
+                val end = LocalTime.parse(schedule.getString("endsAt"))
+                val days = schedule.getJSONArray("weekdays")
+                activityScheduleActive(start, end, (0 until days.length()).map(days::getInt).toSet(),
+                    now.atZone(ZoneId.of(schedule.getString("timezone"))))
+            }.getOrDefault(false)
+        }
+        else -> null
+    }
+
     suspend fun reason(app: String, appStarted: Long): String? {
         val now = Instant.now()
         for (rule in rulesFor(app)) {
+            timeRuleReason(rule, now)?.let { return it }
             when (rule.optString("mode")) {
-                "FOCUS" -> if (activeFocus(context)) return BLOCKED_DURING_FOCUS
-                "BLOCK_NOW" -> {
-                    val until = rule.field("until")
-                    if (until.isBlank() || runCatching { now < Instant.parse(until) }.getOrDefault(false)) return "Screen Time block is active"
-                }
-                "SCHEDULE" -> {
-                    val schedule = rule.optJSONObject("schedule") ?: continue
-                    val scheduled = runCatching {
-                        val start = LocalTime.parse(schedule.getString("startsAt"))
-                        val end = LocalTime.parse(schedule.getString("endsAt"))
-                        val days = schedule.getJSONArray("weekdays")
-                        activityScheduleActive(start,end,(0 until days.length()).map(days::getInt).toSet(),
-                            now.atZone(ZoneId.of(schedule.getString("timezone"))))
-                    }.getOrDefault(false)
-                    if (scheduled) return "Blocked by your schedule"
-                }
                 "DAILY_LIMIT","SESSION_LIMIT" -> {
                     val limit = rule.optLong("limitSeconds") * 1000
                     if (limit <= 0) continue

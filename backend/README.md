@@ -35,8 +35,8 @@ Arahkan `DATABASE_URL` ke database PostgreSQL kosong untuk baseline ini. Databas
 | Focus | `focus_session` memvalidasi state, fase, durasi, dan timestamp. Maksimum satu sesi berjalan atau dijeda per akun. Preferensi app blocking tetap di account settings. |
 | Track | `time_entry` menyimpan sumber `FOCUS` dan `MANUAL`. Sumber Focus wajib merujuk sesi dalam workspace yang sama dan hanya menghasilkan satu entry per sesi. Sumber Manual mengambil detik dari rentang input. |
 | Tasks | `task`, `task_status`, `label`, `task_label`, dan `project` menjaga prioritas, status pengguna, dan relasi dalam satu workspace. Trigger mempertahankan status yang dibaca klien lama. |
-| Habits | `habit` menyimpan jadwal, `habit_log` membatasi satu check-in per tanggal, dan `habit_goal` menyimpan perubahan target per minggu. Log dan target harus memiliki pemilik yang sama dengan habit. |
-| Workspace | `workspace` menjadi batas Project, Task, Calendar, Focus, Habit, dan Note. `note` menyimpan teks, revisi, dan penghapusan lunak. |
+| Habits | `habit` menyimpan jadwal tingkat akun dan Habit bawaan. `habit_log` membatasi satu check-in per tanggal, dan `habit_goal` menyimpan perubahan target per minggu. `habit_timer` menyimpan sumber sesi, waktu target alarm, dan penanda klaim alarm. `habit_template` menyimpan katalog bersama. |
+| Workspace | `workspace` menjadi batas Project, Task, Calendar, Focus, dan Note. `note` menyimpan teks, revisi, dan penghapusan lunak. |
 
 Baseline terdiri dari lima changeset di `src/main/resources/db/changelog/changes`. Tabel sync, receipt, sesi login, token FCM, dan Wear dipertahankan. Trigger sync membuat snapshot atau tombstone dengan cursor per akun dalam transaksi yang sama dengan perubahan domain.
 
@@ -73,9 +73,17 @@ Pekan berlangsung dari Senin sampai Minggu. Progres menghitung check-in berdasar
 
 `GET`, `PUT`, dan `DELETE /api/workspaces/{workspaceId}/habits/{habitId}/reminder` membaca, menetapkan, dan menghapus pengingat. Body PUT seperti `{"localTime":"08:00"}` memakai waktu lokal dan zona akun. Pengingat hanya berlaku pada hari dalam jadwal habit yang aktif dan belum dicentang. Pengiriman FCM bersifat best-effort. Scheduler melewati jadwal yang tertinggal lebih dari 15 menit.
 
+## Habit templates
+
+`GET /api/habits/templates` mengembalikan katalog untuk akun yang sudah login, termasuk kategori, nama Inggris (`name`), nama Indonesia (`nameId`), emoji, jadwal, dan saran target durasi opsional. Pemilihan template mengisi draft di klien. Klien membuat habit melalui `POST /api/habits` setelah pengguna menyimpan draft.
+
+Migrasi Liquibase `016-habit-templates` membuat tabel dan mengisi 70 template. Katalog kembali ketika database kosong dibuat ulang melalui Liquibase. Untuk menambah template setelah migrasi diterapkan, gunakan changeset baru. Kategori dan contoh aktivitas mengacu pada [American Time Use Survey](https://www.bls.gov/news.release/atus.htm) dan [WHO tentang aktivitas fisik](https://www.who.int/europe/publications/i/item/9789240014886). Durasi dan jadwal awal adalah saran Dayora yang bisa diubah.
+
 ## Habit counter
 
 `GET /api/habit-counter` membaca sesi aktif, sesi terakhir, dan waktu server. `POST /api/habit-counter` menerima `habitId`, memulai counter pada tingkat akun, dan menjeda Focus yang sedang berjalan. `POST /api/habit-counter/{id}/finish` mengakhiri counter. Backend mencatat progres otomatis untuk durasi lebih dari tiga menit. Endpoint habit, target, dan pengingat tingkat akun berada di `/api/habits`; rute workspace tetap tersedia untuk kompatibilitas.
+
+Migrasi Liquibase `015-habit-goal-alarm` menambahkan penyimpanan batas waktu alarm per sesi. Jika habit memiliki target durasi, respons sesi memuat `goalAlarmAt` berdasarkan waktu mulai dan target saat sesi dibuat. Scheduler mengklaim alarm satu kali per sesi. Sesi yang selesai sebelum target dilewati. Setelah commit, backend mengirim pesan FCM `habit_goal_reached` ke Android. Counter tetap dapat berjalan setelah alarm.
 
 ## Notes
 
@@ -140,7 +148,7 @@ Optional FCM uses Google Application Default Credentials. Set `GOOGLE_APPLICATIO
 
 After login and each Firebase token refresh, Android registers with authenticated `PUT /api/push/token`; logout unregisters with `DELETE /api/push/token`. Both accept `{"token":"..."}` and require session cookie plus CSRF header (`X-XSRF-TOKEN`). Token must be nonblank and at most 4096 characters. Registration is idempotent and transfers a token when another account registers it. Stored token is durable; unregister only removes the caller's token.
 
-Data-only payloads include `cursor`: `focus_invalidated` uses Android HIGH priority; other changes use `sync_invalidated` at NORMAL priority. High priority is reserved for focus invalidations. Android must fetch authoritative focus state, update local block state regardless of FGS start eligibility, and show/update the visible notification for an already-running focus FGS. FCM cannot guarantee delivery or bypass Android background-start policy; priority is subject to platform policy.
+Sync invalidations include a `cursor`. On Android, `focus_invalidated` uses HIGH priority and `sync_invalidated` uses NORMAL priority. Android fetches the authoritative focus state, updates local block state, and refreshes the visible notification for an already-running focus foreground service. An Android `habit_goal_reached` payload uses HIGH priority and carries `timerId` and `habitName`. Its FCM time to live is five minutes. Android deduplicates the notification by timer ID when the visible counter and FCM both reach the same target. Delivery depends on Firebase and Android background policy.
 
 Dispatch uses a bounded asynchronous queue after transaction commit. Saturation drops the invalidation and logs owner ID; clients must reconcile through sync. Firebase `UNREGISTERED` tokens are removed. Other send failures log error category only; token values and credentials are never logged.
 
@@ -168,6 +176,8 @@ Semua endpoint di bawah memakai autentikasi akun Dayora. Data Activity berlaku u
 | `GET /api/activity/devices/{id}/policy` | Ambil pengecualian, status Focus, dan aturan untuk perangkat. Aturan batas durasi bertanda `requiresLocalUsage` agar perangkat bisa menerapkannya berdasarkan data lokal saat offline. |
 
 Android menyediakan pengaturan di **Activity → Limits**. Isi durasi 1–1.440 menit atau kosongkan kolom untuk menghapus batas perangkat. Android menghitung total penggunaan aplikasi melalui Usage Access sejak tengah malam pada zona yang disimpan bersama aturan. Layanan Accessibility memblokir aplikasi saat total mencapai batas, termasuk di luar Focus. Aturan akun yang sudah disetel juga berlaku.
+
+Android menyediakan **Activity → Rules → Add feature rule** untuk membuat aturan target `FEATURE`, misalnya `com.google.android.youtube/shorts`. Klien Android menerapkan mode `BLOCK_NOW`, `SCHEDULE`, dan `FOCUS` pada fitur yang dikenali. Jika pencatatan aktif, peristiwa pemblokiran dapat dicatat sebagai `BLOCKED` dengan `targetType=FEATURE` dan paket asal pada `application`.
 
 Contoh batch penggunaan browser yang masih bisa dikelompokkan ke aplikasi desktop.
 

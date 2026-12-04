@@ -60,13 +60,13 @@ import { WorkspaceProjects } from './workspace-projects.component';
     @media(max-width:480px){.status-actions{flex-direction:column;align-items:stretch}.status-actions button,.status-actions select{width:100%}}
   `],
   template: `<main class="planning-page">
-    <header class="heading"><div><p class="eyebrow">WORKSPACE · {{workspaceName()}}</p><h1>Workspace <em>settings.</em></h1><p class="subtitle">Manage your workflow, labels, and projects.</p></div><a mat-button routerLink="/tasks">Back to tasks</a></header>
+    <header class="heading dayora-hero" data-hero="desk"><div><p class="eyebrow">WORKSPACE · {{workspaceName()}}</p><h1>Workspace <em>settings.</em></h1><p class="subtitle">Manage your workflow, labels, and projects.</p></div><a mat-button routerLink="/tasks">Back to tasks</a></header>
     @if(!workspaceId()) {
       <p class="notice" role="status">This workspace is unavailable or no longer selected.</p>
       @if(workspace.selectedId()){<a mat-button [routerLink]="['/workspaces',workspace.selectedId(),'settings']">Open selected workspace settings</a>}
     } @else {
       @if(!api.online()){<p class="notice" role="status">Settings require an online connection; changes are not queued.</p>}
-      <mat-tab-group animationDuration="0ms">
+      <mat-tab-group class="dayora-reveal" animationDuration="0ms">
         <mat-tab label="Workflow"><section class="panel glass-surface" aria-labelledby="workflow-title">
           <div class="panel-heading"><h2 id="workflow-title">Task statuses</h2></div>
           <form class="task-form settings-form" (ngSubmit)="createStatus()">

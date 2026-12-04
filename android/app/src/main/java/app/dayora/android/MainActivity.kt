@@ -20,6 +20,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -47,12 +48,14 @@ private val GlassBorder=Color.White.copy(alpha=.42f)
 private val DefaultBackend=BuildConfig.DAYORA_API_URL
 
 class MainActivity : ComponentActivity() {
+ internal val appLock by lazy { DeviceAppLock(this) }
  private val repository by lazy { Repository.get(applicationContext) }
  private var foregroundToken by mutableIntStateOf(0)
  private var focusEvent by mutableIntStateOf(0)
  private var habitEvent by mutableIntStateOf(0)
  private var blockerEnabled by mutableStateOf(false)
  private var usageAccess by mutableStateOf(false)
+ private var windowFocused by mutableStateOf(false)
  private fun refreshDevicePermissions() {
   blockerEnabled = FocusBlockerService.enabled(this)
   usageAccess = repository.activityUsage.hasPermission()
@@ -66,13 +69,41 @@ class MainActivity : ComponentActivity() {
   DeviceOwnerFocus.recover(this)
   refreshDevicePermissions()
   consumeNotification(intent)
-  setContent { DayoraTheme { DayoraEntry(repository, foregroundToken, focusEvent, habitEvent, blockerEnabled, usageAccess) } }
+  setContent {
+   DayoraTheme {
+    val signedIn by repository.authenticated.collectAsState()
+    val owner = repository.owner
+    val pages = rememberSaveableStateHolder()
+    val protected = signedIn && appLock.enabled(owner)
+    DisposableEffect(protected) {
+     if (protected) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+     onDispose { if (protected) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    if (signedIn && appLock.locked(owner)) {
+     val isCurrent = { repository.authenticated.value && repository.owner == owner }
+     val onUnlocked = { repository.setForeground(true) }
+     LaunchedEffect(owner, windowFocused, foregroundToken) {
+      if (windowFocused) appLock.unlockAutomatically(owner, isCurrent, onUnlocked)
+     }
+     LockedDayora(appLock.error, appLock.authenticating) {
+      appLock.unlock(owner, isCurrent, onUnlocked)
+     }
+    } else pages.SaveableStateProvider(owner) {
+     DayoraEntry(repository, foregroundToken, focusEvent, habitEvent, blockerEnabled, usageAccess)
+    }
+   }
+  }
+ }
+ override fun onWindowFocusChanged(hasFocus: Boolean) {
+  super.onWindowFocusChanged(hasFocus)
+  windowFocused = hasFocus
  }
  override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); consumeNotification(intent) }
  override fun onResume() { super.onResume(); refreshDevicePermissions(); applyKeepScreenOn() }
- override fun onStart() { super.onStart(); foregroundToken++; repository.setForeground(true) }
- override fun onStop() { repository.setForeground(false); super.onStop() }
- override fun onUserInteraction() { super.onUserInteraction(); repository.recordSessionActivity() }
+ override fun onStart() { super.onStart(); foregroundToken++; if (!appLock.locked(repository.owner)) repository.setForeground(true) }
+ override fun onStop() { appLock.lock(); repository.setForeground(false); super.onStop() }
+ override fun onDestroy() { appLock.close(); super.onDestroy() }
+ override fun onUserInteraction() { super.onUserInteraction(); if (!appLock.locked(repository.owner)) repository.recordSessionActivity() }
  fun applyKeepScreenOn() {
   if (getSharedPreferences("visual-accessibility", 0).getBoolean("keepScreenOn", false)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
   else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -192,7 +223,7 @@ fun App(r: Repository, foregroundToken: Int, focusEvent: Int = 0, habitEvent: In
   },
   bottomBar = { DayoraBottomBar(if (page in workspacePages) "More" else if (page == "Sessions") "Today" else page, ::open) }
  ) { padding ->
-  Crossfade(page, modifier = Modifier.fillMaxSize().padding(padding), label = "page") { selected ->
+  Crossfade(page, modifier = Modifier.fillMaxSize().padding(padding), animationSpec = tween(200), label = "page") { selected ->
    key(if (selected == "Today" || selected == "Habits" || selected == "Activity") selected else workspaceId) {
     when (selected) {
      "Today" -> Today(r, ::open)
@@ -245,7 +276,7 @@ private fun MoreScreen(workspace: String, open: (String) -> Unit) {
   Triple("Settings", "Customize Dayora, app blocking, and devices", Icons.Filled.Settings)
  )
  LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-  if (workspace.isNotBlank()) item { PhotoHeader(R.drawable.dayora_workspace, workspace, "Workspace tools") }
+  item { PhotoHeader(R.drawable.dayora_workspace, "More", workspace.ifBlank { null }) }
   items(pages) { (label, detail, icon) -> FeatureRow(icon, label, detail) { open(label) } }
  }
 }
@@ -268,7 +299,7 @@ fun Login(r: Repository) {
   item {
    Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     PhotoHeader(R.drawable.dayora_morning, "Dayora", if (register) "Create your workspace" else "Personal productivity workspace")
-    GlassCard(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth().dayoraEntrance()) {
      Text(if (register) "Create account" else "Sign in to Dayora", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
      if (debug) OutlinedTextField(url, { url = it }, label = { Text("Backend URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
      OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())

@@ -14,7 +14,7 @@ export interface TaskStatus { id:string; workspaceId:string; name:string; catego
 export interface Project { id:string; workspaceId:string; name:string; color?:string; archived:boolean; revision:number; totalTasks:number; completedTasks:number }
 export interface Task { id:string; workspaceId?:string; projectId?:string; statusId?:string; status?:'TODO'|'IN_PROGRESS'|'DONE'|'CANCELED'|TaskStatus; title:string; notes?:string; priority?:string; dueDate?:string; completedAt?:string; revision:number }
 export interface Event { id:string; workspaceId?:string; taskId?:string|null; projectId?:string|null; kind?:'EVENT'|'TIME_BLOCK'; title:string; startsAt:string; endsAt:string; timezone:string; category?:string; color?:string; revision:number }
-export interface Focus { id:string; workspaceId?:string; state:string; durationSeconds:number; activeDurationSeconds:number; runningSince:string|null; taskId?:string|null; habitId?:string|null; mode?:'NORMAL'|'POMODORO'; phase?:'FOCUS'|'SHORT_BREAK'|'LONG_BREAK'; completedFocusCount?:number; focusDurationMinutes?:number; shortBreakDurationMinutes?:number; longBreakDurationMinutes?:number; cyclesBeforeLongBreak?:number }
+export interface Focus { id:string; workspaceId?:string; state:string; durationSeconds:number; activeDurationSeconds:number; startedAt?:string; runningSince:string|null; endedAt?:string|null; taskId?:string|null; habitId?:string|null; mode?:'NORMAL'|'POMODORO'; phase?:'FOCUS'|'SHORT_BREAK'|'LONG_BREAK'; completedFocusCount?:number; focusDurationMinutes?:number; shortBreakDurationMinutes?:number; longBreakDurationMinutes?:number; cyclesBeforeLongBreak?:number }
 export interface Note { id:string; workspaceId?:string; title:string; body:string; bodyFormat?:NoteFormat; revision:number; createdAt?:string; updatedAt?:string }
 export type NoteFormat = 'PLAIN_TEXT' | 'MARKDOWN';
 export interface AnalyticsSummary { focusSeconds:number; completedSessions:number; completedTasks:number; completedHabits:number; manualSeconds:number; habitSeconds?:number }
@@ -26,9 +26,13 @@ export interface TimeEntry extends TimeEntryInput {
 export interface HabitGoal { weekStart:string; weekEndExclusive:string; effectiveWeek:string|null; targetCount:number|null; completedCount:number; reached:boolean }
 export interface HabitReminder { localTime:string; timezone:string }
 export interface Habit { id:string; emoji?:string|null; dailyTargetMinutes?:number|null; name:string; color:string|null; frequency:'DAILY'|'WEEKLY'; weekdays:string|null; archived:boolean; revision:number; createdAt:string; updatedAt:string }
-export interface HabitTimer { id:string; habitId:string; name:string; startedAt:string; endedAt:string|null; date:string|null; checkedIn:boolean; counted?:boolean }
+export interface HabitTimer { id:string; habitId:string; name:string; startedAt:string; endedAt:string|null; date:string|null; checkedIn:boolean; counted?:boolean; source?:'MANUAL'|'ANDROID_SLEEP_ESTIMATE' }
 export interface HabitTimerStatus { current:HabitTimer|null; latest:HabitTimer|null; epochMillis:number }
 export interface HabitLog { habitId:string; date:string; createdAt:string }
+export interface HabitTemplate {
+  code: string; category: string; name: string; nameId: string; emoji: string;
+  dailyTargetMinutes: number|null; frequency: Habit['frequency']; weekdays: string|null;
+}
 export interface SignedInDevice { id:string; name:string; signedInAt:string; lastActivityAt:string; current:boolean }
 
 @Injectable({providedIn:'root'}) export class Api {
@@ -105,7 +109,9 @@ export interface SignedInDevice { id:string; name:string; signedInAt:string; las
   focus(id:string){ return this.http.get<Focus>(`/api/focus/${id}`); }
   currentFocus(){ return this.http.get<Focus|null>('/api/focus/current'); }
   focusStatus(){ return this.http.get<{current:Focus|null;latest:Focus|null;epochMillis:number;habitCounterRunning?:boolean}>('/api/focus/status'); }
-  focusHistory(workspaceId?:string){ return this.http.get<Focus[]>(`/api/focus/history${workspaceId?'?workspaceId='+encodeURIComponent(workspaceId):''}`); }
+  focusHistory(workspaceId?:string,since?:string){
+    return this.http.get<Focus[]>('/api/focus/history',{params:{...(workspaceId?{workspaceId}:{}),...(since?{since}:{})}});
+  }
   habitDailyProgress(date:string){
     return this.http.get<{habitId:string;trackedSeconds:number}[]>('/api/habits/daily-progress',{params:{date}});
   }
@@ -113,6 +119,7 @@ export interface SignedInDevice { id:string; name:string; signedInAt:string; las
   startHabitTimer(habitId:string){return this.http.post<HabitTimer>('/api/habit-counter',{habitId});}
   finishHabitTimer(id:string){return this.http.post<HabitTimer>(`/api/habit-counter/${encodeURIComponent(id)}/finish`,{});}
   habits(){return this.http.get<Habit[]>('/api/habits');}
+  habitTemplates(){return this.http.get<HabitTemplate[]>('/api/habits/templates');}
   createHabit(value:Partial<Habit>){return this.http.post<Habit>('/api/habits',value);}
   updateHabit(habit:Habit){return this.http.put<Habit>(this.habitUrl(habit.id),habit,{params:{baseRevision:habit.revision}});}
   archiveHabit(habit:Habit){return this.updateHabit({...habit,archived:true});}

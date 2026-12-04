@@ -222,3 +222,45 @@ html[data-theme='dark'] { @include dark-component-fixes; }
   font-size: 32px;
   color: var(--dayora-primary);
 }
+
+// Shared page headers use locally bundled photography and the Activity reveal timing.
+.dayora-hero[data-hero="morning"] { --hero-photo: url('/images/dayora-morning.jpg'); --hero-position: center 49%; }
+.dayora-hero[data-hero="desk"] { --hero-photo: url('/images/dayora-desk.jpg'); --hero-position: center 53%; }
+.dayora-hero[data-hero="hourglass"] { --hero-photo: url('/images/session-hourglass.jpg'); --hero-position: center; }
+
+:is(header, main).dayora-hero.dayora-hero {
+  box-sizing: border-box;
+  min-height: 156px;
+  padding: clamp(18px, 3vw, 32px);
+  border-radius: 24px;
+  color: #fff;
+  background: linear-gradient(100deg, #1b1732fa 5%, #251c43e8 43%, #251c4366 100%),
+    var(--hero-photo) var(--hero-position, center) / cover no-repeat, #241b43;
+  animation: dayora-hero-enter 390ms ease-out;
+}
+.dayora-hero.dayora-hero :is(h1, h1 em, .eyebrow, .feature-context, .subtitle, .notes-subtitle, .status, a, .summary strong, .summary span, .day-summary strong, .day-summary span) {
+  color: #f7f4ff;
+}
+.dayora-hero.dayora-hero .day-summary {
+  background: #211934c9;
+  border-color: #fff5;
+}
+.dayora-reveal { animation: dayora-content-enter 320ms ease-out; }
+@keyframes dayora-hero-enter {
+  from { opacity: .6; transform: translateY(7px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes dayora-content-enter {
+  from { opacity: .65; }
+  to { opacity: 1; }
+}
+@media (max-width: 650px) {
+  :is(header, main).dayora-hero.dayora-hero {
+    min-height: 120px;
+    background-image: linear-gradient(100deg, #1b1732f5, #251c43bf), var(--hero-photo);
+  }
+  main.session-status.dayora-hero { margin-inline: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(header, main).dayora-hero.dayora-hero, .dayora-reveal { animation: none; }
+}

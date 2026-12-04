@@ -37,6 +37,19 @@ describe('TaskStore',()=>{
     expect(store.tasks()).toEqual([]);
     expect(store.status()).toContain('could not');
   });
+  it('sends the project on the create request without a separate assignment', async () => {
+    const created = { ...task('created'), workspaceId: 'workspace', projectId: 'project' };
+    const createTask = vi.fn(() => of(created));
+    const store = TestBed.runInInjectionContext(() => new TaskStore(
+      { createTask } as unknown as Api, { owner: signal('user') } as unknown as LocalStore,
+      { invalidated: new Subject<never>() } as unknown as InvalidationService,
+    ));
+    await store.create('Draft agenda', 'workspace', 'project');
+    expect(createTask).toHaveBeenCalledWith({
+      title: 'Draft agenda', workspaceId: 'workspace', projectId: 'project', priority: 'NONE',
+    });
+    expect(store.tasks()).toEqual([created]);
+  });
   it.each([400,401,403,409,500])('preserves the list on HTTP %i',async(status)=>{
     const api={online:signal(true),tasks:()=>of({content:[task('existing')],totalElements:1}),createTask:()=>throwError(()=>({status}))} as unknown as Api;
     const store=TestBed.runInInjectionContext(()=>new TaskStore(api,{owner:signal('user')} as unknown as LocalStore,{invalidated:new Subject<never>()} as unknown as InvalidationService));

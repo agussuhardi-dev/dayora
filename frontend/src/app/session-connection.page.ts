@@ -4,7 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 
 @Component({
   imports:[RouterLink,MatButtonModule],
-  template:`<main class="session-status">
+  template:`<main class="session-status dayora-hero" data-hero="morning">
     <h1>Dayora is temporarily unavailable</h1>
     <p>We couldn't check your session. Try again when your connection is back.</p>
     <a mat-flat-button [routerLink]="returnTo">Try again</a>

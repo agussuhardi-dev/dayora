@@ -18,6 +18,9 @@ export interface ActivityItem {
   startedAt:string; endedAt:string|null; time:ActivityTime;
 }
 export interface ActivityTimeline { items:ActivityItem[]; nextCursor:string|null }
+export interface ActivityTimerContext {
+  context:'FOCUS'|'HABIT'; id:string; workspaceId:string|null; from:string; to:string;
+}
 export interface RuleInput extends ActivityTarget {
   deviceId:string|null; mode:RuleMode; enabled:boolean; until?:string;
   schedule?:{timezone:string; startsAt:string; endsAt:string; weekdays:number[]};
@@ -36,6 +39,9 @@ export class ActivityApi {
   timeline(query:ActivityQuery,after?:string){
     return this.http.get<ActivityTimeline>(this.root+'/timeline',{params:{...query,size:25,...(after?{after}:{})}});
   }
+  contexts(query:Pick<ActivityQuery,'from'|'to'>){
+    return this.http.get<ActivityTimerContext[]>(this.root+'/contexts',{params:query});
+  }
   rules(){return this.http.get<ActivityRule[]>(this.root+'/rules');}
   saveRule(value:RuleInput, previous?:ActivityRule){
     return previous
@@ -44,6 +50,11 @@ export class ActivityApi {
   }
   deleteRule(rule:ActivityRule){
     return this.http.delete<void>(this.root+'/rules/'+encodeURIComponent(rule.id),{params:{baseRevision:rule.revision}});
+  }
+  setDailyLimit(device:string, app:string, minutes:number|null, timezone:string){
+    const path=`${this.root}/devices/${encodeURIComponent(device)}/daily-limits/${encodeURIComponent(app)}`;
+    return minutes===null ? this.http.delete<void>(path)
+      : this.http.put<void>(path,{limitSeconds:minutes*60,timezone});
   }
   exclusions(){return this.http.get<ActivityTarget[]>(this.root+'/exclusions');}
   addExclusion(value:ActivityTarget){return this.http.post<ActivityTarget>(this.root+'/exclusions',value);}

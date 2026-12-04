@@ -233,11 +233,13 @@ internal class ActivityUsage(private val repository: Repository) {
     private fun excluded(owner: String, app: String) = cachedPolicy(owner).optJSONArray("exclusions")?.records()
         ?.any { it.optString("targetType")=="APP" && it.optString("target").equals(app,true) } == true
 
-    suspend fun logBlocked(app: String) = mutex.withLock {
+    suspend fun logBlocked(app: String, feature: BlockableFeature? = null) = mutex.withLock {
         val owner = repository.owner
         if(!repository.authenticated.value || !tracking(owner) || excluded(owner,app))return@withLock
         val event = JSONObject().put("id",UUID.randomUUID().toString()).put("kind","BLOCKED")
-            .put("targetType","APP").put("target",app).put("startedAt",Instant.now().toString())
+            .put("targetType",if(feature==null)"APP" else "FEATURE").put("target",feature?.target?:app)
+            .put("startedAt",Instant.now().toString())
+        if(feature!=null)event.put("application",app)
         repository.db.store().put(Record(owner,RECORDS,event.getString("id"),event.toString(),syncing(owner)))
         changes.update { it+1 }
     }
@@ -306,7 +308,7 @@ internal class ActivityUsage(private val repository: Repository) {
     }
 }
 
-private suspend fun usageEvents(context: Context, from: Long, to: Long): List<UsageSignal>? = withContext(Dispatchers.IO) {
+internal suspend fun usageEvents(context: Context, from: Long, to: Long): List<UsageSignal>? = withContext(Dispatchers.IO) {
     val manager=context.getSystemService(UsageStatsManager::class.java)
     val stream=manager.queryEvents(from,to) ?: return@withContext null
     buildList {

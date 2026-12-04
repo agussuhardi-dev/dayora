@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { Api, Project } from '../api';
 import { WorkspaceProjects } from './workspace-projects.component';
@@ -13,7 +14,7 @@ describe('WorkspaceProjects', () => {
       projects:vi.fn((id:string)=>id==='w1' ? first : of([project])),
       updateProject:vi.fn(()=>of({...project,name:'Renamed',revision:4})),
     };
-    TestBed.configureTestingModule({imports:[WorkspaceProjects],providers:[{provide:Api,useValue:api}]});
+    TestBed.configureTestingModule({imports:[WorkspaceProjects],providers:[provideRouter([]),{provide:Api,useValue:api}]});
     const fixture = TestBed.createComponent(WorkspaceProjects);
     fixture.componentRef.setInput('workspaceId','w1');
     fixture.detectChanges();
@@ -26,6 +27,8 @@ describe('WorkspaceProjects', () => {
     first.complete();
     await fixture.whenStable();
     expect(fixture.componentInstance.projects()).toEqual([project]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[aria-label="Add task to Current project"]').getAttribute('href')).toBe('/tasks?project=p2');
     fixture.componentInstance.startEdit(project);
     fixture.componentInstance.name='Renamed';
     await fixture.componentInstance.save();

@@ -1,7 +1,5 @@
 package app.dayora.android
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
@@ -222,7 +220,7 @@ internal fun ActivityScreen(r: Repository) {
                 val time=if(tab==0)duration(row) else row.optJSONObject("time")?.optLong("totalMillis")?:0
                 val icon=when(kind){"BLOCKED"->Icons.Filled.Block;"STATE"->Icons.Filled.Lock;else->Icons.Filled.Apps}
                 Card(Modifier.fillMaxWidth()){
-                    ListItem(headlineContent={Text(apps[id]?.label?:id)},
+                    ListItem(headlineContent={Text(BlockableFeature.fromTarget(id)?.label?:apps[id]?.label?:id)},
                         supportingContent={Text(stamp)},
                         leadingContent={Icon(icon,null)},
                         trailingContent={Text(if(kind=="BLOCKED")"Blocked" else if(kind=="STATE")"Device state" else activityDuration(time))})
@@ -240,23 +238,27 @@ internal fun ActivityScreen(r: Repository) {
             item{
                 GlassCard(Modifier.fillMaxWidth()){
                     Text("App blocking",style=MaterialTheme.typography.titleLarge)
-                    if(!FocusBlockerService.enabled(r.context)) TextButton({
-                        r.context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }){Text("Enable the Dayora blocker")}
-                    if(!permission)Text("Usage Access is required for usage limits.")
                     FilledTonalButton({editing=JSONObject()}){Icon(Icons.Filled.Add,null);Text("Add app rule")}
+                    FilledTonalButton({editing=JSONObject().put("targetType","FEATURE")}){
+                        Icon(Icons.Filled.Add,null);Text("Add feature rule")
+                    }
+                    HorizontalDivider()
+                    BlockingPermissionSettings(r)
                 }
             }
             items(rules,key={it.getString("id")}){ rule ->
                 val id=rule.field("target")
+                val feature=BlockableFeature.fromTarget(id)
+                val editable=rule.field("targetType")=="APP" ||
+                    (feature!=null && rule.field("mode") in listOf("BLOCK_NOW","SCHEDULE","FOCUS"))
                 Card(Modifier.fillMaxWidth()){
-                    ListItem(headlineContent={Text(apps[id]?.label?:id)},
+                    ListItem(headlineContent={Text(feature?.label?:apps[id]?.label?:id)},
                         supportingContent={Text((blockModes.find { it.first==rule.field("mode") }?.second?:rule.field("mode"))+
-                            if(rule.field("targetType")!="APP") " · Requires a compatible client" else if(rule.optBoolean("enabled"))" · Enabled" else " · Disabled")},
+                            if(!editable) " · Requires a compatible client" else if(rule.optBoolean("enabled"))" · Enabled" else " · Disabled")},
                         leadingContent={Icon(Icons.Filled.Block,null)},
                         trailingContent={
                             Row {
-                                if(rule.field("targetType")=="APP")IconButton({editing=rule}){Icon(Icons.Filled.Edit,"Edit rule")}
+                                if(editable)IconButton({editing=rule}){Icon(Icons.Filled.Edit,"Edit rule")}
                                 IconButton({removing=rule}){Icon(Icons.Filled.DeleteOutline,"Delete rule")}
                             }
                         })
@@ -361,6 +363,8 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
 @Composable private fun ActivityRuleEditor(r:Repository,rule:JSONObject,close:()->Unit){
     val action=rememberPageAction()
     val existing=rule.has("id")
+    val featureRule=rule.field("targetType")=="FEATURE"
+    val ruleLabel=if(featureRule)"feature" else "app"
     val schedule=rule.optJSONObject("schedule")
     val apps=remember{r.installedApps()}
     var target by rememberSaveable { mutableStateOf(rule.field("target")) }
@@ -376,14 +380,26 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
         ends.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))&&starts!=ends&&selected.isNotEmpty()
     val limit=mode in listOf("DAILY_LIMIT","SESSION_LIMIT")
     val valid=target.isNotBlank()&&(mode!="SCHEDULE"||scheduleValid)&&(!limit||minutes.toIntOrNull() in 1..1440)
-    FeatureSheet(if(existing)"Edit app rule" else "Add app rule",action,close){
-        if(target.isNotBlank()) Text("App · ${apps.firstOrNull { it.packageName==target }?.label?:target}")
-        OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Find an installed app")},singleLine=true)
-        val matches=apps.filter { it.label.contains(search,true)||it.packageName.contains(search,true) }.take(6)
-        matches.forEach { app -> FilterChip(target==app.packageName,{target=app.packageName},{Text(app.label)}) }
-        if(matches.isEmpty())Text("No matching apps.")
+    FeatureSheet(if(existing)"Edit $ruleLabel rule" else "Add $ruleLabel rule",action,close){
+        if(featureRule){
+            Text("Choose what to block", style=MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                BlockableFeature.entries.forEach { feature ->
+                    FilterChip(target==feature.target,{target=feature.target},{Text(feature.label)})
+                }
+            }
+            Text("Feature detection depends on the app version and whether Accessibility exposes its interface.",
+                style=MaterialTheme.typography.bodySmall)
+        }else{
+            if(target.isNotBlank()) Text("App · ${apps.firstOrNull { it.packageName==target }?.label?:target}")
+            OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Find an installed app")},singleLine=true)
+            val matches=apps.filter { it.label.contains(search,true)||it.packageName.contains(search,true) }.take(6)
+            matches.forEach { app -> FilterChip(target==app.packageName,{target=app.packageName},{Text(app.label)}) }
+            if(matches.isEmpty())Text("No matching apps.")
+        }
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            blockModes.forEach { (value,label)->FilterChip(mode==value,{mode=value},{Text(label)}) }
+            blockModes.filter { !featureRule||it.first in listOf("BLOCK_NOW","SCHEDULE","FOCUS") }
+                .forEach { (value,label)->FilterChip(mode==value,{mode=value},{Text(label)}) }
         }
         if(mode=="SCHEDULE"){
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -401,7 +417,8 @@ private fun DailyAppLimitEditor(app: InstalledApp, current: Int?, accountLimit: 
         LabelSwitch("Enabled","Apply on supported devices.",enabled,!action.busy){enabled=it}
         Button({action.run{
             val zone=ZoneId.systemDefault().id
-            val value=JSONObject().put("targetType","APP").put("target",target).put("mode",mode).put("enabled",enabled)
+            val value=JSONObject().put("targetType",if(featureRule)"FEATURE" else "APP")
+                .put("target",target).put("mode",mode).put("enabled",enabled)
             if(existing&&!rule.isNull("deviceId"))value.put("deviceId",rule.getString("deviceId"))
             if(mode=="BLOCK_NOW"&&rule.field("until").isNotBlank())value.put("until",rule.getString("until"))
             if(mode=="SCHEDULE")value.put("schedule",JSONObject().put("timezone",schedule?.field("timezone")?:zone)

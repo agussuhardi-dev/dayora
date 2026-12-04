@@ -20,7 +20,7 @@ describe('ActivityPage',()=>{
       report:vi.fn(()=>of(report)),timeline:vi.fn()
         .mockReturnValueOnce(of({items:[row],nextCursor:'second'}))
         .mockReturnValueOnce(of({items:[{...row,id:'event-two',target:'com.sample.notes'}],nextCursor:null})),
-      rules:vi.fn(()=>of([])),exclusions:vi.fn(()=>of([])),saveRule:vi.fn(()=>of({}))
+      rules:vi.fn(()=>of([])),exclusions:vi.fn(()=>of([])),saveRule:vi.fn(()=>of({})),setDailyLimit:vi.fn(()=>of(undefined))
     };
     TestBed.configureTestingModule({imports:[ActivityPage],providers:[{provide:ActivityApi,useValue:api}]});
     const fixture=TestBed.createComponent(ActivityPage);
@@ -30,6 +30,8 @@ describe('ActivityPage',()=>{
     expect(fixture.nativeElement.textContent).toContain('1m 20s');
     expect(fixture.nativeElement.textContent).toContain('Demo phone');
     expect(fixture.componentInstance.topTargets().map(target=>target.key)).toEqual(['example.com','com.sample.reader']);
+    expect(fixture.nativeElement.textContent).toContain('80%');
+    expect(fixture.nativeElement.textContent).toContain('20%');
     await fixture.componentInstance.loadMore();
     fixture.detectChanges();
     expect(api.timeline).toHaveBeenLastCalledWith(expect.objectContaining({from:expect.any(String)}),'second');
@@ -42,5 +44,16 @@ describe('ActivityPage',()=>{
     expect(api.saveRule).toHaveBeenCalledWith(expect.objectContaining({
       target:'com.sample.reader',mode:'DAILY_LIMIT',limitSeconds:900
     }),undefined);
+
+    await fixture.whenStable();
+    page.limitDevice='phone';
+    page.limitApp='com.sample.reader';
+    page.limitMinutes=30;
+    page.saveDailyLimit();
+    expect(api.setDailyLimit).toHaveBeenLastCalledWith('phone','com.sample.reader',30,expect.any(String));
+    await fixture.whenStable();
+    page.limitMinutes=null;
+    page.saveDailyLimit();
+    expect(api.setDailyLimit).toHaveBeenLastCalledWith('phone','com.sample.reader',null,expect.any(String));
   });
 });

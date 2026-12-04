@@ -13,12 +13,12 @@ import { SessionLogoutService } from '../session-logout.service';
   imports: [FormsModule, MatButtonModule, MatIconModule, SignedInDevicesComponent],
   template: `
     <main class="settings-page">
-      <header class="heading">
+      <header class="heading dayora-hero" data-hero="desk">
         <h1>Settings</h1>
       </header>
 
       <form (ngSubmit)="save()">
-        <div class="cards">
+        <div class="cards dayora-reveal">
           @for (field of fields; track field.key) {
             <section class="duration surface" [class.focus-card]="field.key === 'focus'">
               <div class="card-top">
@@ -35,7 +35,7 @@ import { SessionLogoutService } from '../session-logout.service';
           }
         </div>
 
-        <div class="options-grid">
+        <div class="options-grid dayora-reveal">
           <section class="option-card surface">
             <div class="option-header">
               <span class="icon-tile"><mat-icon aria-hidden="true">volume_up</mat-icon></span>

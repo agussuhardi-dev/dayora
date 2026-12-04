@@ -3,6 +3,7 @@ package app.dayora.habit;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.security.Principal;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +17,7 @@ public class HabitCounterController {
   public HabitCounterController(HabitCounter counter) { this.counter = counter; }
 
   record Start(@NotNull UUID habitId) {}
+  record DetectedSleep(@NotNull Instant startedAt, @NotNull Instant endedAt) {}
 
   @GetMapping
   ResponseEntity<HabitCounter.Status> status(Principal principal) {
@@ -25,6 +27,12 @@ public class HabitCounterController {
   @PostMapping
   HabitCounter.Entry start(@Valid @RequestBody Start input, Principal principal) {
     return counter.start(owner(principal), input.habitId());
+  }
+
+  @PostMapping("/detected-sleep")
+  @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+  void recordDetectedSleep(@Valid @RequestBody DetectedSleep input, Principal principal) {
+    counter.recordDetectedSleep(owner(principal), input.startedAt(), input.endedAt());
   }
 
   @PostMapping("/{id}/finish")

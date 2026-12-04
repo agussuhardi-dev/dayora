@@ -1,50 +1,28 @@
-import { Component, effect, input, signal, untracked } from '@angular/core';
+import { Component, effect, ElementRef, input, signal, TemplateRef, untracked, viewChild, ViewContainerRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom, Observable } from 'rxjs';
 import { Api, Project } from '../api';
 
 @Component({
   selector:'app-workspace-projects',
-  imports:[FormsModule,MatButtonModule,MatFormFieldModule,MatInputModule],
-  template:`
-    <section class="projects-panel glass-surface" aria-label="Workspace projects">
-      <h2>Projects</h2>
-      <form class="dayora-form-row" (ngSubmit)="save()">
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Project name</mat-label>
-          <input matInput name="projectName" [(ngModel)]="name" maxlength="160" required [disabled]="!canWrite()">
-        </mat-form-field>
-        <button mat-flat-button [disabled]="!canWrite() || !name.trim()">{{editing() ? 'Save project' : 'Add project'}}</button>
-        @if(editing()){<button mat-button type="button" (click)="reset()" [disabled]="busy()">Cancel</button>}
-      </form>
-      @if(error()){<p role="alert">{{error()}} <button mat-button type="button" (click)="load()" [disabled]="busy() || loading()">Retry</button></p>}
-      @if(loading()){<p role="status">Loading projects…</p>}
-      <ul>
-        @for(project of projects();track project.id){
-          <li>
-            <div><strong>{{project.name}}</strong><p>{{project.completedTasks}} / {{project.totalTasks}} tasks complete{{project.archived ? ' · Archived' : ''}}</p></div>
-            <div class="project-actions">
-              <button mat-button type="button" (click)="startEdit(project)" [disabled]="!canWrite()">Edit</button>
-              <button mat-button type="button" (click)="toggleArchive(project)" [disabled]="!canWrite()">{{project.archived ? 'Restore' : 'Archive'}}</button>
-              <button mat-button type="button" (click)="remove(project)" [disabled]="!canWrite()">Delete</button>
-            </div>
-          </li>
-        } @empty { @if(!loading() && !error()){<li>No projects in this workspace.</li>} }
-      </ul>
-    </section>
-  `,
-  styles:[`
-    .projects-panel{margin-top:20px;padding:clamp(14px,3vw,24px);border-radius:20px}
-    h2{margin-top:0}ul{list-style:none;padding:0;margin:0}
-    li{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 0;border-top:1px solid var(--dayora-border);overflow-wrap:anywhere}
-    p{margin:4px 0;color:var(--dayora-muted)}.project-actions{display:flex;flex-wrap:wrap;gap:4px}
-  `]
+  imports: [
+    FormsModule, MatButtonModule, MatCardModule, MatDialogModule, MatFormFieldModule, MatIconModule,
+    MatInputModule, MatProgressBarModule, RouterLink,
+  ],
+  templateUrl: './workspace-projects.component.html',
+  styleUrl: './workspace-projects.component.scss',
 })
 export class WorkspaceProjects {
   workspaceId=input.required<string>();
+  showTitle=input(true);
   projects=signal<Project[]>([]);
   editing=signal<Project|null>(null);
   loading=signal(false);
@@ -52,8 +30,9 @@ export class WorkspaceProjects {
   error=signal('');
   name='';
   private request=0;
+  private readonly projectName = viewChild<ElementRef<HTMLInputElement>>('projectName');
 
-  constructor(private api:Api){
+  constructor(readonly api:Api, private dialog:MatDialog, private viewContainer:ViewContainerRef){
     effect(()=>{
       this.workspaceId();
       this.api.online();
@@ -92,7 +71,11 @@ export class WorkspaceProjects {
 
   reset(){this.editing.set(null);this.name='';}
   startEdit(project:Project){
-    if(this.canWrite()&&project.workspaceId===this.workspaceId()){this.name=project.name;this.editing.set(project);}
+    if(this.canWrite()&&project.workspaceId===this.workspaceId()){
+      this.name=project.name;
+      this.editing.set(project);
+      this.projectName()?.nativeElement.focus();
+    }
   }
   async save(){
     const name=this.name.trim(), project=this.editing();
@@ -103,9 +86,17 @@ export class WorkspaceProjects {
     if(project.workspaceId!==this.workspaceId())return;
     await this.mutate(id=>this.api.updateProject(id,{...project,archived:!project.archived}),this.editing()?.id===project.id);
   }
-  async remove(project:Project){
-    if(!this.canWrite()||project.workspaceId!==this.workspaceId()||!confirm(`Delete “${project.name}”? Linked tasks will be kept.`))return;
-    await this.mutate(id=>this.api.deleteProject(id,project),this.editing()?.id===project.id);
+  async remove(project:Project, confirmation:TemplateRef<unknown>){
+    if(!this.canWrite()||project.workspaceId!==this.workspaceId())return;
+    const confirmed=await firstValueFrom(this.dialog.open(confirmation,{
+      data:project,
+      viewContainerRef:this.viewContainer,
+      autoFocus:'first-tabbable',
+      ariaLabel:'Delete project',
+    }).afterClosed());
+    if(confirmed && project.workspaceId===this.workspaceId()){
+      await this.mutate(id=>this.api.deleteProject(id,project),this.editing()?.id===project.id);
+    }
   }
 
   private current(workspace:string,request:number){return workspace===this.workspaceId()&&request===this.request;}

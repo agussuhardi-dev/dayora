@@ -22,6 +22,13 @@ fun Today(r: Repository, navigate: (String) -> Unit) {
         else -> "Good evening"
     }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val runningCounter by r.runningCounter.collectAsState()
+    LaunchedEffect(runningCounter) {
+        when (runningCounter) {
+            "focus" -> tab = 0
+            "habit" -> tab = 1
+        }
+    }
     val counter = workspaceResult(r) { r.getRecord("/api/habit-counter") }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val compact = maxWidth < 360.dp || maxHeight < 610.dp
@@ -31,16 +38,20 @@ fun Today(r: Repository, navigate: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            PhotoHeader(R.drawable.dayora_morning, greeting, LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM"))) {
+            PhotoHeader(R.drawable.dayora_morning, greeting, LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM")), compact = true) {
                 FilledTonalIconButton({ navigate("Sessions") }) { Icon(Icons.Filled.History, "Focus history") }
             }
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Focus") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Habit Counter") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Habit") })
             }
-            if (tab == 0) FocusScreen(r, { navigate("Sessions") }, Modifier.weight(1f),
-                habitCounterRunning = counter.data?.optJSONObject("current") != null)
-            else HabitCounterScreen(r, counter, { navigate("Habits") }, Modifier.weight(1f))
+            key(tab) {
+                Box(Modifier.weight(1f).fillMaxWidth().dayoraEntrance()) {
+                    if (tab == 0) FocusScreen(r, { navigate("Sessions") }, Modifier.fillMaxSize(),
+                        habitCounterRunning = runningCounter == "habit" || counter.data?.optJSONObject("current") != null)
+                    else HabitCounterScreen(r, counter, { navigate("Habits") }, Modifier.fillMaxSize())
+                }
+            }
         }
     }
 }

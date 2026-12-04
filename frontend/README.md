@@ -1,5 +1,7 @@
 # Frontend
 
+The Today session confirmation uses a four-second excerpt and a poster frame from Samer Daboul's hourglass clip. [Source video](https://www.pexels.com/video/close-up-view-of-a-sand-timer-1196530/) · [Pexels license](https://www.pexels.com/license/)
+
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.2.6.
 
 ## Development server
@@ -57,3 +59,9 @@ Angular CLI does not come with an end-to-end testing framework by default. You c
 ## Additional Resources
 
 For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+
+Web page headers also use locally bundled photos from [Adrian Newell](https://www.pexels.com/photo/fog-over-mountains-and-forest-9725979/) and [Angela Roma](https://www.pexels.com/photo/stationery-near-plant-and-cup-7319184/) under the [Pexels license](https://www.pexels.com/license/).
+
+## Emoji Habit
+
+Pemilih emoji memuat katalog lokal saat dibuka. Katalog berisi karakter Unicode Emoji 17.0 dari [Emojibase 17.0.0](https://emojibase.dev/docs/datasets/) dengan kata kunci Inggris dan tambahan kata kunci Indonesia dari [Unicode CLDR 48](https://github.com/unicode-org/cldr/tree/release-48/common/annotations). Lisensi disertakan di `public/emoji`. Tampilan emoji mengikuti font perangkat.

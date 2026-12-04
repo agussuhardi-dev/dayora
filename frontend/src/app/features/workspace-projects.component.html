@@ -1,0 +1,94 @@
+<section class="projects dayora-reveal" aria-label="Workspace projects" [attr.aria-busy]="loading() || busy()">
+  <mat-card class="project-form-card glass-surface" appearance="outlined">
+    <mat-card-content>
+      @if (showTitle()) { <h2>Projects</h2> }
+      <form class="project-form" (ngSubmit)="save()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{ editing() ? 'Rename project' : 'Project name' }}</mat-label>
+          <input #projectName matInput name="projectName" [(ngModel)]="name" maxlength="160"
+            required [disabled]="!canWrite()">
+        </mat-form-field>
+        <div class="form-actions">
+          <button mat-flat-button type="submit" [disabled]="!canWrite() || !name.trim()">
+            <mat-icon>{{ editing() ? 'check' : 'add' }}</mat-icon>
+            {{ editing() ? 'Save project' : 'Add project' }}
+          </button>
+          @if (editing()) {
+            <button mat-button type="button" (click)="reset()" [disabled]="busy()">Cancel</button>
+          }
+        </div>
+      </form>
+    </mat-card-content>
+  </mat-card>
+
+  @if (error()) {
+    <div class="project-notice glass-surface" role="alert">
+      <span>{{ error() }}</span>
+      <button mat-button type="button" (click)="load()" [disabled]="!canWrite()">Reload projects</button>
+    </div>
+  }
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading projects" />
+  } @else if (!api.online()) {
+    <p class="project-notice glass-surface" role="status">Connect to the internet to load projects.</p>
+  } @else if (!workspaceId()) {
+    <p class="project-notice glass-surface" role="status">Select a workspace to see its projects.</p>
+  } @else if (!projects().length && !error()) {
+    <mat-card class="project-empty glass-surface" appearance="outlined">
+      <mat-card-content>
+        <mat-icon aria-hidden="true">folder_open</mat-icon>
+        <h2>No projects yet</h2>
+        <p>Add a project, then assign related tasks from the Tasks page.</p>
+      </mat-card-content>
+    </mat-card>
+  }
+
+  @if (projects().length) {
+    <ul class="project-grid">
+      @for (project of projects(); track project.id) {
+        <li class="dayora-reveal">
+          <mat-card class="project-card glass-surface" appearance="outlined">
+            <mat-card-content>
+              <div class="project-heading">
+                <span class="project-icon"><mat-icon>{{ project.archived ? 'archive' : 'folder_open' }}</mat-icon></span>
+                <div>
+                  <h3>{{ project.name }}</h3>
+                  @if (project.archived) { <span class="archive-label">Archived</span> }
+                </div>
+              </div>
+              <div class="project-progress">
+                <span>{{ project.completedTasks }} of {{ project.totalTasks }} tasks complete</span>
+                <mat-progress-bar mode="determinate"
+                  [value]="project.totalTasks ? 100 * project.completedTasks / project.totalTasks : 0"
+                  [attr.aria-label]="'Task completion for ' + project.name" />
+              </div>
+            </mat-card-content>
+            <mat-card-actions>
+              @if (!project.archived) {
+                <a mat-button routerLink="/tasks" [queryParams]="{project: project.id}"
+                  [attr.aria-label]="'Add task to ' + project.name">Add task</a>
+              }
+              <button mat-button type="button" (click)="startEdit(project)" [disabled]="!canWrite()"
+                [attr.aria-label]="'Edit ' + project.name">Edit</button>
+              <button mat-button type="button" (click)="toggleArchive(project)" [disabled]="!canWrite()"
+                [attr.aria-label]="(project.archived ? 'Restore ' : 'Archive ') + project.name">
+                {{ project.archived ? 'Restore' : 'Archive' }}
+              </button>
+              <button class="project-delete" mat-button type="button" (click)="remove(project, deleteConfirmation)"
+                [disabled]="!canWrite()" [attr.aria-label]="'Delete ' + project.name">Delete</button>
+            </mat-card-actions>
+          </mat-card>
+        </li>
+      }
+    </ul>
+  }
+</section>
+
+<ng-template #deleteConfirmation let-project>
+  <h2 mat-dialog-title>Delete project?</h2>
+  <mat-dialog-content>“{{ project.name }}” will be deleted. Linked tasks will be kept.</mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button mat-dialog-close type="button">Cancel</button>
+    <button class="project-delete" mat-button [mat-dialog-close]="true" type="button">Delete project</button>
+  </mat-dialog-actions>
+</ng-template>

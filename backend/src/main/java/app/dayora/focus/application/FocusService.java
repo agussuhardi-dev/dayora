@@ -18,7 +18,11 @@ public class FocusService {
   private final FocusRepository repository;
   private final app.dayora.push.AccountEvents events;
   private final app.dayora.workspace.WorkspaceService workspaces;
-  public FocusService(FocusRepository repository, app.dayora.push.AccountEvents events, app.dayora.workspace.WorkspaceService workspaces) { this.repository = repository; this.events=events; this.workspaces=workspaces; }
+  private final app.dayora.task.application.TaskService tasks;
+  public FocusService(FocusRepository repository, app.dayora.push.AccountEvents events, app.dayora.workspace.WorkspaceService workspaces,
+                      app.dayora.task.application.TaskService tasks) {
+    this.repository = repository; this.events=events; this.workspaces=workspaces; this.tasks=tasks;
+  }
   private FocusSession save(FocusSession session) {
     var saved=repository.save(session);
     events.invalidate(saved.ownerId(), true, saved.mode()==FocusSession.Mode.POMODORO?saved:null);
@@ -54,6 +58,7 @@ public class FocusService {
     if (cycleCount < 1 || cycleCount > 12) throw new IllegalArgumentException("Cycles must be 1–12");
     if (focusMinutes < 1 || focusMinutes > 1440 || shortBreakMinutes < 1 || shortBreakMinutes > 1440 || longBreakMinutes < 1 || longBreakMinutes > 1440) throw new IllegalArgumentException("Pomodoro durations must be 1–1440 minutes");
     if (repository.habitCounterRunning(owner) || current(owner).isPresent()) throw new FocusSession.Conflict();
+    if (task != null) tasks.startForFocus(owner, task);
     long seconds = mode == FocusSession.Mode.POMODORO ? focusMinutes * 60L : duration == null ? 86400 : duration;
     return save(FocusSession.start(owner, workspace, task, habit, mode == null ? FocusSession.Mode.NORMAL : mode, seconds, focusMinutes, shortBreakMinutes, longBreakMinutes, cycleCount, Instant.now()));
   }

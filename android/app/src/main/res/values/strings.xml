@@ -1,1 +1,1 @@
-<resources><string name="app_name">dayora.</string><string name="accessibility_description">Identifies the app in use by package name to enforce your blocking rules. Dayora does not read or record screen contents.</string></resources>
+<resources><string name="app_name">dayora.</string><string name="accessibility_description">Dayora uses the foreground app package and, for supported feature rules, checks interface identifiers on the device. Dayora does not read screen text or take screenshots.</string></resources>

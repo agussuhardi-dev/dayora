@@ -1,0 +1,238 @@
+<section class="workspace-feature">
+  <header class="feature-heading dayora-hero" data-hero="morning">
+    <h1>Habits</h1>
+    <div class="habit-header-actions">
+      <button mat-stroked-button type="button" (click)="openTemplates(templateTable, editor)" [disabled]="!canChange()">Templates</button>
+      <button mat-flat-button type="button" (click)="openEditor(editor)" [disabled]="!canChange()">
+        <mat-icon>add</mat-icon>Add habit
+      </button>
+    </div>
+  </header>
+
+  @if (!workspace.accountId()) { <p role="status">Sign in to manage habits.</p> }
+  @if (!api.online()) { <p role="status">Offline. Connect to change habits.</p> }
+  @if (loading() || message()) { <p role="status">{{ loading() ? 'Loading habits…' : message() }}</p> }
+  @if (error() && !editorOpen()) {
+    <p role="alert">{{ error() }} <button mat-button type="button" (click)="load()">Refresh</button></p>
+  }
+
+  <section class="feature-panel habits-list dayora-reveal" aria-label="Habit list">
+    <div class="list-bar">
+      @if (ready()) {
+        @let progress = scheduledProgress();
+        @if (progress.total) {
+          <div class="scheduled-progress">
+            <span><strong>{{ progress.done }} of {{ progress.total }}</strong> scheduled habits reached</span>
+            <mat-progress-bar mode="determinate" [value]="100 * progress.done / progress.total" aria-label="Scheduled habits reached" />
+          </div>
+        } @else {
+          <span class="muted">No habits scheduled</span>
+        }
+      }
+      @if (hasArchived()) {
+        <mat-checkbox [checked]="showArchived()" (change)="showArchived.set($event.checked)">Show archived</mat-checkbox>
+      }
+    </div>
+
+    <ul>
+      @for (habit of visibleHabits(); track habit.id) {
+        <li class="habit-row" [style.--habit-color]="habit.color || 'var(--dayora-primary)'">
+          <button mat-button class="habit-main" type="button" (click)="openDetails(habit, habitDetails)">
+            <span class="habit-main-content">
+              <span class="habit-icon" aria-hidden="true">
+                @if (habit.emoji) { {{ habit.emoji }} } @else { <mat-icon>repeat</mat-icon> }
+              </span>
+              <span class="habit-copy">
+                <strong>{{ habit.name }}</strong>
+                <span class="muted">{{ habit.archived ? 'Archived' : schedule(habit) }}</span>
+              </span>
+            </span>
+          </button>
+          @if (ready() && !habit.archived) {
+            <span class="habit-time">
+              {{ formatDuration(tracked()[habit.id] ?? 0) }}
+              @if (habit.dailyTargetMinutes && scheduled(habit)) { <span class="muted"> / {{ habit.dailyTargetMinutes }} min</span> }
+            </span>
+          }
+          <button mat-icon-button class="habit-menu" type="button" [matMenuTriggerFor]="actions" [attr.aria-label]="'Manage ' + habit.name">
+            <mat-icon>more_vert</mat-icon>
+          </button>
+          <mat-menu #actions="matMenu">
+            @if (!habit.archived) {
+              <a mat-menu-item routerLink="/today" [queryParams]="{ tab: 'habits', habit: habit.id }">
+                <mat-icon>timer</mat-icon>Open counter
+              </a>
+            }
+            <button mat-menu-item type="button" (click)="openDetails(habit, habitDetails)">
+              <mat-icon>tune</mat-icon>Goal, reminder and history
+            </button>
+            <button mat-menu-item type="button" (click)="openEditor(editor, habit)" [disabled]="!canChange()">
+              <mat-icon>edit</mat-icon>Edit habit
+            </button>
+            <button mat-menu-item type="button" (click)="archive(habit)" [disabled]="!canChange() || habit.archived">
+              <mat-icon>archive</mat-icon>Archive habit
+            </button>
+            <button mat-menu-item type="button" (click)="remove(habit)" [disabled]="!canChange()">
+              <mat-icon>delete_outline</mat-icon>Delete habit
+            </button>
+          </mat-menu>
+        </li>
+      } @empty {
+        @if (!loading() && workspace.accountId()) {
+          <li class="feature-empty">
+            <mat-icon aria-hidden="true">repeat</mat-icon>
+            <p>{{ hasArchived() ? 'No active habits.' : 'Add a habit to start tracking your time.' }}</p>
+          </li>
+        }
+      }
+    </ul>
+  </section>
+</section>
+
+<ng-template #editor>
+  <form (ngSubmit)="save()">
+    <h2 mat-dialog-title>{{ editing ? 'Edit habit' : 'Add habit' }}</h2>
+    <mat-dialog-content class="habit-form">
+      <div class="name-row">
+        <button mat-stroked-button class="emoji-trigger" type="button" (click)="chooseEmoji()"
+          [disabled]="!canChange()" [attr.aria-label]="emoji() ? 'Change emoji' : 'Choose emoji'">
+          @if (emoji()) { <span aria-hidden="true">{{ emoji() }}</span> }
+          @else { <mat-icon aria-hidden="true">emoji_emotions</mat-icon> }
+        </button>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Habit name</mat-label>
+          <input matInput cdkFocusInitial name="name" [(ngModel)]="name" placeholder="e.g. Read"
+            required maxlength="200" [disabled]="!canChange()">
+        </mat-form-field>
+      </div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Repeat</mat-label>
+        <mat-select name="frequency" [(ngModel)]="frequency" [disabled]="!canChange()">
+          <mat-option value="DAILY">Every day</mat-option>
+          <mat-option value="WEEKLY">Selected weekdays</mat-option>
+        </mat-select>
+      </mat-form-field>
+      @if (frequency === 'WEEKLY') {
+        <fieldset class="weekdays">
+          <legend>Repeat on · {{ weekdays.length }} selected</legend>
+          @for (day of days; track day) {
+            <button mat-stroked-button type="button" [attr.aria-label]="day"
+              [attr.aria-pressed]="weekdays.includes($index + 1)" [disabled]="!canChange()"
+              (click)="selectDay($index + 1, !weekdays.includes($index + 1))">{{ day.slice(0, 3) }}</button>
+          }
+          <div class="weekday-shortcuts">
+            <button mat-button type="button" (click)="weekdays = [1,2,3,4,5]" [disabled]="!canChange()">Weekdays</button>
+            <button mat-button type="button" (click)="weekdays = [6,7]" [disabled]="!canChange()">Weekend</button>
+          </div>
+        </fieldset>
+      }
+      <div class="form-options">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Daily goal (minutes)</mat-label>
+          <input matInput type="number" name="dailyTargetMinutes" [(ngModel)]="dailyTargetMinutes"
+            min="1" max="1440" step="1" [disabled]="!canChange()">
+          <mat-hint>Optional</mat-hint>
+        </mat-form-field>
+        <label class="habit-color">Color <input type="color" name="color" [(ngModel)]="color" [disabled]="!canChange()"></label>
+      </div>
+      @if (error()) {
+        <div class="editor-error" role="alert">
+          {{ error() }}
+          @if (!ready() && api.online()) { <button mat-button type="button" (click)="load()">Refresh</button> }
+        </div>
+      }
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button type="button" (click)="closeEditor()" [disabled]="busy()">Cancel</button>
+      <button mat-flat-button type="submit"
+        [disabled]="!canChange() || !name.trim() || (frequency === 'WEEKLY' && !weekdays.length)">
+        {{ editing ? 'Save changes' : 'Add habit' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</ng-template>
+
+<ng-template #templateTable>
+  <h2 mat-dialog-title>Habit templates</h2>
+  <mat-dialog-content>
+    <div class="template-filters">
+      <mat-form-field appearance="outline">
+        <mat-label>Search templates</mat-label>
+        <input matInput [ngModel]="templateQuery()" (ngModelChange)="templateQuery.set($event)" placeholder="Walk, makan, game">
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Category</mat-label>
+        <mat-select [value]="templateCategory()" (selectionChange)="templateCategory.set($event.value)">
+          <mat-option value="">All categories</mat-option>
+          @for (category of templateCategories(); track category) {
+            <mat-option [value]="category">{{ category }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+    @if (templatesLoading()) {
+      <mat-progress-bar mode="indeterminate" aria-label="Loading habit templates" />
+    } @else if (templatesError()) {
+      <p role="alert">Could not load habit templates.</p>
+      <button mat-button type="button" (click)="loadTemplates()">Retry</button>
+    } @else if (!visibleTemplates().length) {
+      <p>No matching habit templates.</p>
+    } @else {
+    <table class="habit-templates" aria-label="Habit templates">
+      <thead><tr><th scope="col">Habit</th><th scope="col">Repeat</th><th scope="col">Daily goal</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+      <tbody>
+        @for (template of visibleTemplates(); track template.code) {
+          <tr>
+            <th scope="row">
+              <span aria-hidden="true">{{ template.emoji }} </span>{{ template.name }}
+              @if (template.nameId !== template.name) { <small class="template-local-name">{{ template.nameId }}</small> }
+            </th>
+            <td>{{ templateSchedule(template) }}</td>
+            <td>{{ template.dailyTargetMinutes === null ? '—' : template.dailyTargetMinutes + ' min' }}</td>
+            <td><button mat-button type="button" [mat-dialog-close]="template" [aria-label]="'Use ' + template.name + ' template'">Use</button></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions align="end"><button mat-button type="button" mat-dialog-close>Close</button></mat-dialog-actions>
+</ng-template>
+
+<ng-template #habitDetails let-habit>
+  <h2 mat-dialog-title>{{ habit.name }}</h2>
+  <mat-dialog-content class="habit-details">
+    <p class="muted">
+      {{ habit.archived ? 'Archived' : schedule(habit) }}
+      @if (!habit.archived) {
+        · {{ completed(habit) ? 'Activity recorded' : scheduled(habit) ? 'Scheduled' : 'Off schedule' }}
+      }
+      @if (details()[habit.id]?.streak; as streak) { · {{ streak }} in a row }
+    </p>
+    @if (ready() && !habit.archived && habit.dailyTargetMinutes && scheduled(habit)) {
+      <p>{{ formatDuration(tracked()[habit.id] ?? 0) }} / {{ habit.dailyTargetMinutes }} min daily goal</p>
+      <mat-progress-bar mode="determinate" [value]="dailyPercentage(habit)" [attr.aria-label]="habit.name + ' daily goal progress'" />
+    }
+    @if (details()[habit.id]; as detail) {
+      <details class="habit-history">
+        <summary>Activity history · {{ detail.logs.length }}</summary>
+        <ul>
+          @for (log of detail.logs; track log.date) {
+            <li><time [attr.datetime]="log.date">{{ log.date }}</time></li>
+          } @empty {
+            <li>No activity from {{ fromDate() }} to {{ date }}.</li>
+          }
+        </ul>
+      </details>
+    }
+    <app-habit-preferences [habit]="habit" [week]="date" [checkIns]="details()[habit.id]?.logs?.length ?? 0" />
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button type="button" mat-dialog-close>Close</button>
+    @if (!habit.archived) {
+      <a mat-stroked-button mat-dialog-close routerLink="/today" [queryParams]="{ tab: 'habits', habit: habit.id }">
+        <mat-icon>timer</mat-icon>Open counter
+      </a>
+    }
+  </mat-dialog-actions>
+</ng-template>

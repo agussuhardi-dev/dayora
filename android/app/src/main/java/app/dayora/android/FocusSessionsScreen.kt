@@ -33,7 +33,7 @@ fun FocusSessionsScreen(r: Repository, workspaceId: String) {
         .sumOf { it.optLong("activeDurationSeconds") } / 60
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            PhotoHeader(R.drawable.dayora_morning, "Focus history", "$completed completed sessions · $minutes min focused") {
+            PhotoHeader(R.drawable.session_hourglass_poster, "Focus history", "$completed completed sessions · $minutes min focused") {
                 FilledTonalIconButton({ result.refresh++ }) { Icon(Icons.Filled.Refresh, "Refresh focus history") }
             }
         }

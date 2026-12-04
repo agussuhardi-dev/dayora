@@ -11,11 +11,22 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class ActivityUsageTest {
-    @Test fun mainPagesRequireBothPermissionsAndStartedRecording() {
+    @Test fun initialSetupRequiresBothPermissionsAndStartedRecording() {
         assertFalse(deviceSetupComplete(false,true,true))
         assertFalse(deviceSetupComplete(true,false,true))
         assertFalse(deviceSetupComplete(true,true,false))
         assertTrue(deviceSetupComplete(true,true,true))
+    }
+
+    @Test fun setupRemainsOpenUntilUserContinuesAfterRestoringBlocking() {
+        assertTrue(shouldShowDeviceSetup(confirmed = false, blocking = true, open = false))
+        assertTrue(shouldShowDeviceSetup(confirmed = true, blocking = false, open = false))
+        assertTrue(shouldShowDeviceSetup(confirmed = true, blocking = true, open = true))
+        assertFalse(shouldShowDeviceSetup(confirmed = true, blocking = true, open = false))
+
+        assertFalse(canContinueDeviceSetup(confirmed = true, blocking = false, usageAccess = true, recording = true))
+        assertFalse(canContinueDeviceSetup(confirmed = false, blocking = true, usageAccess = false, recording = false))
+        assertTrue(canContinueDeviceSetup(confirmed = true, blocking = true, usageAccess = false, recording = false))
     }
     @Test fun ranksUsageByLongestDurationAndOmitsZeroUsage() {
         val usage = listOf("reader" to 2000L, "browser" to 8000L, "blocked" to 0L, "email" to 2000L)

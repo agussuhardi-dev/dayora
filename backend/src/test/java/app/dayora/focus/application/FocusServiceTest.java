@@ -15,7 +15,7 @@ class FocusServiceTest {
     assertEquals(1,completed.completedFocusCount());
     assertEquals(FocusSession.State.COMPLETED,completed.state());
     var repo=Mockito.mock(FocusRepository.class); var events=Mockito.mock(AccountEvents.class);
-    var service=new FocusService(repo,events,Mockito.mock(app.dayora.workspace.WorkspaceService.class));
+    var service=new FocusService(repo,events,Mockito.mock(app.dayora.workspace.WorkspaceService.class), Mockito.mock(app.dayora.task.application.TaskService.class));
     Mockito.when(repo.save(Mockito.any())).thenAnswer(i->i.getArgument(0));
     for(int count=1;count<=4;count++) {
       var done=new FocusSession(UUID.randomUUID(),owner,workspace,null,FocusSession.State.COMPLETED,FocusSession.Mode.POMODORO,FocusSession.Phase.FOCUS,count,60,60,1,2,3,4,now,null,now.plusSeconds(60));
@@ -44,7 +44,7 @@ class FocusServiceTest {
 
   @Test void normalHonorsDurationAndRejectsBounds() {
     var repo=Mockito.mock(FocusRepository.class); var events=Mockito.mock(AccountEvents.class);
-    var workspaces=Mockito.mock(app.dayora.workspace.WorkspaceService.class); var service=new FocusService(repo,events,workspaces); var owner=UUID.randomUUID();
+    var workspaces=Mockito.mock(app.dayora.workspace.WorkspaceService.class); var service=new FocusService(repo,events,workspaces,Mockito.mock(app.dayora.task.application.TaskService.class)); var owner=UUID.randomUUID();
     Mockito.when(workspaces.resolve(Mockito.eq(owner),Mockito.isNull())).thenReturn(UUID.randomUUID());
     Mockito.when(repo.findActive(owner)).thenReturn(Optional.empty());
     Mockito.when(repo.save(Mockito.any())).thenAnswer(i->i.getArgument(0));

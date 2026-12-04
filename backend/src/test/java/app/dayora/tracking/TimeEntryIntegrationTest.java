@@ -1,17 +1,24 @@
 package app.dayora.tracking;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import app.dayora.focus.application.FocusService;
 import app.dayora.focus.domain.FocusSession;
+import app.dayora.habit.HabitCounter;
+import app.dayora.habit.HabitGoalAlarms;
 import app.dayora.identity.application.AccountService;
 import app.dayora.identity.domain.Account;
 import app.dayora.workspace.WorkspaceService;
 import java.security.Principal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -36,6 +43,8 @@ class TimeEntryIntegrationTest {
   @Autowired FocusService focus;
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper json;
+  @Autowired HabitCounter habitCounter;
+  @Autowired HabitGoalAlarms habitGoalAlarms;
 
   private MockMvc mvc;
 
@@ -180,7 +189,7 @@ class TimeEntryIntegrationTest {
         .andExpect(jsonPath("$.dailyTargetMinutes").value(5)).andReturn().getResponse();
     String habit = json.readTree(created.getContentAsString()).get("id").asText();
     mvc.perform(get("/api/workspaces/{workspace}/habits", work).principal(principal))
-        .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(habit));
+        .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.id == '%s')]".formatted(habit)).isNotEmpty());
 
     var pomodoro = focus.start(owner, personal, null, FocusSession.Mode.POMODORO, null, 25, 5, 15);
     String start = "{\"habitId\":\"" + habit + "\"}";
@@ -234,6 +243,90 @@ class TimeEntryIntegrationTest {
           .andExpect(jsonPath("$.focusSeconds").value(0)).andReturn().getResponse();
       assertTrue(json.readTree(report.getContentAsString()).get("habitSeconds").asLong() >= 240);
     }
+  }
+
+  @Test
+  void habitGoalAlarmIsClaimedOnceAndIgnoresEarlyFinish() {
+    UUID owner = owner(), habit = UUID.randomUUID();
+    jdbc.update("insert into habit(id,owner_id,name,frequency,daily_target_minutes) values (?,?,'Exercise','DAILY',5)",
+        habit, owner);
+    var early = habitCounter.start(owner, habit);
+    assertEquals(Duration.ofMinutes(5), Duration.between(early.startedAt(), early.goalAlarmAt()));
+    jdbc.update("""
+        update habit_timer set started_at=now()-interval '6 minutes', ended_at=now()-interval '2 minutes',
+            goal_alarm_at=now()-interval '1 minute' where id=?
+        """, early.id());
+
+    var due = habitCounter.start(owner, habit);
+    jdbc.update("""
+        update habit_timer set started_at=now()-interval '6 minutes', goal_alarm_at=now()-interval '1 minute' where id=?
+        """, due.id());
+    habitGoalAlarms.tick();
+    var sent = jdbc.queryForObject("select goal_alarm_sent_at from habit_timer where id=?", OffsetDateTime.class, due.id());
+    assertNotNull(sent);
+    habitGoalAlarms.tick();
+    assertEquals(sent, jdbc.queryForObject("select goal_alarm_sent_at from habit_timer where id=?", OffsetDateTime.class, due.id()));
+    assertNull(jdbc.queryForObject("select goal_alarm_sent_at from habit_timer where id=?", OffsetDateTime.class, early.id()));
+    habitCounter.finish(owner, due.id());
+    jdbc.update("update habit set daily_target_minutes=null where id=?", habit);
+    assertNull(habitCounter.start(owner, habit).goalAlarmAt());
+  }
+
+  @Test
+  void migratedHabitCatalogOffersTemplatesWithoutAddingAccountHabits() throws Exception {
+    UUID owner = owner();
+    Principal principal = owner::toString;
+    int before = jdbc.queryForObject("select count(*) from habit where owner_id=?", Integer.class, owner);
+    assertEquals(4, before);
+    mvc.perform(get("/api/habits/templates").principal(principal))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(70)))
+        .andExpect(jsonPath("$[?(@.code == 'eat' && @.nameId == 'Makan')]").isNotEmpty())
+        .andExpect(jsonPath("$[?(@.code == 'walk' && @.frequency == 'DAILY' && @.dailyTargetMinutes == 20)]").isNotEmpty())
+        .andExpect(jsonPath("$[?(@.code == 'video_games' && @.category == 'Leisure')]").isNotEmpty())
+        .andExpect(jsonPath("$[?(@.code == 'meal_prep' && @.frequency == 'WEEKLY' && @.weekdays == '6,7')]").isNotEmpty());
+    assertEquals(before, jdbc.queryForObject("select count(*) from habit where owner_id=?", Integer.class, owner));
+    mvc.perform(post("/api/habits").principal(principal).contentType(MediaType.APPLICATION_JSON)
+        .content("""
+            {"name":"Weekend meal prep","emoji":"🍲","frequency":"WEEKLY","weekdays":"6,7","dailyTargetMinutes":40}
+            """))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.dailyTargetMinutes").value(40));
+    assertEquals(30, jdbc.queryForObject(
+        "select daily_target_minutes from habit_template where code='meal_prep'", Integer.class));
+  }
+
+  @Test
+  void detectedSleepUsesAccountPresetAndAvoidsDuplicateOrOverlappingEntries() throws Exception {
+    UUID owner = owner(), other = owner();
+    Principal principal = owner::toString;
+    UUID sleep = jdbc.queryForObject("select id from habit where owner_id=? and preset_key='SLEEP'", UUID.class, owner);
+    assertEquals(4, jdbc.queryForObject("select count(*) from habit where owner_id=?", Integer.class, owner));
+
+    var end = java.time.Instant.now().minusSeconds(60);
+    var start = end.minusSeconds(28800);
+    String input = """
+        {"startedAt":"%s","endedAt":"%s"}
+        """.formatted(start,end);
+    for (int retry=0; retry<2; retry++) {
+      mvc.perform(post("/api/habit-counter/detected-sleep").principal(principal)
+          .contentType(MediaType.APPLICATION_JSON).content(input)).andExpect(status().isNoContent());
+    }
+    mvc.perform(get("/api/habit-counter").principal(principal)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.latest.habitId").value(sleep.toString()))
+        .andExpect(jsonPath("$.latest.source").value("ANDROID_SLEEP_ESTIMATE"))
+        .andExpect(jsonPath("$.latest.checkedIn").value(true));
+    assertEquals(1, jdbc.queryForObject("select count(*) from habit_timer where owner_id=?", Integer.class, owner));
+    assertEquals(0, jdbc.queryForObject("select count(*) from habit_timer where owner_id=?", Integer.class, other));
+
+    UUID otherSleep = jdbc.queryForObject("select id from habit where owner_id=? and preset_key='SLEEP'", UUID.class, other);
+    jdbc.update("insert into habit_timer(id,owner_id,habit_id,started_at,ended_at) values (?,?,?,?,?)",
+        UUID.randomUUID(), other, otherSleep, start.atOffset(java.time.ZoneOffset.UTC), end.atOffset(java.time.ZoneOffset.UTC));
+    mvc.perform(post("/api/habit-counter/detected-sleep").principal(other::toString)
+        .contentType(MediaType.APPLICATION_JSON).content(input)).andExpect(status().isNoContent());
+    assertEquals(0, jdbc.queryForObject("""
+        select count(*) from habit_timer where owner_id=? and source='ANDROID_SLEEP_ESTIMATE'
+        """, Integer.class, other));
   }
 
   private UUID owner() {

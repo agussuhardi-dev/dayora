@@ -25,3 +25,9 @@ databaseChangeLog:
       file: db/changelog/changes/012-activity.sql
   - include:
       file: db/changelog/changes/013-login-session-push.sql
+  - include:
+      file: db/changelog/changes/014-habit-defaults-sleep.sql
+  - include:
+      file: db/changelog/changes/015-habit-goal-alarm.sql
+  - include:
+      file: db/changelog/changes/016-habit-templates.sql

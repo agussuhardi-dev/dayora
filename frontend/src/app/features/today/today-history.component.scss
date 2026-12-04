@@ -1,0 +1,53 @@
+:host { display: block; margin: 20px 0; }
+
+.history {
+  padding: clamp(12px, 3vw, 22px);
+  border: 1px solid var(--dayora-glass-border);
+  border-radius: 18px;
+}
+
+.history-header, .history-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.history-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.history-header h2 mat-icon { color: var(--dayora-primary); }
+mat-chip-listbox { margin: 6px 0 14px; }
+
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--dayora-glass-border);
+}
+
+.history-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dayora-primary) 10%, transparent);
+  color: var(--dayora-primary);
+}
+
+.history-icon mat-icon { width: 19px; height: 19px; font-size: 19px; }
+.history-item, .history-meta { display: grid; gap: 2px; }
+.history-item a { color: var(--dayora-text); font-weight: 650; overflow-wrap: anywhere; text-decoration: none; }
+.history-item a:hover, .history-item a:focus-visible { text-decoration: underline; }
+.history-meta { text-align: end; font-size: .83rem; font-variant-numeric: tabular-nums; }
+.history-status, .history-row small, .history-actions { color: var(--dayora-muted); font-size: .8rem; }
+.history-actions { justify-content: flex-end; margin-top: 14px; }

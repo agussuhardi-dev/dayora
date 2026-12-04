@@ -11,14 +11,11 @@
     <mat-tab label="Overview">
       <div class="filter-bar">
         <div class="presets">
-          <button mat-stroked-button type="button" (click)="setRange(1)">Today</button>
+          <button mat-stroked-button type="button" (click)="setRange(1)">Current day</button>
           <button mat-stroked-button type="button" (click)="setRange(7)">Last 7 days</button>
           <button mat-button type="button" aria-controls="activity-filters" [attr.aria-expanded]="filtersOpen()"
             (click)="filtersOpen.set(!filtersOpen())"><mat-icon>tune</mat-icon>Filters</button>
         </div>
-        @if(report();as range){
-          <span class="muted">{{range.from+'T00:00:00Z' | date:'MMM d':'UTC'}} – {{range.to+'T00:00:00Z' | date:'MMM d':'UTC'}}</span>
-        }
       </div>
       @if(filtersOpen()){
       <form id="activity-filters" class="dayora-form-row feature-panel filters" (ngSubmit)="load()">
@@ -76,10 +73,18 @@
           </mat-card>
           <mat-card class="chart-card" appearance="outlined">
             <h2>Most used apps and sites</h2>
+            <p class="muted">Share of recorded app and site time.</p>
             @for(target of topTargets();track target.type+target.key){
-              <div class="target-row">
-                <mat-icon>{{target.type==='APP'?'apps':target.type==='DOMAIN'?'language':'play_circle'}}</mat-icon>
-                <span>{{target.key}}</span><strong>{{format(target.time.totalMillis)}}</strong>
+              @let display = targetDisplay(target.type,target.key);
+              <div class="target-usage">
+                <div class="target-row">
+                  <mat-icon aria-hidden="true">{{display.icon}}</mat-icon>
+                  <span [title]="target.key">{{display.label}}</span><strong>{{format(target.time.totalMillis)}}</strong>
+                </div>
+                <div class="target-meter">
+                  <div class="bar-track" aria-hidden="true"><div class="bar-fill" [style.width.%]="share(target.time.totalMillis)"></div></div>
+                  <span>{{share(target.time.totalMillis) | number:'1.0-1'}}%</span>
+                </div>
               </div>
             } @empty {<p>No app or website activity yet.</p>}
             <p class="muted">{{result.total.blockedAttempts}} blocked attempts</p>
@@ -107,6 +112,47 @@
           @if(next()){<button mat-stroked-button type="button" (click)="loadMore()" [disabled]="loadingMore()">Load more</button>}
         </mat-card>
       }
+    </mat-tab>
+
+    <mat-tab label="Daily limits">
+      <mat-card class="chart-card" appearance="outlined">
+        <h2>Daily app limits</h2>
+        <p class="muted">Choose an Android device. Limits apply even when Focus is off. Leave minutes empty to remove the device limit. Account rules still apply.</p>
+        @if(androidDevices().length){
+          <div class="daily-limit-form">
+            <mat-form-field appearance="outline">
+              <mat-label>Android device</mat-label>
+              <mat-select [(ngModel)]="limitDevice" (selectionChange)="loadDailyLimit()" [disabled]="busy()">
+                @for(item of androidDevices();track item.id){<mat-option [value]="item.id">{{item.name}}</mat-option>}
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>App package</mat-label>
+              <input matInput list="activity-apps" [(ngModel)]="limitApp" (ngModelChange)="loadDailyLimit()" [disabled]="busy()">
+            </mat-form-field>
+            <datalist id="activity-apps">
+              @for(app of appOptions();track app){<option [value]="app">{{targetDisplay('APP',app).label}}</option>}
+            </datalist>
+            <mat-form-field appearance="outline">
+              <mat-label>Minutes per day</mat-label>
+              <input matInput type="number" min="1" max="1440" [(ngModel)]="limitMinutes" [disabled]="busy()">
+            </mat-form-field>
+            <button mat-flat-button type="button" (click)="saveDailyLimit()" [disabled]="busy()||!limitDevice||!limitApp.trim()">Save limit</button>
+          </div>
+        } @else {<p>Open Activity on your Android device to register it.</p>}
+        @for(rule of dailyLimits();track rule.id){
+          @let display = targetDisplay('APP',rule.target);
+          <div class="rule-row">
+            <mat-icon aria-hidden="true">{{display.icon}}</mat-icon>
+            <div><strong>{{display.label}}</strong><div class="muted">{{rule.deviceId?deviceName(rule.deviceId):'Account'}} · {{format((rule.limitSeconds??0)*1000)}}</div></div>
+            @if(rule.deviceId && isAndroidDevice(rule.deviceId)){
+              @if(rule.deviceId; as id){
+                <button mat-button type="button" [disabled]="busy()" (click)="limitDevice=id;limitApp=rule.target;loadDailyLimit()">Edit</button>
+              }
+            }
+          </div>
+        } @empty {<p>No daily app limits set.</p>}
+      </mat-card>
     </mat-tab>
 
     <mat-tab label="Blocking rules">

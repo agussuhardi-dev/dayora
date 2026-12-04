@@ -1,16 +1,5 @@
 package app.dayora.android
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.media.AudioAttributes
-import android.net.Uri
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
@@ -37,8 +26,20 @@ class DayoraMessagingService : FirebaseMessagingService() {
    catch(e:Exception){android.util.Log.d("DayoraAuth","Could not verify the session revocation hint",e)}
    return
   }
+  if(type=="habit_goal_reached"){
+   if(repository.authenticated.value) {
+    HabitReminderNotifications.postGoalReached(this,message.data["timerId"].orEmpty(),message.data["habitName"] ?: "Your habit")
+   }
+   return
+  }
   if(type=="habit_reminder"){
-   if(repository.authenticated.value)showHabitReminder(message)
+   if(repository.authenticated.value) {
+    HabitReminderNotifications.post(
+     this, message.data["habitId"].orEmpty(),
+     message.data["title"] ?: message.notification?.title ?: "Dayora",
+     message.data["body"] ?: message.notification?.body ?: "It’s time for your habit.",
+    )
+   } else android.util.Log.i("DayoraPush","Habit reminder skipped: no active sign-in")
    return
   }
   val high=type=="focus_invalidated" || type=="pomodoro_phase_changed" || message.priority==RemoteMessage.PRIORITY_HIGH
@@ -47,24 +48,6 @@ class DayoraMessagingService : FirebaseMessagingService() {
   try{if(high) runBlocking { withTimeoutOrNull(8_000) { repository.refreshFocus() } }}
   catch(e:Exception){android.util.Log.w("DayoraPush","Immediate focus refresh failed",e)}
   finally{PushSyncWorker.enqueue(applicationContext,high)}
- }
- private fun showHabitReminder(message:RemoteMessage){
-  if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(this,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
-  val manager=getSystemService(NotificationManager::class.java)
-  val channel="dayora_habits_audio"
-  if(manager.getNotificationChannel(channel)==null) {
-   val audio=Uri.parse("android.resource://$packageName/${R.raw.dayora_phase}")
-   val attributes=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
-   manager.createNotificationChannel(NotificationChannel(channel,"Habit reminders",NotificationManager.IMPORTANCE_DEFAULT).apply {
-    setSound(audio,attributes)
-   })
-  }
-  val intent=Intent(this,MainActivity::class.java).putExtra("openHabits",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-  val open=PendingIntent.getActivity(this,2,intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-  val notification=NotificationCompat.Builder(this,channel).setSmallIcon(R.drawable.ic_notification)
-   .setContentTitle(message.data["title"]?:message.notification?.title?:"Dayora").setContentText(message.data["body"]?:message.notification?.body?:"It’s time for your habit.")
-   .setContentIntent(open).setAutoCancel(true).build()
-  manager.notify("habit:${message.data["habitId"].orEmpty()}",1,notification)
  }
 }
 

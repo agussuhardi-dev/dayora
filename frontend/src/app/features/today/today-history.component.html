@@ -1,0 +1,53 @@
+<section class="history glass-surface dayora-reveal" aria-labelledby="today-history-title">
+  <header class="history-header">
+    <h2 id="today-history-title"><mat-icon aria-hidden="true">history</mat-icon> Today's history</h2>
+    <button mat-icon-button type="button" aria-label="Refresh today's history" (click)="refresh()" [disabled]="loading() || !online()">
+      <mat-icon>refresh</mat-icon>
+    </button>
+  </header>
+
+  <mat-chip-listbox aria-label="History filter" [value]="filter()" (change)="select($event.value || 'All')">
+    @for (kind of filters; track kind) {
+      <mat-chip-option [value]="kind">{{ kind }}</mat-chip-option>
+    }
+  </mat-chip-listbox>
+
+  @if (loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading today's history" />
+  }
+  @if (!online()) {
+    <p class="history-status" role="status">Connect to refresh today's history.</p>
+  } @else if (failed().length) {
+    <p class="history-status" role="status">Could not load {{ failed().join(', ') }}. <button mat-button type="button" (click)="refresh()">Retry</button></p>
+  }
+  @if (filter() === 'Activity') {
+    <p class="history-status">App and website history shows activity synced to this account.</p>
+  }
+  @if (rows().length) {
+    <ol class="history-list">
+      @for (entry of rows(); track entry.id) {
+        <li class="history-row">
+          <span class="history-icon"><mat-icon aria-hidden="true">{{ entry.icon }}</mat-icon></span>
+          <div class="history-item">
+            <a [routerLink]="links[entry.kind]">{{ entry.title }}</a>
+            <small>{{ entry.kind }} · {{ entry.detail }}</small>
+          </div>
+          <div class="history-meta">
+            <time [attr.datetime]="entry.at | date:'yyyy-MM-ddTHH:mm:ssZZZZZ'">{{ entry.at | date:'shortTime' }}</time>
+            @if (entry.seconds !== undefined) { <small>{{ format(entry.seconds) }}</small> }
+          </div>
+        </li>
+      }
+    </ol>
+  } @else if (!loading() && online() && !failed().length) {
+    <p class="history-status">{{ filter() === 'All' ? 'No activity recorded today.' : 'No entries for this filter today.' }}</p>
+  }
+  @if (hasMore()) {
+    <div class="history-actions">
+      @if (pagingError()) { <span role="alert">{{ pagingError() }}</span> }
+      <button mat-stroked-button type="button" (click)="showMore()" [disabled]="!online() || paging() || loading()">
+        {{ paging() ? 'Loading…' : 'Show more' }}
+      </button>
+    </div>
+  }
+</section>

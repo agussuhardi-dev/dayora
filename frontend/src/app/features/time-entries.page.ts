@@ -17,7 +17,7 @@ import { WorkspaceService } from '../workspace.service';
     th,td{padding:10px;border-bottom:1px solid var(--dayora-glass-border)}input,select,button{font:inherit}`],
   template:`
     <main class="planning-page">
-      <header class="heading"><h1>Time entries</h1><a routerLink="/analytics">Analytics</a></header>
+      <header class="heading dayora-hero" data-hero="hourglass"><h1>Time entries</h1><a routerLink="/analytics">Analytics</a></header>
       @if(error()){<p role="alert">{{error()}}</p>}
       <section class="panel glass-surface" aria-label="History range">
         <form (ngSubmit)="load()">
@@ -40,7 +40,7 @@ import { WorkspaceService } from '../workspace.service';
           @if(editing){<button type="button" (click)="resetEditor()" [disabled]="busy()">Cancel</button>}
         </form>
       </section>
-      <section class="panel glass-surface rows">
+      <section class="panel glass-surface rows dayora-reveal">
         @if(loading()){<p role="status">Loading time entries…</p>}
         @else if(!entries().length){<p>No time entries in this range.</p>}
         @else{

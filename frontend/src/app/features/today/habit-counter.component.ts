@@ -2,11 +2,13 @@ import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
-import { firstValueFrom, forkJoin, fromEvent, Observable } from 'rxjs';
+import { firstValueFrom, forkJoin, fromEvent, Observable, timeout } from 'rxjs';
 import { Api, Habit, HabitTimer, HabitTimerStatus } from '../../api';
 import { InvalidationService } from '../../invalidation.service';
 import { WorkspaceService } from '../../workspace.service';
+import { SessionConfirmationDialog } from './session-confirmation.dialog';
 
 @Component({
   selector:'app-habit-counter',
@@ -36,7 +38,7 @@ import { WorkspaceService } from '../../workspace.service';
       @if(!current() && latest(); as entry){
         <div class="finished">
           <span><strong>{{entry.name}}</strong> · {{formatDuration(seconds(entry))}}</span>
-          <span role="status">{{entry.counted ? 'Recorded automatically' : 'Too short to record'}}</span>
+          <span role="status">{{entry.source === 'ANDROID_SLEEP_ESTIMATE' ? 'Estimated from Android screen inactivity' : entry.counted ? 'Recorded automatically' : 'Too short to record'}}</span>
         </div>
       }
       @if(error()){<p role="alert">{{error()}} <button mat-button type="button" (click)="refresh()">Retry</button></p>}
@@ -57,6 +59,7 @@ export class HabitCounterComponent {
   private readonly workspace=inject(WorkspaceService);
   private readonly destroy=inject(DestroyRef);
   private readonly invalidation=inject(InvalidationService);
+  private readonly dialog=inject(MatDialog);
   readonly habits=signal<Habit[]>([]);
   readonly selection=signal(inject(ActivatedRoute).snapshot.queryParamMap.get('habit')??'');
   readonly current=signal<HabitTimer|null>(null);
@@ -67,11 +70,14 @@ export class HabitCounterComponent {
   readonly error=signal('');
   private request=0;
   private clockOffset=0;
+  private switchDialog?:MatDialogRef<SessionConfirmationDialog,boolean>;
 
   constructor(){
+    this.destroy.onDestroy(()=>this.switchDialog?.close(false));
     effect(()=>{
       const owner=this.workspace.accountId();
       if(!owner){
+        this.switchDialog?.close(false);
         this.request++;
         this.habits.set([]);
         this.selection.set('');
@@ -121,10 +127,50 @@ export class HabitCounterComponent {
     return [Math.floor(total/3600),Math.floor(total/60)%60,total%60].map(value=>String(value).padStart(2,'0')).join(':');
   }
 
-  start(){if(this.selection())void this.mutate(this.api.startHabitTimer(this.selection()));}
+  async start() {
+    const owner = this.workspace.accountId();
+    const habit = this.habits().find(item => item.id === this.selection());
+    if (!owner || !habit || this.loading() || this.busy() || this.current() || !this.api.online()) return;
+    const stillSelected = () => !this.destroy.destroyed && owner === this.workspace.accountId() && habit.id === this.selection();
+
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const {current} = await firstValueFrom(this.api.focusStatus().pipe(timeout(8000),takeUntilDestroyed(this.destroy)));
+      if (!stillSelected()) return;
+      if (current?.state === 'RUNNING') {
+        this.switchDialog = SessionConfirmationDialog.open(this.dialog, {
+          title: 'Switch to Habit?',
+          description: 'Your Focus timer will pause when this habit starts.',
+          confirm: 'Start habit',
+          cancel: 'Keep focusing',
+          icon: 'swap_horiz',
+          transition: {from: current.mode === 'POMODORO' ? 'Pomodoro' : 'Count Up', to: habit.name},
+        });
+        const confirmed = await firstValueFrom(this.switchDialog.afterClosed().pipe(takeUntilDestroyed(this.destroy)));
+        if (!confirmed || !stillSelected()) return;
+        const latest = await firstValueFrom(this.api.focusStatus().pipe(timeout(8000),takeUntilDestroyed(this.destroy)));
+        if (latest.current?.state === 'RUNNING' && latest.current.id !== current.id) {
+          if (stillSelected()) this.error.set('The active Focus session changed. Press Play to review the switch again.');
+          return;
+        }
+      }
+    } catch {
+      if (stillSelected()) this.error.set('Could not check the active Focus session. Try again.');
+      return;
+    } finally {
+      this.switchDialog = undefined;
+      this.busy.set(false);
+    }
+    if (stillSelected() && this.api.online()) await this.mutate(this.api.startHabitTimer(habit.id));
+  }
   finish(){const active=this.current();if(active)void this.mutate(this.api.finishHabitTimer(active.id));}
 
   private apply(status:HabitTimerStatus){
+    if (this.current()?.id !== status.current?.id) {
+      this.switchDialog?.close(false);
+      this.selection.set('');
+    }
     this.clockOffset=status.epochMillis-Date.now();
     this.now.set(status.epochMillis);
     this.current.set(status.current);
@@ -142,6 +188,7 @@ export class HabitCounterComponent {
       if(owner!==this.workspace.accountId())return;
       this.current.set(entry.endedAt?null:entry);
       this.latest.set(entry.endedAt?entry:null);
+      if (entry.endedAt) this.selection.set('');
       this.invalidation.invalidate();
       await this.refresh();
     }catch{

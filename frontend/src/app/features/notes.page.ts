@@ -95,7 +95,7 @@ export class NoteDeleteDialogComponent {
   ],
   template: `
     <section class="workspace-feature notes-page">
-      <header class="feature-heading">
+      <header class="feature-heading dayora-hero" data-hero="desk">
         <div class="heading-copy">
           <p class="feature-context">
             {{ workspaceName() }} · {{ notes().length }} {{ notes().length === 1 ? 'note' : 'notes' }}
@@ -137,7 +137,7 @@ export class NoteDeleteDialogComponent {
         </div>
       }
 
-      <div class="notes-layout" [class.mobile-editing]="!!editing()">
+      <div class="notes-layout dayora-reveal" [class.mobile-editing]="!!editing()">
         <section class="feature-panel library" aria-label="Note library">
           <form class="search-form" (ngSubmit)="search()">
             <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-field">

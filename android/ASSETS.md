@@ -2,6 +2,8 @@
 
 Foto dan efek suara dipaketkan di APK. Aplikasi membaca aset dari resource lokal.
 
+Katalog emoji Android diambil saat build dari `frontend/public/emoji`, bersama lisensi Emojibase dan Unicode. Android dan web memakai entri dan kata kunci yang sama. Emoji ditampilkan menggunakan font perangkat.
+
 | Resource | Sumber | Lisensi |
 |---|---|---|
 | `drawable-nodpi/dayora_morning.jpg` | [Fog over Mountains and Forest oleh Adrian Newell](https://www.pexels.com/photo/fog-over-mountains-and-forest-9725979/) | [Pexels License](https://www.pexels.com/license/) |
@@ -12,3 +14,5 @@ Foto dan efek suara dipaketkan di APK. Aplikasi membaca aset dari resource lokal
 | `raw/dayora_loading.gif` | [Animation – Loading oleh Mallikarjunharalalli](https://commons.wikimedia.org/wiki/File:Animation_-_Loading.gif) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 Pengguna bisa mengaktifkan efek suara melalui **More → Settings → Android → Sound effects**. Transisi layar, animasi progres, dan perubahan ukuran kartu memakai Jetpack Compose.
+
+The Today session confirmation uses a silent four-second excerpt and a poster frame from Samer Daboul's hourglass clip. [Source video](https://www.pexels.com/video/close-up-view-of-a-sand-timer-1196530/) · [Pexels license](https://www.pexels.com/license/)

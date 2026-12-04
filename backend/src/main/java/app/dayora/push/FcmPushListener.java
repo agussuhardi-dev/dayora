@@ -1,6 +1,7 @@
 package app.dayora.push;
 
 import app.dayora.habit.HabitReminders;
+import app.dayora.habit.HabitGoalAlarms;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
@@ -55,6 +56,24 @@ public class FcmPushListener {
       executor.execute(() -> sendReminder(event));
     } catch (RejectedExecutionException e) {
       log.warn("FCM queue full; habit reminder dropped for owner {}",event.ownerId());
+    }
+  }
+  @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)
+  public void habitGoalReached(HabitGoalAlarms.Due event) {
+    if (messaging == null) return;
+    try {
+      executor.execute(() -> {
+        for (var token : tokens(event.ownerId())) {
+          if (!"ANDROID".equals(token.platform())) continue;
+          var message = Message.builder().setToken(token.value()).putData("type", "habit_goal_reached")
+              .putData("timerId", event.timerId().toString()).putData("habitName", event.habitName())
+              .setAndroidConfig(AndroidConfig.builder().setPriority(AndroidConfig.Priority.HIGH)
+                  .setTtl(Duration.ofMinutes(5).toMillis()).build());
+          deliver(token, event.ownerId(), "habit_goal_reached", message);
+        }
+      });
+    } catch (RejectedExecutionException e) {
+      log.warn("FCM queue full; habit goal alarm dropped for owner {}", event.ownerId());
     }
   }
   @TransactionalEventListener(phase=TransactionPhase.AFTER_COMMIT)

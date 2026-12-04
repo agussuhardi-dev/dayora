@@ -1,0 +1,199 @@
+import { DatePipe, PercentPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { map, Observable } from 'rxjs';
+import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatIconModule } from '@angular/material/icon';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { AnalyticsSummary, Api } from '../api';
+import { ActivityApi, ActivityReport } from './activity/activity.api';
+import { analyticsDateInZone, AnalyticsPeriod, analyticsPeriodRange, formatAnalyticsDuration, shiftAnalyticsPeriod } from './analytics-time';
+
+interface PieReport {
+  workspaceId: string;
+  timezone: string;
+  end: string;
+}
+type PieSource = 'counters' | 'targets' | 'context';
+interface PieSlice { id: string; label: string; seconds: number; color: string }
+const targetColors = ['#7559cb', '#268779', '#ad5988', '#af6c36', '#4079ad', '#78758a'];
+
+@Component({
+  selector: 'app-analytics-time-pie',
+  imports: [DatePipe, PercentPipe, MatButtonModule, MatButtonToggleModule, MatIconModule, MatProgressBarModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="feature-panel dayora-reveal" aria-labelledby="time-breakdown-title">
+      <div class="pie-heading">
+        <h2 id="time-breakdown-title">Time breakdown</h2>
+        <mat-button-toggle-group [value]="period()" (change)="period.set($event.value)" aria-label="Chart period">
+          <mat-button-toggle value="day">Day</mat-button-toggle>
+          <mat-button-toggle value="week">Week</mat-button-toggle>
+          <mat-button-toggle value="month">Month</mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
+      <mat-button-toggle-group class="pie-source" [value]="source()" (change)="changeSource($event.value)" aria-label="Chart data">
+        <mat-button-toggle value="counters">Counters</mat-button-toggle>
+        <mat-button-toggle value="targets">Apps &amp; sites</mat-button-toggle>
+        <mat-button-toggle value="context">Timer context</mat-button-toggle>
+      </mat-button-toggle-group>
+      @let dates = range();
+      <div class="pie-period">
+        <button mat-icon-button type="button" aria-label="Previous chart period" (click)="navigate(-1)">
+          <mat-icon>chevron_left</mat-icon>
+        </button>
+        <span aria-live="polite">
+          {{ (dates.from + 'T00:00:00Z') | date:'mediumDate':'UTC' }}
+          @if (dates.from !== dates.to) { – {{ (dates.to + 'T00:00:00Z') | date:'mediumDate':'UTC' }} }
+        </span>
+        <button mat-icon-button type="button" aria-label="Next chart period" (click)="navigate(1)" [disabled]="dates.next > today()">
+          <mat-icon>chevron_right</mat-icon>
+        </button>
+      </div>
+      @if (loading()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Loading time breakdown" />
+      } @else if (error()) {
+        <div role="alert">Could not load time breakdown.
+          <button mat-button type="button" (click)="retry()">Retry</button>
+        </div>
+      } @else if (total() > 0) {
+        <div class="pie-content">
+          <div class="pie-visual">
+            <div class="pie" [style.background]="gradient()" aria-hidden="true"></div>
+            <strong>{{ duration(total()) }} recorded</strong>
+          </div>
+          <div class="pie-legend" role="group" aria-label="Tracked time by category">
+            @for (slice of slices(); track slice.id) {
+              <button class="pie-key" mat-button type="button" (click)="highlight(slice.id)" [disabled]="!slice.seconds"
+                [attr.aria-pressed]="selected() === slice.id">
+                <span class="pie-key-content">
+                  <span class="pie-key-name"><i [style.background]="slice.color" aria-hidden="true"></i>{{ slice.label }}</span>
+                  <strong>{{ duration(slice.seconds) }}</strong>
+                  <span class="pie-percent">{{ slice.seconds / total() | percent:'1.0-1' }}</span>
+                </span>
+              </button>
+            }
+          </div>
+        </div>
+      } @else {
+        <p class="pie-empty">{{ source() === 'counters' ? 'No time recorded in this period.' : 'No synced app or site usage in this period.' }}</p>
+      }
+      @if (source() === 'targets' && total() > 0) {
+        <p class="pie-empty">App, site, and feature totals can overlap.</p>
+      }
+    </section>
+  `,
+  styleUrl: './analytics-time-pie.component.scss',
+})
+export class AnalyticsTimePie {
+  readonly report = input.required<PieReport>();
+  private readonly api = inject(Api);
+  private readonly activityApi = inject(ActivityApi);
+  private readonly summary = signal<AnalyticsSummary | null>(null);
+  private readonly activity = signal<ActivityReport | null>(null);
+  private readonly anchor = signal<{ reportKey: string; date: string } | null>(null);
+  private readonly retryCount = signal(0);
+  readonly loading = signal(true);
+  readonly error = signal(false);
+  readonly period = signal<AnalyticsPeriod>('day');
+  readonly source = signal<PieSource>('counters');
+  private readonly usesActivity = computed(() => this.source() !== 'counters');
+  readonly selected = signal<string | null>(null);
+  readonly duration = (seconds: number) => formatAnalyticsDuration(Math.floor(seconds));
+  readonly today = computed(() => analyticsDateInZone(this.report().timezone));
+  readonly range = computed(() => {
+    const anchor = this.anchor();
+    return analyticsPeriodRange(anchor?.reportKey === this.reportKey() ? anchor.date : this.report().end, this.period(), this.today());
+  });
+  readonly slices = computed<PieSlice[]>(() => {
+    const activity = this.activity();
+    if (this.source() === 'targets') {
+      const targets = (activity?.targets ?? []).filter(item => item.time.totalMillis > 0)
+        .sort((a, b) => b.time.totalMillis - a.time.totalMillis);
+      const top = targets.slice(0, 5).map((item, index) => ({
+        id: item.type + ':' + item.key, label: item.key, seconds: item.time.totalMillis / 1000, color: targetColors[index],
+      }));
+      const other = targets.slice(5).reduce((sum, item) => sum + item.time.totalMillis, 0);
+      if (other > 0) top.push({ id: 'other', label: 'Other usage', seconds: other / 1000, color: targetColors[5] });
+      return top;
+    }
+    if (this.source() === 'context') {
+      return [
+        { id: 'focus', label: 'During Focus', seconds: (activity?.total.focusMillis ?? 0) / 1000, color: 'var(--pie-focus)' },
+        { id: 'habit', label: 'During Habit', seconds: (activity?.total.habitMillis ?? 0) / 1000, color: 'var(--pie-habit)' },
+        { id: 'outside', label: 'Outside timers', seconds: (activity?.total.outsideTimerMillis ?? 0) / 1000, color: 'var(--pie-manual)' },
+      ];
+    }
+    const summary = this.summary();
+    return [
+      { id: 'focus', label: 'Focus', seconds: summary?.focusSeconds ?? 0, color: 'var(--pie-focus)' },
+      { id: 'manual', label: 'Manual', seconds: summary?.manualSeconds ?? 0, color: 'var(--pie-manual)' },
+      { id: 'habit', label: 'Habit · Account', seconds: summary?.habitSeconds ?? 0, color: 'var(--pie-habit)' },
+    ];
+  });
+  readonly total = computed(() => this.slices().reduce((sum, slice) => sum + slice.seconds, 0));
+  readonly gradient = computed(() => {
+    let elapsed = 0;
+    const stops = this.slices().filter(slice => slice.seconds > 0).map(slice => {
+      const start = elapsed;
+      elapsed += slice.seconds;
+      const base = slice.color;
+      const color = !this.selected() || this.selected() === slice.id
+        ? base : `color-mix(in srgb, ${base} 32%, var(--dayora-solid))`;
+      return `${color} ${100 * start / this.total()}% ${100 * elapsed / this.total()}%`;
+    });
+    return `conic-gradient(${stops.join(', ')})`;
+  });
+
+  constructor() {
+    effect(onCleanup => {
+      const { workspaceId, timezone } = this.report();
+      const { from, to } = this.range();
+      const activity = this.usesActivity();
+      this.retryCount();
+      this.loading.set(true);
+      this.error.set(false);
+      this.summary.set(null);
+      this.activity.set(null);
+      this.selected.set(null);
+      const data: Observable<{activity: ActivityReport | null; summary: AnalyticsSummary | null}> = activity
+        ? this.activityApi.report({ from, to }, timezone).pipe(map(report => ({ activity: report, summary: null })))
+        : this.api.analyticsSummary(from, to, timezone, workspaceId).pipe(map(summary => ({ activity: null, summary })));
+      const request = data.subscribe({
+        next: result => {
+          this.summary.set(result.summary);
+          this.activity.set(result.activity);
+          this.loading.set(false);
+        },
+        error: () => {
+          this.error.set(true);
+          this.loading.set(false);
+        },
+      });
+      onCleanup(() => request.unsubscribe());
+    });
+  }
+
+  changeSource(source: PieSource) {
+    this.selected.set(null);
+    this.source.set(source);
+  }
+
+  navigate(step: number) {
+    const date = shiftAnalyticsPeriod(this.range().from, this.period(), step);
+    if (date <= this.today()) this.anchor.set({ reportKey: this.reportKey(), date });
+  }
+
+  highlight(id: string) {
+    this.selected.update(selected => selected === id ? null : id);
+  }
+
+  retry() {
+    this.retryCount.update(count => count + 1);
+  }
+
+  private reportKey() {
+    const { workspaceId, timezone, end } = this.report();
+    return `${workspaceId}:${timezone}:${end}`;
+  }
+}

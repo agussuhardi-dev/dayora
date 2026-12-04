@@ -13,12 +13,14 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { Api, AnalyticsDay, AnalyticsSummary } from '../api';
 import { WorkspaceService } from '../workspace.service';
+import { AnalyticsTimePie } from './analytics-time-pie.component';
+import { formatAnalyticsDuration } from './analytics-time';
 
 @Component({
-  selector:'app-analytics',imports:[RouterLink, FormsModule, MatButtonModule, MatNativeDateModule, MatDatepickerModule, MatFormFieldModule, MatInputModule, MatIconModule, MatPaginatorModule],
+  selector:'app-analytics',imports:[RouterLink, FormsModule, MatButtonModule, MatNativeDateModule, MatDatepickerModule, MatFormFieldModule, MatInputModule, MatIconModule, MatPaginatorModule, AnalyticsTimePie],
   template:`<section class="workspace-feature">
-    <header class="feature-heading">
-      <div><p class="feature-context">{{workspaceName()}}</p><h1>Analytics</h1></div>
+    <header class="feature-heading dayora-hero" data-hero="desk">
+      <div><h1>Analytics</h1></div>
       <a mat-stroked-button routerLink="/time-entries"><mat-icon>schedule</mat-icon>Time entries</a>
     </header>
     <form class="dayora-form-row feature-panel" (ngSubmit)="refresh()">
@@ -43,14 +45,32 @@ import { WorkspaceService } from '../workspace.service';
     @if(error()){<p role="alert">{{error()}}</p>}
     @if(loading()){<p role="status">Loading analytics…</p>}
     @else if(summary();as data){
-      <dl class="metrics">
-        <div class="feature-panel"><dt><mat-icon>timer</mat-icon>Focus time</dt><dd>{{duration(data.focusSeconds)}}</dd><small>{{data.completedSessions}} completed sessions</small></div>
-        <div class="feature-panel"><dt><mat-icon>schedule</mat-icon>Manual time</dt><dd>{{duration(data.manualSeconds)}}</dd></div>
-        <div class="feature-panel"><dt><mat-icon>task_alt</mat-icon>Tasks done</dt><dd>{{data.completedTasks}}</dd></div>
-        <div class="feature-panel"><dt><mat-icon>check_circle</mat-icon>Habit check-ins · account</dt><dd>{{data.completedHabits}}</dd></div>
-        <div class="feature-panel"><dt><mat-icon>timelapse</mat-icon>Habit time · account</dt><dd>{{duration(data.habitSeconds ?? 0)}}</dd></div>
+      <dl class="metrics dayora-reveal">
+        @for(card of metricCards(data); track card.label){
+          <div class="feature-panel metric-card" [attr.data-tone]="card.tone">
+            <dt>
+              <span class="metric-icon"><mat-icon aria-hidden="true">{{card.icon}}</mat-icon></span>
+              <span><span class="metric-label">{{card.label}}</span>@if(card.account){<small>Account</small>}</span>
+            </dt>
+            <dd>
+              <div class="metric-value">
+                @if(card.duration){
+                  @for(part of duration(card.value).split(' '); track part){
+                    <span class="duration-part">{{part.slice(0,-1)}}<span class="duration-unit">{{part.slice(-1)}}</span></span>
+                  }
+                } @else { <span>{{card.value}}</span> }
+              </div>
+              @if(card.detail){<small>{{card.detail}}</small>}
+            </dd>
+          </div>
+        }
       </dl>
-      <section class="feature-panel activity" aria-labelledby="activity-chart-title">
+    }
+    @if(appliedReport(); as report){
+      <app-analytics-time-pie [report]="report" />
+    }
+    @if(summary(); as data){
+      <section class="feature-panel activity dayora-reveal" aria-labelledby="activity-chart-title">
         <h2 id="activity-chart-title">Focus and manual time</h2>
         @if (data.focusSeconds || data.manualSeconds) {
           <div class="legend"><span><i class="focus"></i> Focus</span><span><i class="manual"></i> Manual</span></div>
@@ -78,11 +98,37 @@ import { WorkspaceService } from '../workspace.service';
     }
   </section>`,
   styles:[`
-    .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
-    .metrics dt,.legend,.legend span{display:flex;align-items:center;gap:7px;color:var(--dayora-muted)}
-    .metrics mat-icon{color:var(--dayora-primary);font-size:19px;width:19px;height:19px}
-    .metrics dd{margin:9px 0 0;font-weight:750;font-size:clamp(1.3rem,3vw,1.9rem)}
-    .metrics small,.chart-dates{color:var(--dayora-muted)}.activity{margin-bottom:16px}
+    .metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0}
+    .metrics .metric-card{min-width:0;display:flex;flex-direction:column;gap:16px;padding:16px;
+      --metric-accent:var(--dayora-primary-dark);
+      background:linear-gradient(150deg,color-mix(in srgb,var(--metric-accent) 10%,var(--dayora-solid)),var(--dayora-solid))}
+    .metric-card[data-tone="manual"]{--metric-accent:light-dark(#28736c,#80d8cd)}
+    .metric-card[data-tone="tasks"]{--metric-accent:light-dark(#426ba1,#a6cafa)}
+    .metric-card[data-tone="habits"]{--metric-accent:light-dark(#97541f,#ffc693)}
+    .metric-card[data-tone="habit-time"]{--metric-accent:light-dark(#98527d,#f4b7db)}
+    .metrics dt{display:flex;align-items:center;gap:9px;min-height:39px;color:var(--dayora-text)}
+    .metric-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:12px;
+      background:color-mix(in srgb,var(--metric-accent) 14%,transparent);color:var(--metric-accent)}
+    .metric-icon mat-icon{font-size:20px;width:20px;height:20px}
+    .metric-label{font-weight:650;line-height:1.2}
+    .metrics dd{margin:0}
+    .metric-value{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-weight:750;
+      font-size:clamp(1.3rem,2.15vw,1.85rem);line-height:1.15;font-variant-numeric:tabular-nums}
+    .duration-part{white-space:nowrap}
+    .duration-unit{font-size:.65em;color:var(--dayora-muted);margin-inline-start:2px}
+    .metrics small{display:block;margin-top:3px;color:var(--dayora-muted)}
+    .chart-dates,.legend,.legend span{color:var(--dayora-muted)}
+    .legend,.legend span{display:flex;align-items:center;gap:7px}.activity{margin-bottom:16px}
+    @media(max-width:1180px){
+      .metrics{grid-template-columns:repeat(6,minmax(0,1fr))}
+      .metric-card{grid-column:span 2}
+      .metric-card:nth-last-child(-n+2){grid-column:span 3}
+    }
+    @media(max-width:680px){
+      .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .metric-card,.metric-card:nth-last-child(-n+2){grid-column:span 1}
+      .metric-card:last-child{grid-column:1/-1}
+    }
     .legend{gap:16px}.legend i{width:10px;height:10px;border-radius:3px}
     .focus{background:var(--dayora-primary)}.manual{background:color-mix(in srgb,#239b91 80%,var(--dayora-primary))}
     .chart{display:flex;gap:clamp(3px,1.3vw,12px);align-items:end;height:146px;margin-top:14px;border-bottom:1px solid var(--feature-border);
@@ -121,11 +167,11 @@ export class AnalyticsPage {
   });
   chartMax=computed(()=>Math.max(1,...this.chart().map(bucket=>bucket.focus+bucket.manual)));
   summary=signal<AnalyticsSummary|null>(null); loading=signal(false); error=signal('');
+  readonly appliedReport = signal<{ workspaceId: string; timezone: string; end: string } | null>(null);
   private request=0;
   constructor(public api:Api,public workspace:WorkspaceService, invalidation:InvalidationService){
     invalidation.invalidated.pipe(takeUntilDestroyed()).subscribe(()=>{this.refresh();});
-     effect(()=>{const id=workspace.selectedId(); untracked(()=>{++this.request;this.summary.set(null);this.daily.set([]);this.error.set('');this.loading.set(false);if(id)void this.load(id);});}); }
-  workspaceName(){return this.workspace.workspaces().find(w=>w.id===this.workspace.selectedId())?.name||'No workspace selected';}
+     effect(()=>{const id=workspace.selectedId(); untracked(()=>{++this.request;this.summary.set(null);this.daily.set([]);this.error.set('');this.loading.set(false);this.appliedReport.set(null);if(id)void this.load(id);});}); }
   refresh(){const id=this.workspace.selectedId();if(id)void this.load(id);}
   changePage(event:PageEvent){
     this.pageIndex.set(event.pageIndex);
@@ -140,6 +186,7 @@ export class AnalyticsPage {
     const timezone=this.timezone.trim();
     try { new Intl.DateTimeFormat('en',{timeZone:timezone}); }
     catch { this.loading.set(false); this.error.set('Enter a valid timezone.'); return; }
+    this.appliedReport.set({ workspaceId: id, timezone, end: to });
     this.loading.set(true);
     try{
       const report=await firstValueFrom(forkJoin({
@@ -151,16 +198,17 @@ export class AnalyticsPage {
     catch{if(request===this.request)this.error.set('Could not load analytics. Try again.');}
     finally{if(request===this.request)this.loading.set(false);}
   }
-  duration(totalSeconds:number){
-    const hours=Math.floor(totalSeconds/3600);
-    const minutes=Math.floor(totalSeconds/60)%60;
-    const seconds=totalSeconds%60;
-    const parts:string[]=[];
-    if(hours)parts.push(`${hours}h`);
-    if(minutes)parts.push(`${minutes}m`);
-    if(seconds||!parts.length)parts.push(`${seconds}s`);
-    return parts.join(' ');
+  metricCards(data:AnalyticsSummary){
+    return [
+      { label:'Focus time',icon:'timer',tone:'focus',value:data.focusSeconds,duration:true,detail:`${data.completedSessions} completed sessions` },
+      { label:'Manual time',icon:'schedule',tone:'manual',value:data.manualSeconds,duration:true },
+      { label:'Tasks done',icon:'task_alt',tone:'tasks',value:data.completedTasks },
+      { label:'Habit check-ins',icon:'check_circle',tone:'habits',value:data.completedHabits,account:true },
+      { label:'Habit time',icon:'timelapse',tone:'habit-time',value:data.habitSeconds??0,duration:true,account:true },
+    ];
   }
+
+  readonly duration = formatAnalyticsDuration;
   private dateParam(date:Date|null){
     if(!date||!Number.isFinite(date.getTime()))return '';
     return [String(date.getFullYear()).padStart(4,'0'),String(date.getMonth()+1).padStart(2,'0'),

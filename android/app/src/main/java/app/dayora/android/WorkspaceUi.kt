@@ -8,6 +8,8 @@ import android.media.MediaPlayer
 import android.widget.ImageView
 import androidx.annotation.DrawableRes
 import androidx.annotation.RawRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -22,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -37,6 +40,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 internal fun JSONObject.field(name: String): String = if (isNull(name)) "" else optString(name)
 internal fun JSONObject.recordPath(collection: String) = "$collection/${getString("id")}?baseRevision=${getLong("revision")}"
@@ -129,30 +135,43 @@ private fun WorkspaceLoading() {
 }
 
 @Composable
+internal fun Modifier.dayoraEntrance(slide: Boolean = false): Modifier {
+    var shown by remember { mutableStateOf(!android.animation.ValueAnimator.areAnimatorsEnabled()) }
+    LaunchedEffect(Unit) { shown = true }
+    val progress by animateFloatAsState(if (shown) 1f else 0f, tween(360), label = "Dayora entrance")
+    return graphicsLayer {
+        alpha = .65f + .35f * progress
+        translationY = if (slide) 7.dp.toPx() * (1f - progress) else 0f
+    }
+}
+
+@Composable
 internal fun PhotoHeader(
     @DrawableRes photo: Int,
     title: String,
-    detail: String,
+    detail: String? = null,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     trailing: @Composable (() -> Unit)? = null
 ) {
     val solid = LocalSolidSurfaces.current
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = Color(0xFF251F37)) {
+    Surface(modifier.fillMaxWidth().dayoraEntrance(slide = true), shape = RoundedCornerShape(24.dp), color = Color(0xFF251F37)) {
         Box {
             if (!solid) Image(
                 painterResource(photo), null, Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop
             )
             Row(
-                Modifier.fillMaxWidth().background(
-                    Brush.horizontalGradient(listOf(Color(0xF0231C35), Color(0xA4231C35)))
-                ).padding(horizontal = 20.dp, vertical = 17.dp),
+                Modifier.fillMaxWidth().heightIn(min = if (compact) 78.dp else 132.dp).background(
+                    Brush.horizontalGradient(0f to Color(0xF5231C35), .54f to Color(0xD9251C43), 1f to Color(0x70251C43))
+                ).padding(horizontal = 20.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(title, Modifier.semantics { heading() }, color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    Text(detail, color = Color(0xFFEFE9F9), style = MaterialTheme.typography.bodyMedium)
+                    Text(title, Modifier.semantics { heading() }, color = Color.White,
+                        style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall)
+                    if (!detail.isNullOrBlank()) Text(detail, color = Color(0xFFEFE9F9), style = MaterialTheme.typography.bodyMedium)
                 }
                 trailing?.invoke()
             }
@@ -199,11 +218,17 @@ internal fun FeatureSheet(title: String, action: PageAction, close: () -> Unit, 
 }
 
 @Composable
-internal fun DeleteConfirmation(label: String, busy: Boolean, cancel: () -> Unit, confirm: () -> Unit) {
+internal fun DeleteConfirmation(
+    label: String,
+    busy: Boolean,
+    cancel: () -> Unit,
+    message: String = "This change applies to the workspace on all devices.",
+    confirm: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = { if (!busy) cancel() },
         title = { Text("Delete $label?") },
-        text = { Text("This change applies to the workspace on all devices.") },
+        text = { Text(message) },
         confirmButton = { TextButton(confirm, enabled = !busy) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(cancel, enabled = !busy) { Text("Cancel") } }
     )
@@ -232,18 +257,42 @@ internal fun DateField(label: String, value: String, onChange: (String) -> Unit,
         trailingIcon = { IconButton({ picking = true }) { Icon(Icons.Filled.CalendarToday, "Choose $label") } }
     )
     if (picking) {
-        val utc = java.time.ZoneOffset.UTC
-        val initial = (selected ?: java.time.LocalDate.now()).atStartOfDay().toInstant(utc).toEpochMilli()
-        val state = rememberDatePickerState(initialSelectedDateMillis = initial)
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = { TextButton({
-                state.selectedDateMillis?.let { onChange(java.time.Instant.ofEpochMilli(it).atZone(utc).toLocalDate().toString()) }
-                picking = false
-            }, enabled = state.selectedDateMillis != null) { Text("Select") } },
-            dismissButton = { TextButton({ picking = false }) { Text("Cancel") } }
-        ) { DatePicker(state) }
+        CalendarDateDialog(
+            selected ?: LocalDate.now(),
+            onDismiss = { picking = false },
+            onSelect = { onChange(it.toString()) },
+        )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CalendarDateDialog(
+    selected: LocalDate,
+    onDismiss: () -> Unit,
+    onSelect: (LocalDate) -> Unit,
+    latestDate: LocalDate? = null,
+    showModeToggle: Boolean = true,
+) {
+    val selectable = remember(latestDate) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                latestDate == null || Instant.ofEpochMilli(utcTimeMillis).atOffset(ZoneOffset.UTC).toLocalDate() <= latestDate
+            override fun isSelectableYear(year: Int): Boolean = latestDate == null || year <= latestDate.year
+        }
+    }
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = selected.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+        selectableDates = selectable,
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton({
+            state.selectedDateMillis?.let { onSelect(Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate()) }
+            onDismiss()
+        }, enabled = state.selectedDateMillis != null) { Text("Select") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    ) { DatePicker(state, showModeToggle = showModeToggle) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

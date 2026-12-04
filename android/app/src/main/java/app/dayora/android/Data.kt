@@ -68,9 +68,11 @@ class Repository private constructor(val context:Context) {
  val pushStatus=MutableStateFlow("")
  val changed=MutableStateFlow(0)
  val workspaceChanges=MutableStateFlow(0)
+ val runningCounter=MutableStateFlow<String?>(null)
  val appearance=MutableStateFlow("system" to "#7561d8")
  val db=Room.databaseBuilder(context,Database::class.java,"dayora.db").build()
  internal val activityUsage by lazy { ActivityUsage(this) }
+ internal val sleepDetection by lazy { SleepDetection(this) }
  private val client=OkHttpClient.Builder().followRedirects(false).build()
  private val syncMutex=Mutex()
  @Volatile var focusClockOffsetMs=0L
@@ -93,6 +95,7 @@ class Repository private constructor(val context:Context) {
   foregroundRefresh?.cancel()
   if(value){
    recordSessionActivity()
+   sleepDetection.schedule()
    foregroundRefresh=focusScope.launch {
     var restoredService=false
     while(isActive){
@@ -145,6 +148,7 @@ class Repository private constructor(val context:Context) {
   session=JSONObject().put("origin",current.optString("origin"))
   persist()
   authenticated.value=false
+  runningCounter.value=null
   appliedFocusState=null
   pushPrefs.edit().remove("registeredToken").remove("registeredOwner").apply()
   FocusForegroundService.stop(context)
@@ -215,7 +219,7 @@ class Repository private constructor(val context:Context) {
   // Origin is part of the account namespace: identical UUIDs on distinct servers never share records.
   val account=JSONObject(request("GET","/api/auth/me"))
   session.put("owner",normalized+"|"+account.getString("id")).put("sessionKey",account.optString("sessionKey"))
-  persist();message.value="";authenticated.value=true;schedule()
+  persist();message.value="";authenticated.value=true;sleepDetection.resumeAfterSignIn();schedule()
  }
  suspend fun confirmRevokedSession(sessionKey:String){
   if(sessionKey.isBlank()||!authenticated.value)return
@@ -261,7 +265,14 @@ class Repository private constructor(val context:Context) {
   val now=System.currentTimeMillis()
   if(!authenticated.value||owner!=account)return false
   if(now>=sent)focusClockOffsetMs=focusClockOffset(snapshot.getLong("epochMillis"),sent,now)
-  return applyFocusState(account,snapshot.optJSONObject("current"),snapshot.optJSONObject("latest"))
+  val current = snapshot.optJSONObject("current")
+  val updated = applyFocusState(account,current,snapshot.optJSONObject("latest"))
+  if (authenticated.value && owner == account) runningCounter.value = when {
+   snapshot.optBoolean("habitCounterRunning") -> "habit"
+   current?.optString("state") == "RUNNING" -> "focus"
+   else -> null
+  }
+  return updated
  }
  private suspend fun applyFocusState(account:String,current:JSONObject?,latest:JSONObject?):Boolean{
   if(!authenticated.value||owner!=account)return false
@@ -374,6 +385,8 @@ class Repository private constructor(val context:Context) {
     if(owner==account&&authenticated.value){
      val active=response.takeIf{it.optString("state") in listOf("RUNNING","PAUSED")}
      applyFocusState(account,active,response)
+     if (runningCounter.value != "habit") runningCounter.value =
+      if (active?.optString("state") == "RUNNING") "focus" else null
     }
    }catch(e:CancellationException){throw e}
    catch(e:Exception){

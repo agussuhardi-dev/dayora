@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,11 +10,12 @@ import { HabitsPage } from './habits.page';
 const habit:Habit={id:'h1',name:'Walk',color:'#7561d8',frequency:'DAILY',weekdays:null,archived:false,revision:2,createdAt:'',updatedAt:''};
 describe('HabitsPage',()=>{
   let api:any,workspace:any,page:HabitsPage;
+  let fixture: ComponentFixture<HabitsPage>;
   beforeEach(async()=>{
     api={online:signal(true),habits:vi.fn(()=>of([habit])),habitDailyProgress:vi.fn(()=>of([])),habitStreak:vi.fn(()=>of({current:3})),habitLogs:vi.fn(()=>of([])),createHabit:vi.fn(()=>of(habit)),updateHabit:vi.fn(()=>of(habit)),archiveHabit:vi.fn(()=>of({...habit,archived:true})),deleteHabit:vi.fn(()=>of(undefined)),completeHabit:vi.fn(()=>of({})),uncompleteHabit:vi.fn(()=>of(undefined))};
     workspace={accountId:signal('account1')};
     TestBed.configureTestingModule({imports:[HabitsPage],providers:[provideRouter([]),{provide:Api,useValue:api},{provide:WorkspaceService,useValue:workspace}]});
-    const fixture=TestBed.createComponent(HabitsPage);page=fixture.componentInstance;fixture.detectChanges();await fixture.whenStable();
+    fixture=TestBed.createComponent(HabitsPage);page=fixture.componentInstance;fixture.detectChanges();await fixture.whenStable();
   });
   it('loads scoped habits, streak and bounded logs',()=>{
     expect(page.habits()).toEqual([habit]);expect(page.details()['h1'].streak).toBe(3);
@@ -35,7 +36,8 @@ describe('HabitsPage',()=>{
   it('creates daily habits with null weekdays; validates weekly schedule',async()=>{
     page.name=' Read ';await page.save();expect(api.createHabit).toHaveBeenCalledWith(expect.objectContaining({name:'Read',weekdays:null}));
     page.name='Read';page.frequency='WEEKLY';await page.save();expect(api.createHabit).toHaveBeenCalledTimes(1);
-    page.selectDay(2,true);await page.save();expect(api.createHabit).toHaveBeenLastCalledWith(expect.objectContaining({frequency:'WEEKLY',weekdays:'2'}));
+    page.selectDay(2,true);page.selectDay(5,true);page.selectDay(7,true);page.selectDay(5,false);
+    await page.save();expect(api.createHabit).toHaveBeenLastCalledWith(expect.objectContaining({frequency:'WEEKLY',weekdays:'2,7'}));
   });
   it('edits with revision; archives and confirms deletion',async()=>{
     page.edit(habit);page.name='Run';await page.save();expect(api.updateHabit).toHaveBeenCalledWith(expect.objectContaining({name:'Run',revision:2}));
@@ -48,6 +50,29 @@ describe('HabitsPage',()=>{
     expect(page.scheduledProgress()).toEqual({total:1,done:0});
     page.tracked.set({h1:305});
     expect(page.scheduledProgress()).toEqual({total:1,done:1});
+  });
+  it('finds a server template by its Indonesian name and prefills an editable draft', async () => {
+    api.habitTemplates = vi.fn(() => of([
+      { code: 'walk', category: 'Movement', name: 'Walk', nameId: 'Jalan kaki', emoji: '🚶',
+        dailyTargetMinutes: 20, frequency: 'DAILY', weekdays: null },
+      { code: 'meal_prep', category: 'Food and drink', name: 'Meal prep', nameId: 'Siapkan bekal', emoji: '🍲',
+        dailyTargetMinutes: 30, frequency: 'WEEKLY', weekdays: '6,7' },
+    ]));
+    fixture.detectChanges();
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.habit-header-actions button');
+    expect(button.disabled).toBe(false);
+    button.click();
+    await vi.waitFor(() => expect(page.templates()).toHaveLength(2));
+    page.templateQuery.set('bekal');
+    fixture.detectChanges();
+    expect(page.visibleTemplates().map(item => item.code)).toEqual(['meal_prep']);
+    document.querySelector<HTMLButtonElement>('[aria-label="Use Meal prep template"]')!.click();
+    await vi.waitFor(() => expect(page.name).toBe('Meal prep'));
+    expect(api.habitTemplates).toHaveBeenCalledTimes(1);
+    expect(page.emoji()).toBe('🍲');
+    expect(page.dailyTargetMinutes).toBe(30);
+    expect(page.weekdays).toEqual([6, 7]);
+    expect(api.createHabit).not.toHaveBeenCalled();
   });
   it('retains failed edits and blocks offline or foreign mutations',async()=>{
     page.edit(habit);page.name='Run';api.updateHabit.mockReturnValue(throwError(()=>({status:409})));await page.save();expect(page.name).toBe('Run');expect(page.error()).toContain('changed elsewhere');
