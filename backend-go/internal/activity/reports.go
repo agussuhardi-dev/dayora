@@ -1,0 +1,208 @@
+package activity
+
+import (
+	"context"
+	"encoding/base64"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"dayora.app/backend/internal/civil"
+	"dayora.app/backend/internal/identity"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type durations struct {
+	TotalMillis        int64 `json:"totalMillis"`
+	FocusMillis        int64 `json:"focusMillis"`
+	HabitMillis        int64 `json:"habitMillis"`
+	OutsideTimerMillis int64 `json:"outsideTimerMillis"`
+	BlockedAttempts    int64 `json:"blockedAttempts"`
+}
+
+func (d *durations) scan() []any {
+	return []any{&d.TotalMillis, &d.FocusMillis, &d.HabitMillis, &d.OutsideTimerMillis, &d.BlockedAttempts}
+}
+
+type bucket struct {
+	Type string    `json:"type"`
+	Key  string    `json:"key"`
+	Time durations `json:"time"`
+}
+type item struct {
+	event
+	DeviceID pgtype.UUID `json:"deviceId"`
+	Time     durations   `json:"time"`
+}
+
+const reportMax = 93 * 24 * time.Hour
+
+func activityFilter(ctx context.Context, db queryer, owner pgtype.UUID, r *http.Request) (pgtype.UUID, *string, error) {
+	id, err := filterID(r)
+	if err != nil {
+		return id, nil, err
+	}
+	if id.Valid {
+		if _, err := findDevice(ctx, db, owner, id); err != nil {
+			return id, nil, err
+		}
+	}
+	value := r.URL.Query().Get("category")
+	if value == "" {
+		return id, nil, nil
+	}
+	if !categoryValid(value) {
+		return id, nil, invalid
+	}
+	return id, &value, nil
+}
+
+func (s Service) timeline(w http.ResponseWriter, r *http.Request, a identity.Session) {
+	from, to, err := parseRange(r, reportMax)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	ctx := r.Context()
+	scope, category, err := activityFilter(ctx, s.DB, a.Owner, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	size := 50
+	if raw := r.URL.Query().Get("size"); raw != "" {
+		size, err = strconv.Atoi(raw)
+	}
+	if err != nil || size < 1 || size > 200 {
+		reply(w, 0, nil, invalid)
+		return
+	}
+	var after *time.Time
+	var deviceID, eventID pgtype.UUID
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		v, err := base64.RawURLEncoding.DecodeString(raw)
+		if err != nil {
+			v, err = base64.URLEncoding.DecodeString(raw)
+		}
+		fields := strings.Split(string(v), ",")
+		if len(raw) > 220 || err != nil || len(fields) != 3 {
+			reply(w, 0, nil, invalid)
+			return
+		}
+		at, err := time.Parse(time.RFC3339Nano, fields[0])
+		if err != nil || !validRange(at, at.Add(time.Second), 0) || deviceID.Scan(fields[1]) != nil || eventID.Scan(fields[2]) != nil {
+			reply(w, 0, nil, invalid)
+			return
+		}
+		after = &at
+	}
+	rows, err := s.DB.Query(ctx, timelineSQL, a.Owner, scope, category, from, to, after, deviceID, eventID, size+1)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	data, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (out item, err error) {
+		err = row.Scan(append([]any{&out.ID, &out.DeviceID, &out.Kind, &out.TargetType, &out.Target, &out.Application, &out.Category, &out.StartedAt, &out.EndedAt}, out.Time.scan()...)...)
+		return
+	})
+	var next *string
+	if len(data) > size {
+		last := data[size-1]
+		value := base64.RawURLEncoding.EncodeToString([]byte(last.StartedAt.UTC().Format(time.RFC3339Nano) + "," + last.DeviceID.String() + "," + last.ID.String()))
+		next = &value
+		data = data[:size]
+	}
+	reply(w, 200, map[string]any{"items": data, "nextCursor": next}, err)
+}
+
+func (s Service) report(w http.ResponseWriter, r *http.Request, a identity.Session) {
+	q := r.URL.Query()
+	from, fromErr := time.Parse(time.DateOnly, q.Get("from"))
+	to, toErr := time.Parse(time.DateOnly, q.Get("to"))
+	if fromErr != nil || toErr != nil || to.Before(from) || !to.Before(from.AddDate(0, 0, 92)) {
+		reply(w, 0, nil, invalid)
+		return
+	}
+	ctx := r.Context()
+	scope, category, err := activityFilter(ctx, s.DB, a.Owner, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	zoneName := q.Get("timezone")
+	if zoneName == "" {
+		if err := s.DB.QueryRow(ctx, "select timezone from app_user where id=$1", a.Owner).Scan(&zoneName); err != nil {
+			reply(w, 0, nil, err)
+			return
+		}
+	}
+	zone, err := time.LoadLocation(zoneName)
+	if err != nil || zoneName == "Local" {
+		reply(w, 0, nil, invalid)
+		return
+	}
+	start, end := civil.StartOfDay(from, zone), civil.StartOfDay(to.AddDate(0, 0, 1), zone)
+	if !validRange(start, end, reportMax) {
+		reply(w, 0, nil, invalid)
+		return
+	}
+	var days []string
+	var starts, ends []time.Time
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+		days = append(days, d.Format(time.DateOnly))
+		starts = append(starts, civil.StartOfDay(d, zone))
+		ends = append(ends, civil.StartOfDay(d.AddDate(0, 0, 1), zone))
+	}
+	rows, err := s.DB.Query(ctx, reportSQL, a.Owner, scope, category, start, end, days, starts, ends)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	buckets, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (b bucket, err error) {
+		err = row.Scan(append([]any{&b.Type, &b.Key}, b.Time.scan()...)...)
+		return
+	})
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	groups := map[string][]bucket{"devices": {}, "targets": {}, "categories": {}, "days": {}, "states": {}}
+	groupByType := map[string]string{"DEVICE": "devices", "APP": "targets", "DOMAIN": "targets", "FEATURE": "targets", "CATEGORY": "categories", "DAY": "days", "STATE": "states"}
+	var total durations
+	for _, b := range buckets {
+		if b.Type == "TOTAL" {
+			total = b.Time
+			continue
+		}
+		group := groupByType[b.Type]
+		groups[group] = append(groups[group], b)
+	}
+	sort.Slice(groups["days"], func(i, j int) bool { return groups["days"][i].Key < groups["days"][j].Key })
+	reply(w, 200, map[string]any{"from": q.Get("from"), "to": q.Get("to"), "timezone": zoneName, "total": total,
+		"devices": groups["devices"], "targets": groups["targets"], "categories": groups["categories"], "days": groups["days"], "states": groups["states"]}, nil)
+}
+
+func (s Service) contexts(w http.ResponseWriter, r *http.Request, a identity.Session) {
+	from, to, err := parseRange(r, reportMax)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	type timer struct {
+		Context     string      `json:"context"`
+		ID          pgtype.UUID `json:"id"`
+		WorkspaceID pgtype.UUID `json:"workspaceId"`
+		From        time.Time   `json:"from"`
+		To          time.Time   `json:"to"`
+	}
+	rows, err := s.DB.Query(r.Context(), contextsSQL, a.Owner, from, to)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	data, err := pgx.CollectRows(rows, pgx.RowToStructByPos[timer])
+	reply(w, 200, data, err)
+}

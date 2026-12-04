@@ -11,7 +11,7 @@ Ketersediaan fitur per platform, batas implementasi, dan hasil pengujian ada di 
 - **Offline sync** memakai `GET /api/sync/bootstrap?deviceId={uuid}`, `GET /api/sync/pull?deviceId={uuid}&cursor={n}&limit=500`, dan `POST /api/sync/push`. Bootstrap mendaftarkan perangkat. Push menerima `{deviceId,operations:[{operationId,entityType,entityId,baseRevision,action,payload}]}`. Batch atomik, retry memakai operation ID yang sama, dan konflik revisi menghasilkan HTTP 409. Pull dan bootstrap mengembalikan `{cursor,changes:[{cursor,entityType,entityId,revision,deleted,payload}],hasMore}`. Akun berasal dari sesi.
 - **Entity push** mencakup `TASK`, `CALENDAR_EVENT`, `PROJECT`, `HABIT`, `HABIT_LOG`, `NOTE`, `WORKSPACE` untuk buat atau ubah nama, dan `SETTINGS`. Perubahan sesi fokus memakai Focus API dan catatan manual memakai Time Entries API. `FOCUS_SESSION` dan `TIME_ENTRY` tersedia saat bootstrap dan pull.
 - **REST** melayani Web dan implementasi Android native. Dukungan tiap entity di klien dapat berbeda.
-- **Database** memakai [baseline Liquibase](../backend/README.md#baseline-database). Calendar menerima Time Block dan project opsional. Time Entry menyimpan hasil Focus serta waktu manual.
+- **Database** memakai [baseline PostgreSQL Go](../backend-go/README.md). Importir membaca database Spring setelah semua changeset Liquibase diterapkan. Calendar menerima Time Block dan project opsional. Time Entry menyimpan hasil Focus serta waktu manual.
 - **Invalidasi via FCM**: Pesan data FCM memicu sync atau refetch REST. Mutasi sync yang menyimpan perubahan langsung mengirim satu invalidasi setelah batch commit. Klien melakukan reconciliation saat aktif kembali karena pesan dapat terlewat.
 
 ---

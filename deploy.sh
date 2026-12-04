@@ -14,6 +14,7 @@ docker buildx version >/dev/null 2>&1 || { echo 'Docker Buildx tidak ditemukan.'
 command -v ssh >/dev/null || { echo 'SSH tidak ditemukan.' >&2; exit 1; }
 command -v scp >/dev/null || { echo 'SCP tidak ditemukan.' >&2; exit 1; }
 [[ -f "$root/.env" ]] || { echo '.env tidak ditemukan.' >&2; exit 1; }
+docker compose --project-directory "$root" -f "$root/compose.yaml" config --quiet
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=15 -o ConnectionAttempts=1 -o ServerAliveInterval=10 -o ServerAliveCountMax=2)
 
 backend_image="dayora-backend:${tag}"
@@ -26,7 +27,7 @@ cleanup() { rm -f "$archive" "$cloudflared_archive"; }
 trap cleanup EXIT
 
 echo "Build image untuk $platform..."
-docker buildx build --platform "$platform" --load -t "$backend_image" "$root/backend"
+docker buildx build --platform "$platform" --load -t "$backend_image" "$root/backend-go"
 docker buildx build --platform "$platform" --load -t "$frontend_image" "$root/frontend"
 
 echo "Download Cloudflare Tunnel untuk $platform..."

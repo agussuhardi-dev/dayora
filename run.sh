@@ -22,24 +22,29 @@ if [[ -f "$root/.env" ]]; then
   set +a
 fi
 
-for program in mvn npm curl; do
+for program in npm curl; do
   command -v "$program" >/dev/null || { echo "$program tidak ditemukan." >&2; exit 1; }
 done
 [[ -d "$root/frontend/node_modules" ]] || { echo 'Jalankan npm install di frontend terlebih dahulu.' >&2; exit 1; }
 
-if [[ "$mode" == local ]]; then
-  command -v docker >/dev/null || { echo 'Docker tidak ditemukan.' >&2; exit 1; }
-  export POSTGRES_DB=dayora_fresh POSTGRES_USER=dayora POSTGRES_PASSWORD=dayora-dev POSTGRES_PORT=55432
-  export DATABASE_URL="jdbc:postgresql://127.0.0.1:$POSTGRES_PORT/$POSTGRES_DB"
-  export DATABASE_USERNAME="$POSTGRES_USER" DATABASE_PASSWORD="$POSTGRES_PASSWORD"
+if command -v go >/dev/null; then
+  go_command=(go)
+elif command -v mise >/dev/null; then
+  go_command=(mise exec go@1.25 -- go)
 else
-  : "${DATABASE_URL:?Isi DATABASE_URL di .env untuk --remote}"
-  : "${DATABASE_USERNAME:?Isi DATABASE_USERNAME di .env untuk --remote}"
-  : "${DATABASE_PASSWORD:?Isi DATABASE_PASSWORD di .env untuk --remote}"
+  echo 'Pasang Go 1.25 atau mise terlebih dahulu.' >&2
+  exit 1
 fi
 
-# The Angular development proxy expects the backend on port 8080.
-export SERVER_ADDRESS=127.0.0.1 SERVER_PORT=8080 SESSION_COOKIE_SECURE=false
+if [[ "$mode" == local ]]; then
+  command -v docker >/dev/null || { echo 'Docker tidak ditemukan.' >&2; exit 1; }
+  export DAYORA_GO_DATABASE_URL='postgresql://dayora:dayora-dev@127.0.0.1:55433/dayora_go?sslmode=disable'
+else
+  : "${DAYORA_GO_DATABASE_URL:?Isi DAYORA_GO_DATABASE_URL di .env untuk --remote}"
+fi
+
+export DAYORA_GO_LISTEN=127.0.0.1:8080 SESSION_COOKIE_SECURE=false
+export DAYORA_API_PROXY_TARGET=http://127.0.0.1:8080
 
 if [[ -n "${FIREBASE_PROJECT_ID:-}" && -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]; then
   adc_path="$GOOGLE_APPLICATION_CREDENTIALS"
@@ -69,16 +74,17 @@ for port in 8080 4200; do
 done
 
 if [[ "$mode" == local ]]; then
-  echo 'Database: PostgreSQL lokal dayora_fresh pada 127.0.0.1:55432'
-  docker compose -p dayora-fresh -f "$root/backend/compose.yaml" up -d --wait
+  echo 'Database Go PostgreSQL lokal dayora_go pada 127.0.0.1:55433'
+  docker compose -p dayora-go -f "$root/backend-go/compose.yaml" up -d --wait
 else
-  echo 'Database: koneksi DATABASE_URL dari .env atau environment'
+  echo 'Database Go dari DAYORA_GO_DATABASE_URL'
 fi
 
 # Give the two launchers separate process groups for clean shutdown of their children.
 set -m
 backend_pid=""
 frontend_pid=""
+binary_dir="$(mktemp -d "${TMPDIR:-/tmp}/dayora-go.XXXXXX")"
 
 cleanup() {
   for pid in "$frontend_pid" "$backend_pid"; do
@@ -87,6 +93,8 @@ cleanup() {
     fi
   done
   wait 2>/dev/null || true
+  rm -f "$binary_dir/dayora"
+  rmdir "$binary_dir"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -108,9 +116,11 @@ wait_until_ready() {
   return 1
 }
 
-(cd "$root/backend" && exec mvn -q spring-boot:run) &
+(cd "$root/backend-go" && "${go_command[@]}" build -o "$binary_dir/dayora" ./cmd/dayora)
+"$binary_dir/dayora" migrate
+"$binary_dir/dayora" &
 backend_pid=$!
-echo 'Menunggu backend dan migrasi Liquibase…'
+echo 'Menunggu backend Go…'
 wait_until_ready 'Backend' "$backend_pid" 'http://127.0.0.1:8080/actuator/health'
 
 (cd "$root/frontend" && exec npm start -- --host 127.0.0.1 --port 4200) &

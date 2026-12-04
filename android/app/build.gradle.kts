@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 plugins {
@@ -9,9 +10,15 @@ plugins {
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
-val dayoraApiUrl = providers.gradleProperty("DAYORA_API_URL").orElse(
-    localProperties.getProperty("DAYORA_API_URL", "https://dayora.mocking.my.id")
-).get()
+val dayoraApiUrl = providers.gradleProperty("DAYORA_API_URL")
+    .orElse(providers.environmentVariable("DAYORA_API_URL"))
+    .orElse(localProperties.getProperty("DAYORA_API_URL", "https://dayora.mocking.my.id"))
+    .get().trim().trimEnd('/')
+val dayoraApiOrigin = URI(dayoraApiUrl)
+require(
+    dayoraApiOrigin.scheme == "https" && dayoraApiOrigin.host != null && dayoraApiOrigin.userInfo == null &&
+        dayoraApiOrigin.path.isNullOrEmpty() && dayoraApiOrigin.query == null && dayoraApiOrigin.fragment == null
+) { "DAYORA_API_URL must be an HTTPS origin" }
 
 val firebaseResources = mapOf(
     "google_app_id" to "FIREBASE_APP_ID",
