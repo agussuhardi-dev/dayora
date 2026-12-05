@@ -33,19 +33,26 @@ func (s Service) Routes(mux *http.ServeMux, auth *identity.Identity) {
 	}
 }
 
+type mutationResult struct {
+	session
+	EpochMillis int64 `json:"epochMillis"`
+}
+
 func (s Service) start(w http.ResponseWriter, r *http.Request, account identity.Session) {
 	var request input
 	if err := web.Decode(w, r, &request, 8192); err != nil {
 		reply(w, 0, nil, planning.ErrInvalid)
 		return
 	}
-	var item session
+	var result mutationResult
 	err := s.locked(r.Context(), account.Owner, func(tx pgx.Tx) error {
+		now := nowUTC()
+		result.EpochMillis = now.UnixMilli()
 		var err error
-		item, err = start(r.Context(), tx, account.Owner, request, nowUTC())
+		result.session, err = start(r.Context(), tx, account.Owner, request, now)
 		return err
 	})
-	reply(w, http.StatusCreated, item, err)
+	reply(w, http.StatusCreated, result, err)
 }
 
 func (s Service) current(w http.ResponseWriter, r *http.Request, account identity.Session) {
@@ -144,8 +151,10 @@ func (s Service) operate(w http.ResponseWriter, r *http.Request, account identit
 	}
 	ctx := r.Context()
 	var item session
+	var epochMillis int64
 	err := s.locked(ctx, account.Owner, func(tx pgx.Tx) error {
 		now := nowUTC()
+		epochMillis = now.UnixMilli()
 		var err error
 		item, err = find(ctx, tx, account.Owner, id)
 		if err != nil {
@@ -187,7 +196,11 @@ func (s Service) operate(w http.ResponseWriter, r *http.Request, account identit
 	if action == "next" {
 		status = http.StatusCreated
 	}
-	reply(w, status, item, err)
+	if action == "get" {
+		reply(w, status, item, err)
+		return
+	}
+	reply(w, status, mutationResult{session: item, EpochMillis: epochMillis}, err)
 }
 
 type checkInCandidate struct {

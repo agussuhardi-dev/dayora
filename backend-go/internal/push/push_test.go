@@ -15,6 +15,8 @@ func (f testTransport) RoundTrip(r *http.Request) (*http.Response, error) { retu
 func TestFirebaseMessageContract(t *testing.T) {
 	for _, tc := range []struct{ kind, platform, wantConfig string }{
 		{"pomodoro_phase_changed", "ANDROID", "android"},
+		{"pomodoro_phase_changed", "ANDROID_FLUTTER", "android"},
+		{"focus_invalidated", "ANDROID_FLUTTER", "android"},
 		{"sync_invalidated", "WEB", "webpush"},
 		{"habit_reminder", "WEB", "notification"},
 		{"habit_goal_reached", "ANDROID", "android"},
@@ -34,6 +36,15 @@ func TestFirebaseMessageContract(t *testing.T) {
 				}
 				if out.Message[tc.wantConfig] == nil || !strings.Contains(string(out.Message["data"]), tc.kind) {
 					t.Fatalf("message = %s", out.Message)
+				}
+				if tc.platform == "ANDROID_FLUTTER" && (tc.kind == "focus_invalidated" || tc.kind == "pomodoro_phase_changed") {
+					var config map[string]string
+					if err := json.Unmarshal(out.Message["android"], &config); err != nil {
+						t.Fatal(err)
+					}
+					if config["priority"] != "HIGH" || out.Message["notification"] != nil {
+						t.Fatalf("timer sync must be high-priority data only: %s", out.Message)
+					}
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"name":"test"}`))}, nil
 			})}}

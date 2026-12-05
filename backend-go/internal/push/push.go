@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"dayora.app/backend/internal/identity"
@@ -133,21 +135,59 @@ type job struct {
 type target struct{ Key, Token, Platform string }
 
 func (s *Service) Run(ctx context.Context) {
+	wake := make(chan struct{}, 1)
+	var workers sync.WaitGroup
+	workers.Go(func() { s.listenForFocus(ctx, wake) })
+	workers.Go(func() { s.runQueue(ctx, wake, true) })
+	defer workers.Wait()
+	s.runQueue(ctx, nil, false)
+}
+
+func (s *Service) runQueue(ctx context.Context, wake <-chan struct{}, focus bool) {
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-wake:
+			s.drain(ctx, focus)
 		case <-tick.C:
-			s.drain(ctx)
+			s.drain(ctx, focus)
 		}
 	}
 }
-func (s *Service) drain(ctx context.Context) {
-	rows, err := s.DB.Query(ctx, `with next as(select job_key from push_job order by created_at,job_key limit 20 for update skip locked)
+
+func (s *Service) listenForFocus(ctx context.Context, wake chan<- struct{}) {
+	for ctx.Err() == nil {
+		// LISTEN owns a connection for its lifetime. Keep it outside the request pool.
+		conn, err := pgx.ConnectConfig(ctx, s.DB.Config().ConnConfig.Copy())
+		if err == nil {
+			_, err = conn.Exec(ctx, "LISTEN dayora_focus_push")
+			for err == nil && ctx.Err() == nil {
+				_, err = conn.WaitForNotification(ctx)
+				if err == nil {
+					select {
+					case wake <- struct{}{}:
+					default:
+					}
+				}
+			}
+			_ = conn.Close(context.Background())
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func (s *Service) drain(ctx context.Context, focus bool) {
+	rows, err := s.DB.Query(ctx, `with next as(select job_key from push_job
+		where (payload->>'type' is not distinct from 'focus_invalidated') = $1
+		order by created_at, job_key limit 20 for update skip locked)
 		delete from push_job j using next where j.job_key=next.job_key
-	returning j.job_key,j.owner_id,j.payload,j.token,coalesce(j.token_platform,''),(j.created_at>now()-interval '15 minutes')`)
+	returning j.job_key,j.owner_id,j.payload,j.token,coalesce(j.token_platform,''),(j.created_at>now()-interval '15 minutes')`, focus)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("claim push jobs", "error", err)
@@ -232,6 +272,18 @@ func (s *Service) deliver(ctx context.Context, item job) error {
 			first = err
 		}
 	}
+	if kind == "pomodoro_phase_changed" {
+		// Keep the visible phase alert separate from Android's data-only command.
+		alert := maps.Clone(item.Data)
+		alert["type"] = "pomodoro_phase_notice"
+		for _, t := range tokens {
+			if t.Platform == "ANDROID_FLUTTER" {
+				if err := s.send(ctx, t, alert); err != nil && first == nil && !errors.Is(err, errUnregistered) {
+					first = err
+				}
+			}
+		}
+	}
 	return first
 }
 
@@ -243,6 +295,9 @@ func (s *Service) send(ctx context.Context, t target, data map[string]string) er
 	switch {
 	case t.Platform == "IOS":
 		m["apns"] = applePushConfig(kind, data, time.Now())
+	case (kind == "focus_invalidated" || kind == "pomodoro_phase_changed") &&
+		(t.Platform == "ANDROID_FLUTTER" || t.Platform == "ANDROID"):
+		m["android"] = map[string]string{"ttl": "60s", "priority": "HIGH", "collapse_key": "dayora-focus"}
 	case kind == "session_revoked":
 		m["android"] = map[string]string{"ttl": "300s"}
 		m["webpush"] = map[string]any{"headers": map[string]string{"TTL": "300"}}
@@ -262,7 +317,7 @@ func (s *Service) send(ctx context.Context, t target, data map[string]string) er
 			m["android"] = map[string]string{"priority": "HIGH"}
 		}
 	}
-	if t.Platform == "ANDROID_FLUTTER" {
+	if t.Platform == "ANDROID_FLUTTER" && kind != "pomodoro_phase_changed" {
 		if title, body := mobileNotification(kind, data); title != "" {
 			m["notification"] = map[string]string{"title": title, "body": body}
 		}
@@ -324,8 +379,8 @@ func mobileNotification(kind string, data map[string]string) (title, body string
 		return data["title"], data["body"]
 	case "habit_goal_reached":
 		return "Target kebiasaan tercapai", data["habitName"]
-	case "pomodoro_phase_changed":
-		return "Dayora", "Fase Pomodoro berubah. Buka Dayora untuk melihat timer."
+	case "pomodoro_phase_changed", "pomodoro_phase_notice":
+		return "Dayora", "The Pomodoro phase changed. Open Dayora to view the timer."
 	default:
 		return "", ""
 	}

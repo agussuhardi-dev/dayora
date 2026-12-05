@@ -23,7 +23,10 @@ var iosPush string
 //go:embed 000004_ios_sleep.sql
 var iosSleep string
 
-var scripts = []string{initial, pushJobs, iosPush, iosSleep}
+//go:embed 000005_focus_push_wakeup.sql
+var focusPushWakeup string
+
+var scripts = []string{initial, pushJobs, iosPush, iosSleep, focusPushWakeup}
 
 func Apply(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {

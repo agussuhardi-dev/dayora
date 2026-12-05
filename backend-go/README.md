@@ -37,7 +37,7 @@ Pemetaan `sync_device` dan `activity_device` tetap terpisah sampai identitas per
 
 ## FCM dan pengujian
 
-Isi `FIREBASE_PROJECT_ID`, path `GOOGLE_APPLICATION_CREDENTIALS`, dan konfigurasi web Firebase dari `.env.example` untuk mengaktifkan push. Worker mengambil job setelah transaksi PostgreSQL commit. Pengiriman mengikuti semantik best-effort. Jika proses berhenti sesudah klaim, job yang sudah diklaim mungkin belum terkirim.
+Isi `FIREBASE_PROJECT_ID`, path `GOOGLE_APPLICATION_CREDENTIALS`, dan konfigurasi web Firebase dari `.env.example` untuk mengaktifkan push. Migrasi 005 membangunkan worker FCM untuk perubahan Focus atau Habit setelah transaksi PostgreSQL commit. Worker tersebut memakai polling sebagai cadangan jika listener terputus. Pengiriman mengikuti semantik best-effort. Jika proses berhenti sesudah klaim, job yang sudah diklaim mungkin belum terkirim.
 
 ```sh
 go test ./...

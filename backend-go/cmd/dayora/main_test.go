@@ -415,10 +415,32 @@ func checkPlanningAndPush(t *testing.T, client *browser, db *pgxpool.Pool, owner
 
 	type focusRecord struct {
 		ID, State, Phase string
+		EpochMillis      int64
 	}
+	listener, err := db.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = listener.Exec(t.Context(), "UNLISTEN dayora_focus_push")
+		listener.Release()
+	}()
+	if _, err := listener.Exec(t.Context(), "LISTEN dayora_focus_push"); err != nil {
+		t.Fatal(err)
+	}
+
 	var focusItem focusRecord
 	focusInput := `{"workspaceId":"` + workspace + `","taskId":"` + taskID + `","durationSeconds":120}`
 	decode(t, client.call("POST", "/api/focus", focusInput, "application/json", 201), &focusItem)
+	if focusItem.State != "RUNNING" || focusItem.EpochMillis == 0 {
+		t.Fatalf("focus start response = %+v", focusItem)
+	}
+	wakeCtx, cancelWake := context.WithTimeout(t.Context(), time.Second)
+	wake, err := listener.Conn().WaitForNotification(wakeCtx)
+	cancelWake()
+	if err != nil || wake.Channel != "dayora_focus_push" {
+		t.Fatalf("focus commit did not wake push worker: %v, %v", wake, err)
+	}
 	client.call("POST", "/api/focus", focusInput, "application/json", 409)
 	focusPath := "/api/focus/" + focusItem.ID
 	decode(t, client.call("POST", focusPath+"/pause", "{}", "application/json", 200), &focusItem)
