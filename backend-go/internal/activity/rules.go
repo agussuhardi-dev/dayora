@@ -270,6 +270,10 @@ func (s Service) policy(w http.ResponseWriter, r *http.Request, a identity.Sessi
 			return err
 		}
 		out.SyncEnabled = d.SyncEnabled
+		out.Exclusions, err = listExcluded(ctx, tx, a.Owner)
+		if err != nil {
+			return err
+		}
 		out.FocusRunning, err = focus.FocusRunning(ctx, tx, a.Owner, now)
 		if err != nil {
 			return err

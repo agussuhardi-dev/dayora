@@ -10,8 +10,15 @@ plugins {
 val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use(::load)
 }
+val dayoraApiUrlFromDotEnv = providers.fileContents(rootProject.layout.projectDirectory.file("../.env"))
+    .asText.map { contents ->
+        contents.lineSequence()
+            .mapNotNull { Regex("""^\s*(?:export\s+)?DAYORA_API_URL\s*=\s*(.*?)\s*$""").matchEntire(it) }
+            .firstOrNull()?.groupValues?.get(1)?.removeSurrounding("\"")?.removeSurrounding("'").orEmpty()
+    }.filter { it.isNotBlank() }
 val dayoraApiUrl = providers.gradleProperty("DAYORA_API_URL")
     .orElse(providers.environmentVariable("DAYORA_API_URL"))
+    .orElse(dayoraApiUrlFromDotEnv)
     .orElse(localProperties.getProperty("DAYORA_API_URL", "https://dayora.mocking.my.id"))
     .get().trim().trimEnd('/')
 val dayoraApiOrigin = URI(dayoraApiUrl)

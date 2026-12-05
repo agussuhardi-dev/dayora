@@ -14,6 +14,7 @@ import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { Api, AnalyticsDay, AnalyticsSummary } from '../api';
 import { WorkspaceService } from '../workspace.service';
 import { AnalyticsTimePie } from './analytics-time-pie.component';
+import { ActivityCoverageComponent } from './activity/activity-coverage.component';
 import { analyticsTimeByCategory, analyticsTimeCategories, formatAnalyticsDuration } from './analytics-time';
 
 interface MetricCard {
@@ -27,7 +28,7 @@ interface MetricCard {
 }
 
 @Component({
-  selector:'app-analytics',imports:[RouterLink, FormsModule, MatButtonModule, MatNativeDateModule, MatDatepickerModule, MatFormFieldModule, MatInputModule, MatIconModule, MatPaginatorModule, AnalyticsTimePie],
+  selector:'app-analytics',imports:[RouterLink, FormsModule, MatButtonModule, MatNativeDateModule, MatDatepickerModule, MatFormFieldModule, MatInputModule, MatIconModule, MatPaginatorModule, AnalyticsTimePie, ActivityCoverageComponent],
   template:`<section class="workspace-feature">
     <header class="feature-heading dayora-hero" data-hero="desk">
       <div><h1>Analytics</h1></div>
@@ -77,6 +78,7 @@ interface MetricCard {
       </dl>
     }
     @if(appliedReport(); as report){
+      <app-activity-coverage [date]="report.end" [timezone]="report.timezone" [detailed]="true" />
       <app-analytics-time-pie [report]="report" />
     }
     @if(summary()){

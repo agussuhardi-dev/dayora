@@ -41,6 +41,11 @@ const appLabels = new Map(Object.entries({
 }));
 
 const internalSuffixes = new Set(['example', 'home', 'internal', 'invalid', 'lan', 'local', 'localhost', 'onion', 'test']);
+const additionalAppLabels = new Map([
+  ['app.morphe.android.youtube', 'YouTube (Morphe)'],
+  ['macos.bundle.sha256.f3d365f50a793bdc7059f876d5db40c2d5bc8a7a5c0e461368ab3b81a2186e92', 'Google Chrome'],
+  ['macos.bundle.sha256.f238a5c8b2b01acfd4bd9f4f9fc9b4b5f68022f0a8de410d935997afdd1380d0', 'Visual Studio Code'],
+]);
 
 function favicon(host: string): string | undefined {
   const suffix = host.split('.').at(-1) ?? '';
@@ -58,11 +63,13 @@ export function activityTargetDisplay(type: string, target: string, application?
   const key = target.toLowerCase();
   const [host, feature] = key.split('/', 2);
   const packageName = type === 'FEATURE' ? host : key;
-  const appLabel = appLabels.get(packageName);
+  const packagedLabel = appLabels.get(packageName);
+  const appLabel = packagedLabel ?? additionalAppLabels.get(packageName);
   if (type === 'APP' || (type === 'FEATURE' && (png || appLabel || host === application?.toLowerCase()))) {
     const label = appLabel ?? (type === 'APP' ? target : host);
     const assetPackage = packageName === 'com.zhiliaoapp.musically' ? 'com.ss.android.ugc.trill' : packageName;
-    const asset = appLabel ? 'icons/activity/' + assetPackage + '.webp' : undefined;
+    const asset = packageName === 'app.morphe.android.youtube' ? 'icons/activity/com.google.android.youtube.webp'
+      : packagedLabel ? 'icons/activity/' + assetPackage + '.webp' : undefined;
     return {
       label: feature ? label + ' · ' + feature.replace(/[-_]/g, ' ') : label,
       icon: type === 'APP' ? 'apps' : 'play_circle',

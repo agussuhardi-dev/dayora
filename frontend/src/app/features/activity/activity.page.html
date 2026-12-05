@@ -8,7 +8,7 @@
   </header>
 
   <mat-tab-group animationDuration="180ms" [preserveContent]="true"
-    (selectedTabChange)="agentsTabOpen.set($event.tab.textLabel === 'Desktop agents')">
+    (selectedTabChange)="overviewOpen.set($event.index === 0); agentsTabOpen.set($event.tab.textLabel === 'Desktop agents'); $event.tab.textLabel === 'Privacy' && loadPrivacy()">
     <mat-tab label="Overview">
       <div class="filter-bar">
         <div class="presets">
@@ -42,21 +42,39 @@
         </mat-form-field>
         <button mat-flat-button [disabled]="loading()">Apply</button>
       </form>
+      <mat-form-field class="hidden-app-filter" appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Hidden apps</mat-label>
+        <mat-select multiple [value]="hiddenApps()" (selectionChange)="setHiddenApps($event.value)">
+          <mat-select-trigger>{{hiddenApps().length}} hidden</mat-select-trigger>
+          @for(app of hiddenAppOptions();track app.id){
+            <mat-option [value]="app.id">
+              {{app.label}}
+              @if(app.id!==app.label){<small class="hidden-app-id">{{app.id}}</small>}
+            </mat-option>
+          }
+        </mat-select>
+        <mat-hint>Hide apps from the rankings and timeline in this browser.</mat-hint>
+      </mat-form-field>
+      <div><mat-checkbox [checked]="showIdle()" (change)="showIdle.set($event.checked)">Show idle status in timeline</mat-checkbox></div>
       }
 
       @if(reportError()){<p class="activity-alert" role="alert">{{reportError()}}</p>}
       @if(loading()){<mat-progress-bar mode="indeterminate" aria-label="Loading Activity"/>}
       @else if(report();as result){
+        <app-activity-coverage [date]="result.to" [timezone]="result.timezone" />
         <div class="metric-grid">
           <mat-card class="metric" appearance="outlined"><mat-icon>timelapse</mat-icon><span>Screen time</span><strong>{{format(result.total.totalMillis)}}</strong></mat-card>
           <mat-card class="metric" appearance="outlined"><mat-icon>center_focus_strong</mat-icon><span>During Focus</span><strong>{{format(result.total.focusMillis)}}</strong></mat-card>
           <mat-card class="metric" appearance="outlined"><mat-icon>repeat</mat-icon><span>During Habit</span><strong>{{format(result.total.habitMillis)}}</strong></mat-card>
           <mat-card class="metric" appearance="outlined"><mat-icon>schedule</mat-icon><span>Outside timers</span><strong>{{format(result.total.outsideTimerMillis)}}</strong></mat-card>
         </div>
+        @if(hasHiddenActivity()){
+          <p class="muted">Screen time totals and the daily trend include hidden apps.</p>
+        }
         @if(!result.total.totalMillis && !result.total.blockedAttempts && !timeline().length){
           <mat-card appearance="outlined" class="empty-card">
             <mat-icon>monitoring</mat-icon><h2>No activity in this range</h2>
-            <p>Open Activity on Android, allow Usage Access, and enable account sync to see device activity here.</p>
+            <p>Connect a desktop agent or enable Activity sync on Android to see device activity here.</p>
           </mat-card>
         }
         <div class="charts">
@@ -74,9 +92,18 @@
           </mat-card>
           <mat-card class="chart-card" appearance="outlined">
             <h2>Most used apps and sites</h2>
-            <p class="muted">Share of recorded app and site time.</p>
+            @let scope = appliedFilters();
+            <div class="ranking-scope">
+              <span>{{scope.deviceId ? deviceName(scope.deviceId) : 'All devices'}} · {{scope.category || 'All categories'}}</span>
+              @if(scope.deviceId || scope.category){
+                <button mat-button type="button" (click)="clearScope()">Clear filters</button>
+              }
+              @if(hasHiddenActivity()){
+                <button mat-button type="button" (click)="setHiddenApps([])">Show hidden apps</button>
+              }
+            </div>
             @for(target of topTargets();track target.type+target.key){
-              @let display = targetDisplay(target.type,target.key);
+              @let display = targetDisplay(target.type,target.key,undefined,target.label);
               <div class="target-usage">
                 <div class="target-row">
                   <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage" [initials]="display.initials" [fallback]="display.icon" />
@@ -88,21 +115,44 @@
                 </div>
               </div>
             } @empty {<p>No app or website activity yet.</p>}
-            <p class="muted">{{result.total.blockedAttempts}} blocked attempts</p>
+            @if(topTargets().length < rankedTargets().length){
+              <button mat-button type="button" (click)="showMoreTargets()">Show more apps and sites</button>
+            }
+            @if(usageSources().length){
+              <details class="usage-sources">
+                <summary>Usage by device</summary>
+                <ul>
+                  @for(source of usageSources(); track source.id){
+                    <li>
+                      <strong>{{source.name}}</strong>
+                      @if(source.milliseconds){<span>{{format(source.milliseconds)}} synced</span>}
+                      @else if(source.syncEnabled){<span>No matching usage in this range</span>}
+                      @else if(source.platform==='ANDROID'){<span>Sync to account is off</span>}
+                      @else{<span>Sync is off</span>}
+                      @if(source.lastRecordedAt){
+                        <small>Latest recorded {{source.lastRecordedAt | date:'MMM d, HH:mm'}}</small>
+                      }
+                    </li>
+                  }
+                </ul>
+              </details>
+            }
+            <p class="muted">{{result.total.blockedAttempts}} recorded blocked attempts</p>
           </mat-card>
         </div>
         <mat-card class="timeline" appearance="outlined">
           <h2>Timeline</h2>
           @for(item of timeline();track item.deviceId+item.id){
-            @let display = targetDisplay(item.targetType,item.target,item.application);
+            @let display = targetDisplay(item.targetType,item.target,item.application,item.targetType==='APP' ? item.appName : undefined);
             <article class="timeline-row">
               <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage" [initials]="item.kind==='BLOCKED' ? undefined : display.initials" [fallback]="item.kind==='BLOCKED'?'block':display.icon" />
               <div>
                 <strong [title]="item.target">{{display.label}}</strong>
                 <span>
                   {{deviceName(item.deviceId)}} · {{item.startedAt | date:'MMM d, HH:mm'}}
+                  @if(item.endedAt && item.kind==='USAGE'){ – {{item.endedAt | date:'HH:mm'}} }
                   @if(item.application && !item.target.startsWith(item.application + '/')){
-                    · {{targetDisplay('APP',item.application).label}}
+                    · {{item.appName || targetDisplay('APP',item.application).label}}
                   }
                 </span>
                 @if(item.kind==='USAGE'){
@@ -115,7 +165,10 @@
               </div>
               <span>{{item.kind==='BLOCKED'?'Blocked':item.kind==='STATE'?'Device status':format(item.time.totalMillis)}}</span>
             </article>
-          }@empty{<p>No timeline entries for these filters.</p>}
+          }@empty{
+            @if(next()){<p>No visible entries on this page.</p>}
+            @else{<p>No visible timeline entries for these filters.</p>}
+          }
           @if(next()){<button mat-stroked-button type="button" (click)="loadMore()" [disabled]="loadingMore()">Load more</button>}
         </mat-card>
       }
@@ -168,6 +221,37 @@
         }
         @if (agentMessage()) { <p role="status">{{agentMessage()}}</p> }
       </section>
+    </mat-tab>
+    <mat-tab label="Privacy">
+      <mat-card class="timeline" appearance="outlined">
+        <h2>Excluded targets</h2>
+        <p class="muted">Dayora skips matching events when they sync and hides matching history in Activity and Analytics.</p>
+        <form class="dayora-form-row" (ngSubmit)="addExclusion()">
+          <mat-form-field appearance="outline">
+            <mat-label>Target type</mat-label>
+            <mat-select [(ngModel)]="exclusion.targetType" name="exclusionType" [disabled]="privacyBusy()">
+              @for(type of exclusionTypes;track type){<mat-option [value]="type">{{type}}</mat-option>}
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Target identifier</mat-label>
+            <input matInput [(ngModel)]="exclusion.target" name="exclusionTarget" maxlength="253" required
+              [disabled]="privacyBusy()" [attr.list]="exclusion.targetType==='APP' ? 'activity-exclusion-apps' : null">
+            <datalist id="activity-exclusion-apps">
+              @for(app of hiddenAppOptions();track app.id){<option [value]="app.id" [label]="app.label"></option>}
+            </datalist>
+          </mat-form-field>
+          <button mat-stroked-button type="submit" [disabled]="privacyBusy() || !exclusion.target.trim()">Add exclusion</button>
+        </form>
+        @if(privacyError()){<p class="activity-alert" role="alert">{{privacyError()}}</p>}
+        @for(entry of exclusions();track entry.targetType + ':' + entry.target){
+          <div class="timeline-row">
+            <div><strong>{{entry.target}}</strong><span>{{entry.targetType}}</span></div>
+            <button mat-icon-button type="button" (click)="removeExclusion(entry)" [disabled]="privacyBusy()"
+              [attr.aria-label]="'Remove exclusion for ' + entry.target"><mat-icon>close</mat-icon></button>
+          </div>
+        }
+      </mat-card>
     </mat-tab>
   </mat-tab-group>
   @if(devicesError()){<p class="activity-alert" role="alert">{{devicesError()}} <button mat-button (click)="loadDevices()">Retry</button></p>}

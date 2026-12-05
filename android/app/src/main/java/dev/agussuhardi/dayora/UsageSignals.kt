@@ -11,52 +11,49 @@ internal data class UsageSignal(val at: Long, val type: Int, val app: String = "
 internal data class UsageSpan(val start: Long, val end: Long, val target: String, val state: Boolean = false)
 
 internal fun usageSpans(signals: List<UsageSignal>, from: Long, to: Long): List<UsageSpan> = buildList {
-    var active: UsageSignal? = null
+    val resumed = mutableSetOf<Pair<String, String>>()
+    val open = mutableMapOf<String, Long>()
     var screenOff = false
     var keyguard = false
-    var changedAt = from
-    fun close(at: Long) {
-        val start = maxOf(from, changedAt)
-        if (at <= start) return
-        if (screenOff || keyguard) add(UsageSpan(start,at,"locked",true))
-        else active?.let { add(UsageSpan(start,at,it.app)) }
+    fun update(at: Long, targets: Set<String>) {
+        for (target in open.keys.toList()) {
+            if (target in targets) continue
+            val start = open.remove(target) ?: continue
+            if (at > start) add(UsageSpan(start, at, target, target == "locked"))
+        }
+        for (target in targets) open.putIfAbsent(target, maxOf(at, from))
     }
     for (signal in signals) {
         if (signal.at >= to) break
         when (signal.type) {
-            UsageEvents.Event.ACTIVITY_RESUMED -> {
-                if (signal.app.isBlank()) continue
-                if (active?.app == signal.app && active.screen == signal.screen) continue
-                close(signal.at); active = signal
-            }
+            UsageEvents.Event.ACTIVITY_RESUMED -> if (signal.app.isNotBlank()) resumed.add(signal.app to signal.screen)
             UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
-                if (signal.app != active?.app || signal.screen != active.screen) continue
-                close(signal.at); active = null
+                if (signal.screen.isBlank()) resumed.removeAll { (app, _) -> app == signal.app }
+                else resumed.remove(signal.app to signal.screen)
             }
-            UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
-                if (screenOff) continue
-                close(signal.at); screenOff = true
-            }
-            UsageEvents.Event.SCREEN_INTERACTIVE -> {
-                if (!screenOff) continue
-                close(signal.at); screenOff = false
-            }
-            UsageEvents.Event.KEYGUARD_SHOWN -> {
-                if (keyguard) continue
-                close(signal.at); keyguard = true
-            }
-            UsageEvents.Event.KEYGUARD_HIDDEN -> {
-                if (!keyguard) continue
-                close(signal.at); keyguard = false
-            }
+            UsageEvents.Event.SCREEN_NON_INTERACTIVE -> screenOff = true
+            UsageEvents.Event.SCREEN_INTERACTIVE -> screenOff = false
+            UsageEvents.Event.KEYGUARD_SHOWN -> keyguard = true
+            UsageEvents.Event.KEYGUARD_HIDDEN -> keyguard = false
             UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> {
-                close(signal.at); active = null; screenOff = false; keyguard = false
+                resumed.clear(); screenOff = false; keyguard = false
             }
             else -> continue
         }
-        changedAt = signal.at
+        val targets = if (screenOff || keyguard) setOf("locked") else resumed.mapTo(mutableSetOf()) { it.first }
+        update(signal.at, targets)
     }
-    close(to)
+    update(to, emptySet())
+}.sortedBy { it.start }
+
+internal fun splitUsageSpan(span: UsageSpan, syncSince: Long): Sequence<UsageSpan> = sequence {
+    val day = Duration.ofDays(1).toMillis()
+    var start = span.start
+    while (start < span.end) {
+        val end = minOf(span.end, start + day, if (syncSince > start) syncSince else span.end)
+        yield(span.copy(start = start, end = end))
+        start = end
+    }
 }
 
 internal data class SleepEstimate(val start: Instant, val end: Instant)

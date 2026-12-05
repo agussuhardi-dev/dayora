@@ -51,12 +51,14 @@ class ActivityUsageTest {
     @Test fun trackerCarriesForegroundAcrossBatchesAndSeparatesLockedScreen() {
         val signals=listOf(
             UsageSignal(50,Event.ACTIVITY_RESUMED,"browser","Home"),
+            UsageSignal(135,Event.ACTIVITY_PAUSED,"browser","Home"),
             UsageSignal(135,Event.ACTIVITY_RESUMED,"reader","Library"),
             UsageSignal(140,Event.ACTIVITY_STOPPED,"browser","Home"),
             UsageSignal(160,Event.KEYGUARD_SHOWN),
             UsageSignal(170,Event.SCREEN_NON_INTERACTIVE),
             UsageSignal(215,Event.SCREEN_INTERACTIVE),
             UsageSignal(230,Event.KEYGUARD_HIDDEN),
+            UsageSignal(232,Event.ACTIVITY_PAUSED,"reader","Library"),
             UsageSignal(232,Event.ACTIVITY_RESUMED,"notes","Editor")
         )
         val actual=usageSpans(signals,100,250)
@@ -64,6 +66,28 @@ class ActivityUsageTest {
         assertEquals(25L,actual.filter { it.target=="reader"&&it.start<160 }.sumOf { it.end-it.start })
         assertEquals(70L,actual.filter { it.state }.sumOf { it.end-it.start })
         assertEquals(UsageSpan(232,250,"notes"),actual.last())
+    }
+
+    @Test fun tracksOngoingYouTubeAlongsideAnotherResumedAppWithoutDuplicatingItsActivities() {
+        val signals = listOf(
+            UsageSignal(100, Event.ACTIVITY_RESUMED, "com.google.android.youtube", "Watch"),
+            UsageSignal(110, Event.ACTIVITY_RESUMED, "com.google.android.youtube", "Player"),
+            UsageSignal(120, Event.ACTIVITY_PAUSED, "com.google.android.youtube", "Watch"),
+            UsageSignal(130, Event.ACTIVITY_RESUMED, "com.example.notes", "Editor"),
+        )
+        assertEquals(
+            listOf(UsageSpan(115, 160, "com.google.android.youtube"), UsageSpan(130, 160, "com.example.notes")),
+            usageSpans(signals, 115, 160)
+        )
+    }
+
+    @Test fun splitsAtSyncOptInAndAtTheServerMaximumWithoutLosingTime() {
+        val day = 86_400_000L
+        val span = UsageSpan(100, day + 300, "com.google.android.youtube")
+        assertEquals(
+            listOf(span.copy(end = 200), span.copy(start = 200, end = day + 200), span.copy(start = day + 200)),
+            splitUsageSpan(span, 200).toList()
+        )
     }
 
     @Test fun overnightBlockAppliesUntilMorningOnTheNextLocalDay() {
@@ -81,7 +105,9 @@ class ActivityUsageTest {
         assertEquals(midnight.toEpochMilli(),from)
         val signals=listOf(
             UsageSignal(from-100_000,Event.ACTIVITY_RESUMED,"reader","Home"),
+            UsageSignal(from+20_000,Event.ACTIVITY_PAUSED,"reader","Home"),
             UsageSignal(from+20_000,Event.ACTIVITY_RESUMED,"notes","Editor"),
+            UsageSignal(from+35_000,Event.ACTIVITY_PAUSED,"notes","Editor"),
             UsageSignal(from+35_000,Event.ACTIVITY_RESUMED,"reader","Home"),
             UsageSignal(from+60_000,Event.SCREEN_NON_INTERACTIVE),
             UsageSignal(from+70_000,Event.SCREEN_INTERACTIVE),

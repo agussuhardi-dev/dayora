@@ -4,7 +4,41 @@
     <option name="autoReloadType" value="NONE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="" />
+    <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/build.gradle.kts" beforeDir="false" afterPath="$PROJECT_DIR$/app/build.gradle.kts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/ActivityScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/ActivityScreen.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/ActivityUsage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/ActivityUsage.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/Data.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/Data.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/RequiredDeviceSetup.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/RequiredDeviceSetup.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/UsageSignals.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/UsageSignals.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/test/java/dev/agussuhardi/dayora/ActivityUsageTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/dev/agussuhardi/dayora/ActivityUsageTest.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/cmd/dayora/main_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/cmd/dayora/main_test.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/activity/activity.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/activity/activity.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/activity/agents.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/activity/agents.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/activity/report_sql.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/activity/report_sql.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/activity/reports.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/activity/reports.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/activity/rules.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/activity/rules.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/analytics/analytics.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/analytics/analytics.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/cutover/import.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/cutover/import.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/migrations/migrate.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/migrations/migrate.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../desktop-agent/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/../desktop-agent/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../desktop-agent/packaging/macos/build.sh" beforeDir="false" afterPath="$PROJECT_DIR$/../desktop-agent/packaging/macos/build.sh" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../desktop-agent/src/main.rs" beforeDir="false" afterPath="$PROJECT_DIR$/../desktop-agent/src/main.rs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../desktop-agent/src/platform.rs" beforeDir="false" afterPath="$PROJECT_DIR$/../desktop-agent/src/platform.rs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../desktop-agent/src/recorder.rs" beforeDir="false" afterPath="$PROJECT_DIR$/../desktop-agent/src/recorder.rs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.api.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.api.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.html" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.scss" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.scss" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/activity/activity.page.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/analytics-time-pie.component.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/analytics-time-pie.component.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/analytics-time-pie.component.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/analytics-time-pie.component.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/analytics.page.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/analytics.page.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/analytics.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/analytics.page.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus-deadline.spec.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus-deadline.spec.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus.page.ts" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />

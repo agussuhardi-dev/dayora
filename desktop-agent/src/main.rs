@@ -1,17 +1,20 @@
+#[cfg(any(target_os = "macos", test))]
+mod browser;
 mod platform;
 mod recorder;
 
 use chrono::Utc;
 use reqwest::{Url, blocking::Client, redirect::Policy};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{
+    collections::HashSet,
     env,
     error::Error,
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, RwLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -39,6 +42,49 @@ fn queue(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Exclusion {
+    target_type: String,
+    target: String,
+}
+
+#[derive(Default)]
+struct RecordingPolicy {
+    apps: HashSet<String>,
+    #[cfg(target_os = "macos")]
+    domains: HashSet<String>,
+}
+
+impl From<Vec<Exclusion>> for RecordingPolicy {
+    fn from(entries: Vec<Exclusion>) -> Self {
+        let mut policy = Self::default();
+        for entry in entries {
+            match entry.target_type.as_str() {
+                "APP" => {
+                    policy.apps.insert(entry.target);
+                }
+                #[cfg(target_os = "macos")]
+                "DOMAIN" => {
+                    policy.domains.insert(entry.target);
+                }
+                _ => {}
+            }
+        }
+        policy
+    }
+}
+
+fn fetch_recording_policy(client: &Client, endpoint: &Url, token: &str) -> Result<Vec<Exclusion>> {
+    let policy_url = endpoint.join("exclusions")?;
+    Ok(client
+        .get(policy_url)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?
+        .json()?)
+}
+
 fn enqueue(db: &Connection, event: recorder::Event) -> Result<()> {
     db.execute(
         "INSERT INTO events VALUES (?1, ?2)",
@@ -61,14 +107,33 @@ fn record(path: &Path, credentials: Option<(Url, String)>) -> Result<()> {
     if let Some((endpoint, _)) = &credentials {
         bind(&mut db, endpoint)?;
     }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS recording_policy (slot INTEGER PRIMARY KEY CHECK (slot = 1), value TEXT NOT NULL)")?;
+    let cached: Option<String> = db
+        .query_row(
+            "SELECT value FROM recording_policy WHERE slot=1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let policy = Arc::new(RwLock::new(
+        cached
+            .and_then(|value| serde_json::from_str::<Vec<Exclusion>>(&value).ok())
+            .map(RecordingPolicy::from),
+    ));
     let running = Arc::new(AtomicBool::new(true));
     let flag = Arc::clone(&running);
     ctrlc::set_handler(move || flag.store(false, Ordering::Relaxed))?;
     let sync_worker = credentials.map(|(endpoint, token)| {
         let path = path.to_path_buf();
         let running = Arc::clone(&running);
+        let policy = Arc::clone(&policy);
         thread::spawn(move || -> std::result::Result<(), String> {
             let mut db = queue(&path).map_err(|error| error.to_string())?;
+            let client = Client::builder()
+                .timeout(Duration::from_secs(5))
+                .redirect(Policy::none())
+                .build()
+                .map_err(|error| error.to_string())?;
             let mut previous = "";
             while running.load(Ordering::Relaxed) {
                 let status = connection_status(&endpoint, &token);
@@ -77,6 +142,17 @@ fn record(path: &Path, credentials: Option<(Url, String)>) -> Result<()> {
                     previous = status;
                 }
                 if status == "Connected" {
+                    if let Ok(entries) = fetch_recording_policy(&client, &endpoint, &token) {
+                        let value =
+                            serde_json::to_string(&entries).map_err(|error| error.to_string())?;
+                        *policy.write().unwrap() = Some(entries.into());
+                        if let Err(error) = db.execute(
+                            "INSERT OR REPLACE INTO recording_policy VALUES (1,?1)",
+                            [value],
+                        ) {
+                            eprintln!("Could not cache recording exclusions: {error}");
+                        }
+                    }
                     if let Err(error) = upload(&mut db, &endpoint, &token) {
                         eprintln!("Sync pending: {error}");
                     }
@@ -91,7 +167,7 @@ fn record(path: &Path, credentials: Option<(Url, String)>) -> Result<()> {
             Ok(())
         })
     });
-    let result = capture(&db, &running);
+    let result = capture(&db, &running, &policy);
     running.store(false, Ordering::Relaxed);
     if let Some(worker) = sync_worker {
         worker
@@ -102,9 +178,15 @@ fn record(path: &Path, credentials: Option<(Url, String)>) -> Result<()> {
     result
 }
 
-fn capture(db: &Connection, running: &AtomicBool) -> Result<()> {
+fn capture(
+    db: &Connection,
+    running: &AtomicBool,
+    policy: &RwLock<Option<RecordingPolicy>>,
+) -> Result<()> {
     let mut recorder = recorder::Recorder::default();
     let mut previous = None;
+    #[cfg(target_os = "macos")]
+    let mut browser = browser::Sampler::default();
     while running.load(Ordering::Relaxed) {
         let observation = platform::sample();
         if previous.as_ref() != Some(&observation) {
@@ -113,7 +195,37 @@ fn capture(db: &Connection, running: &AtomicBool) -> Result<()> {
             }
             previous = Some(observation.clone());
         }
-        if let Some(event) = recorder.sample(observation, Utc::now(), Instant::now()) {
+        let tick = Instant::now();
+        let now = Utc::now();
+        let event = {
+            let rules = policy.read().unwrap();
+            let excluded = matches!(&observation, platform::Observation::App(app)
+                if rules.as_ref().is_some_and(|rules| rules.apps.contains(&app.target)));
+            #[cfg(target_os = "macos")]
+            let observation = {
+                let active_browser = match (&observation, rules.as_ref()) {
+                    // Start domain collection after this server supplies its exclusion policy.
+                    (platform::Observation::App(app), Some(_)) if !excluded => app.browser,
+                    _ => None,
+                };
+                match (observation, browser.sample(active_browser, tick)) {
+                    (platform::Observation::App(app), Some(domain)) => {
+                        platform::Observation::Site { app, domain }
+                    }
+                    (observation, _) => observation,
+                }
+            };
+            #[cfg(target_os = "macos")]
+            let excluded = excluded
+                || matches!((&observation, rules.as_ref()),
+                (platform::Observation::Site { domain, .. }, Some(rules)) if rules.domains.contains(domain));
+            if excluded {
+                recorder.sample(platform::Observation::Idle, now, tick)
+            } else {
+                recorder.sample(observation, now, tick)
+            }
+        };
+        if let Some(event) = event {
             enqueue(db, event)?;
         }
         thread::sleep(Duration::from_secs(1));
@@ -163,50 +275,85 @@ fn upload(db: &mut Connection, endpoint: &Url, token: &str) -> Result<()> {
         .timeout(Duration::from_secs(15))
         .redirect(Policy::none())
         .build()?;
+    let mut after = 0;
+    let mut rejected = 0;
     loop {
         let pending = {
-            let mut rows = db.prepare("SELECT id,payload FROM events ORDER BY rowid LIMIT 100")?;
-            rows.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            let mut rows = db.prepare(
+                "SELECT rowid,id,payload FROM events WHERE rowid>?1 ORDER BY rowid LIMIT 100",
+            )?;
+            rows.query_map([after], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?
         };
         if pending.is_empty() {
             break;
         }
-        let events: Vec<Value> = pending
-            .iter()
-            .map(|(_, payload)| serde_json::from_str(payload))
-            .collect::<std::result::Result<_, _>>()?;
-        let response = client
-            .post(endpoint.clone())
-            .bearer_auth(token)
-            .json(&serde_json::json!({ "events": events }))
-            .send()?;
-        if !response.status().is_success() {
-            return Err(format!("Sync returned HTTP {}; queue retained", response.status()).into());
-        }
-        #[derive(serde::Deserialize)]
-        struct Receipt {
-            stored: usize,
-            duplicates: usize,
-            ignored: usize,
-        }
-        let receipt: Receipt = response.json()?;
-        if receipt.stored + receipt.duplicates + receipt.ignored != pending.len() {
-            return Err("Unexpected server receipt; queue retained".into());
-        }
-        let tx = db.transaction()?;
-        for (id, _) in &pending {
-            tx.execute("DELETE FROM events WHERE id=?1", [id])?;
-        }
-        tx.commit()?;
-        println!(
-            "Synced {} new, {} duplicate, {} ignored",
-            receipt.stored, receipt.duplicates, receipt.ignored
-        );
+        after = pending.last().unwrap().0;
+        rejected += upload_batch(db, &client, endpoint, token, &pending)?;
+    }
+    if rejected > 0 {
+        return Err(format!("{rejected} rejected Activity events retained for retry").into());
     }
     Ok(())
+}
+
+fn upload_batch(
+    db: &mut Connection,
+    client: &Client,
+    endpoint: &Url,
+    token: &str,
+    pending: &[(i64, String, String)],
+) -> Result<usize> {
+    let events: Vec<Value> = pending
+        .iter()
+        .map(|(_, _, payload)| serde_json::from_str(payload))
+        .collect::<std::result::Result<_, _>>()?;
+    let response = client
+        .post(endpoint.clone())
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "events": events }))
+        .send()?;
+    let status = response.status();
+    if matches!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::CONFLICT
+    ) {
+        if pending.len() == 1 {
+            return Ok(1);
+        }
+        let (first, second) = pending.split_at(pending.len() / 2);
+        return Ok(upload_batch(db, client, endpoint, token, first)?
+            + upload_batch(db, client, endpoint, token, second)?);
+    }
+    if !status.is_success() {
+        return Err(format!("Sync returned HTTP {status}; queue retained").into());
+    }
+    #[derive(serde::Deserialize)]
+    struct Receipt {
+        stored: usize,
+        duplicates: usize,
+        ignored: usize,
+    }
+    let receipt: Receipt = response.json()?;
+    if receipt.stored + receipt.duplicates + receipt.ignored != pending.len() {
+        return Err("Unexpected server receipt; queue retained".into());
+    }
+    let tx = db.transaction()?;
+    for (_, id, _) in pending {
+        tx.execute("DELETE FROM events WHERE id=?1", [id])?;
+    }
+    tx.commit()?;
+    println!(
+        "Synced {} new, {} duplicate, {} ignored",
+        receipt.stored, receipt.duplicates, receipt.ignored
+    );
+    Ok(0)
 }
 
 const ORIGIN: &str = match option_env!("DAYORA_BUILD_ORIGIN") {

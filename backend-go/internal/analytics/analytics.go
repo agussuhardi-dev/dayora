@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"dev.agussuhardi.dayora/internal/activity"
 	"dev.agussuhardi.dayora/internal/civil"
 	"dev.agussuhardi.dayora/internal/web"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -161,6 +162,7 @@ with periods as (
 	select e.kind, e.device_id, e.span * b.span span
 	from activity_event e cross join bounds b
 	where e.owner_id = $1 and e.kind in ('USAGE', 'STATE') and e.span && b.span
+	  and not ` + activity.ExcludedEventSQL + `
 ), inactive as (
 	select device_id, range_agg(span) spans from activity where kind = 'STATE' group by device_id
 ), usage as (

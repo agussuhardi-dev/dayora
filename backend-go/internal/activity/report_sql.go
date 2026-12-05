@@ -1,5 +1,12 @@
 package activity
 
+// ExcludedEventSQL matches the account's privacy rules against an event aliased as e.
+const ExcludedEventSQL = `exists (
+          select 1 from activity_exclusion x where x.owner_id=e.owner_id and (
+            (x.target_type=e.target_type and x.target=e.target) or
+            (x.target_type='APP' and x.target=e.application))
+        )`
+
 const contextSQL = `with query as (
         select $1::uuid owner, $2::uuid device, $3::text category, tstzrange($4,$5,'[)') bounds
       ), context as (
@@ -26,7 +33,7 @@ const contextSQL = `with query as (
       )`
 
 const timelineSQL = contextSQL + `
-select e.id,e.device_id,e.kind,e.target_type,e.target,e.application,e.category,e.started_at,e.ended_at, activity_millis(spans) total_ms,
+select e.id,e.device_id,e.kind,e.target_type,e.target,e.application,e.category,e.started_at,e.ended_at,e.app_name, activity_millis(spans) total_ms,
       activity_millis(spans * c.focus) focus_ms,
       activity_millis((spans * c.habit) - c.focus) habit_ms,
       activity_millis(spans - (c.focus + c.habit)) outside_ms,
@@ -34,32 +41,87 @@ select e.id,e.device_id,e.kind,e.target_type,e.target,e.application,e.category,e
         from prepared e cross join context c
         cross join lateral (select e.usage spans, case when e.kind='BLOCKED' then 1 else 0 end attempts) totals
         where ($6::timestamptz is null or (e.started_at,e.device_id,e.id)<($6,$7,$8))
+          and (not $10::boolean or not ` + ExcludedEventSQL + `)
         order by e.started_at desc,e.device_id desc,e.id desc limit $9`
 
 const reportSQL = contextSQL + `
-, days(day,bounds) as (select day,tstzrange(lo,hi,'[)') from unnest($6::text[],$7::timestamptz[],$8::timestamptz[]) d(day,lo,hi)), rollup as (
-          select 'TOTAL' type, '' key, range_agg(usage) spans, count(*) filter(where kind='BLOCKED') attempts
-          from prepared
+, days(day,bounds) as (select day,tstzrange(lo,hi,'[)') from unnest($6::text[],$7::timestamptz[],$8::timestamptz[]) d(day,lo,hi)),
+        visible as (select e.* from prepared e where not $9::boolean or not ` + ExcludedEventSQL + `),
+        rollup as (
+          select 'TOTAL' type, '' key, range_agg(usage) spans, count(*) filter(where kind='BLOCKED') attempts, null::text label
+          from visible
           union all
-          select 'DEVICE',device_id::text,range_agg(usage),count(*) filter(where kind='BLOCKED')
-          from prepared where kind<>'STATE' group by device_id
+          select 'DEVICE',device_id::text,range_agg(usage),count(*) filter(where kind='BLOCKED'),null
+          from visible where kind<>'STATE' group by device_id
           union all
-          select target_type,target,range_agg(usage),count(*) filter(where kind='BLOCKED')
-          from prepared where kind<>'STATE' group by target_type,target
+          select target_type,target,range_agg(usage),count(*) filter(where kind='BLOCKED'),max(app_name) filter(where target_type='APP')
+          from visible where kind<>'STATE' group by target_type,target
           union all
-          select 'CATEGORY',category,range_agg(usage),count(*) filter(where kind='BLOCKED')
-          from prepared where kind<>'STATE' group by category
+          select 'CATEGORY',category,range_agg(usage),count(*) filter(where kind='BLOCKED'),null
+          from visible where kind<>'STATE' group by category
           union all
-          select 'STATE',target,range_agg(clipped),0 from selected where kind='STATE' group by target
+          select 'STATE',target,range_agg(clipped),0,null from selected where kind='STATE' group by target
           union all
           select 'DAY',d.day,range_agg(e.usage*tstzmultirange(d.bounds)),
-            count(*) filter(where e.kind='BLOCKED') from days d left join prepared e on e.clipped && d.bounds group by d.day
+            count(*) filter(where e.kind='BLOCKED'),null from days d left join visible e on e.clipped && d.bounds group by d.day
         )
-        select type,key,activity_millis(spans) total_ms,
+        select type,key,label,activity_millis(spans) total_ms,
       activity_millis(spans * c.focus) focus_ms,
       activity_millis((spans * c.habit) - c.focus) habit_ms,
       activity_millis(spans - (c.focus + c.habit)) outside_ms,
       attempts from rollup cross join context c order by type,total_ms desc,key`
+
+const coverageSQL = contextSQL + `
+      , visible as (
+        select e.* from prepared e
+        where not ` + ExcludedEventSQL + `
+      ), source as (
+        select tstzmultirange(q.bounds) elapsed,
+          coalesce((select range_agg(usage) from visible), '{}'::tstzmultirange) screen,
+          c.focus + c.habit timers,
+          coalesce((select range_agg(tstzrange(e.started_at,e.ended_at,'[)') * q.bounds)
+            from time_entry e where e.owner_id=q.owner and e.source='MANUAL' and e.deleted_at is null
+              and e.started_at<upper(q.bounds) and e.ended_at>lower(q.bounds)), '{}'::tstzmultirange) manual
+        from query q cross join context c
+      ), detail as (
+        select e.target_type kind,e.target key,coalesce(case when e.target_type='APP' then e.app_name end,e.target) label,
+          d.name device,lower(p.span) starts,upper(p.span) ends
+        from visible e join activity_device d on d.owner_id=e.owner_id and d.id=e.device_id
+        cross join lateral unnest(e.usage) p(span)
+        where $6::boolean
+        union all
+        select 'HABIT',t.habit_id::text,h.name,null,lower(p.span),upper(p.span)
+        from query q join habit_timer t on t.owner_id=q.owner
+        join habit h on h.owner_id=t.owner_id and h.id=t.habit_id
+        cross join lateral (select tstzrange(t.started_at,coalesce(t.ended_at,now()),'[)') * q.bounds span) p
+        where $6::boolean and t.started_at<upper(q.bounds)
+          and coalesce(t.ended_at,now())>greatest(t.started_at,lower(q.bounds)) and not isempty(p.span)
+        union all
+        select 'FOCUS',case when f.task_id is not null then 'task:' || f.task_id::text
+          when f.habit_id is not null then 'habit:' || f.habit_id::text else 'unnamed' end,
+          coalesce('Focus · ' || t.title,'Focus · ' || h.name,'Focus without a linked activity'),
+          null,lower(p.span),upper(p.span)
+        from query q join activity_focus_period fp on fp.owner_id=q.owner
+        join focus_session f on f.owner_id=fp.owner_id and f.id=fp.session_id
+        left join task t on t.owner_id=f.owner_id and t.id=f.task_id
+        left join habit h on h.owner_id=f.owner_id and h.id=f.habit_id
+        cross join lateral (select tstzrange(fp.started_at,least(fp.expires_at,coalesce(fp.ended_at,now())),'[)') * q.bounds span) p
+        where $6::boolean and fp.started_at<upper(q.bounds)
+          and least(fp.expires_at,coalesce(fp.ended_at,now()))>greatest(fp.started_at,lower(q.bounds)) and not isempty(p.span)
+        union all
+        select part.kind,part.kind,part.label,null,lower(p.span),upper(p.span)
+        from source s cross join lateral (values
+          ('MANUAL','Manual time',s.manual-(s.screen+s.timers)),
+          ('UNKNOWN','Past time without records',s.elapsed-(s.screen+s.timers+s.manual))
+        ) part(kind,label,spans) cross join lateral unnest(part.spans) p(span)
+        where $6::boolean
+      )
+      select activity_millis(screen), activity_millis(timers-screen), activity_millis(manual-(screen+timers)),
+        coalesce((select jsonb_agg(jsonb_build_object('from',lower(gap),'to',upper(gap)) order by lower(gap))
+          from unnest(elapsed-(screen+timers+manual)) g(gap)), '[]'::jsonb),
+        coalesce((select jsonb_agg(jsonb_build_object('kind',kind,'key',key,'label',label,'device',device,
+          'from',starts,'to',ends) order by starts,ends,kind,key,device) from detail), '[]'::jsonb)
+      from source`
 
 const contextsSQL = `with scope as (select $1::uuid owner, $2::timestamptz lo, $3::timestamptz hi), spans as (
           select 'FOCUS' context,p.session_id id,p.workspace_id,greatest(p.started_at,s.lo) starts,

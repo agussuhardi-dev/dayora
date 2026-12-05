@@ -127,12 +127,14 @@ export class FocusPage implements OnDestroy {
  private stopTicks(){if(this.tickTimer)clearInterval(this.tickTimer);this.tickTimer=undefined}
  private startTicks(){this.stopTicks();if(!this.soundEnabled||!this.tickingEnabled)return;this.tickTimer=setInterval(()=>{const c=this.audio();if(!c)return;void c.resume();const o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.025;o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+.035)},1000)}
  private onSessionSound(previous:Focus|null,next:Focus|null){
-   if(previous?.id===next?.id&&previous?.state===next?.state)return;
+   if(previous?.id===next?.id&&previous?.state===next?.state&&previous?.phase===next?.phase)return;
    this.stopTicks();
    if(!this.soundEnabled||!next)return;
    if(next.state==='RUNNING'){
-     if(next.phase==='SHORT_BREAK'||next.phase==='LONG_BREAK'){this.cue('break');this.startTicks();}
-     else this.cue(previous?.id===next.id&&previous.state==='PAUSED'?'resume':'start');
+     const isBreak=next.phase==='SHORT_BREAK'||next.phase==='LONG_BREAK';
+     const resumed=previous?.id===next.id&&previous.state==='PAUSED'&&previous.phase===next.phase;
+     this.cue(resumed?'resume':isBreak?'break':'start');
+     if(isBreak)this.startTicks();
    }else if(next.state==='PAUSED')this.cue('pause');
    else if(next.state==='COMPLETED')this.cue('stop');
  }
@@ -301,7 +303,7 @@ export class FocusPage implements OnDestroy {
   progressAriaLabel(){return this.active()?`Session time, ${this.progressPercent()} percent complete`:'Session ready'}
  display(){const n=this.sessionMode()==='NORMAL'?this.elapsed():this.remaining();return `${this.sessionMode()==='NORMAL'?String(Math.floor(n/3600)).padStart(2,'0')+':':''}${String(Math.floor(n/60)%(this.sessionMode()==='NORMAL'?60:Infinity)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`}
  taskName(id:string){return this.session()?.taskId===id&&this.sessionTaskTitle?this.sessionTaskTitle:this.tasks().find(t=>t.id===id)?.title||`Linked task (${id})`}
- private restore(s:Focus|null){const previous=this.session();const terminal = s?.state==='COMPLETED'||s?.state==='CANCELLED';if((previous&&terminal&&previous.state!==s?.state)||(!s&&previous))this.resetFocusEditor();if(s?.taskId!==previous?.taskId)this.sessionTaskTitle='';if(s?.taskId)this.sessionTaskTitle=this.tasks().find(t=>t.id===s.taskId)?.title||this.sessionTaskTitle;this.session.set(s);this.onSessionSound(previous,s);if(s){this.mode.set(s.mode??'NORMAL');if(s.workspaceId===this.workspace.selectedId()&&(!terminal||(s.state==='COMPLETED'&&s.mode==='POMODORO'))){this.taskId=s.taskId??'';this.habitId=s.habitId??'';this.taskQuery=this.habitId?this.habitName(this.habitId):this.taskDisplay(this.taskId);}if(s.focusDurationMinutes)this.focusMinutes=s.focusDurationMinutes;if(s.shortBreakDurationMinutes)this.shortBreakMinutes=s.shortBreakDurationMinutes;if(s.longBreakDurationMinutes)this.longBreakMinutes=s.longBreakDurationMinutes;if(s.cyclesBeforeLongBreak)this.cyclesBeforeLongBreak=s.cyclesBeforeLongBreak}this.now.set(Date.now()+this.clockOffset)}
+ private restore(s:Focus|null,playSound=true){const previous=this.session();const terminal = s?.state==='COMPLETED'||s?.state==='CANCELLED';if((previous&&terminal&&previous.state!==s?.state)||(!s&&previous))this.resetFocusEditor();if(s?.taskId!==previous?.taskId)this.sessionTaskTitle='';if(s?.taskId)this.sessionTaskTitle=this.tasks().find(t=>t.id===s.taskId)?.title||this.sessionTaskTitle;this.session.set(s);if(playSound)this.onSessionSound(previous,s);if(s){this.mode.set(s.mode??'NORMAL');if(s.workspaceId===this.workspace.selectedId()&&(!terminal||(s.state==='COMPLETED'&&s.mode==='POMODORO'))){this.taskId=s.taskId??'';this.habitId=s.habitId??'';this.taskQuery=this.habitId?this.habitName(this.habitId):this.taskDisplay(this.taskId);}if(s.focusDurationMinutes)this.focusMinutes=s.focusDurationMinutes;if(s.shortBreakDurationMinutes)this.shortBreakMinutes=s.shortBreakDurationMinutes;if(s.longBreakDurationMinutes)this.longBreakMinutes=s.longBreakDurationMinutes;if(s.cyclesBeforeLongBreak)this.cyclesBeforeLongBreak=s.cyclesBeforeLongBreak}this.now.set(Date.now()+this.clockOffset)}
  recover(refreshDetails=true){
    if(this.busy()||this.loading()||!this.api.online() || this.recoveryRequest?.closed===false)return;
    const owner=this.workspace.accountId();if(!owner)return;
@@ -320,10 +322,10 @@ export class FocusPage implements OnDestroy {
        this.habitCounterRunning.set(habitRunning);
        this.syncCounterView(status.current, habitRunning);
        const previous=this.session(), next=status.current??status.latest;
-       const changed=previous?.id!==next?.id||previous?.state!==next?.state||previous?.runningSince!==next?.runningSince||
+       const changed=previous?.id!==next?.id||previous?.state!==next?.state||previous?.phase!==next?.phase||previous?.runningSince!==next?.runningSince||
          previous?.activeDurationSeconds!==next?.activeDurationSeconds;
        const recovered=this.recovered();
-       if(changed){this.cancelAction();this.restore(next);}
+       if(changed){this.cancelAction();this.restore(next,recovered||previous!==null);}
        this.recovered.set(true);
        if(refreshDetails||changed)this.loadHistory();
        if(changed||!recovered)this.notice.set(next?.state==='COMPLETED'?'Session finished.':next?.state==='CANCELLED'?'Session cancelled.':next?.state==='PAUSED'?'Session paused.':status.current?'Current session restored.':'Ready when you are.');

@@ -26,12 +26,14 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 internal class ActivityUsage(private val repository: Repository) {
     companion object {
         private const val DAY = 86_400_000L
+        private const val EVENT_SETTLE_MILLIS = 2_000L
         private const val RECORDS = "activity-usage"
         private const val CURSOR = "activity-cursor"
         private const val ID = "cursor"
@@ -51,7 +53,15 @@ internal class ActivityUsage(private val repository: Repository) {
         prefs.getString(key,null) ?: UUID.randomUUID().toString().also { prefs.edit().putString(key,it).commit() }
     }
     fun tracking(owner: String = repository.owner) = owner.isNotBlank() && prefs.getBoolean("${key(owner)}.tracking",false)
-    fun syncing(owner: String = repository.owner) = owner.isNotBlank() && prefs.getBoolean("${key(owner)}.sync",false)
+    fun syncing(owner: String = repository.owner) =
+        owner.isNotBlank() && prefs.getBoolean("${key(owner)}.sync", tracking(owner))
+
+    private fun enableDefaultSync(owner: String, since: Long) {
+        val prefix = key(owner)
+        if (!prefs.contains("$prefix.sync")) {
+            prefs.edit().putBoolean("$prefix.sync", true).putLong("$prefix.syncSince", since).apply()
+        }
+    }
 
     fun hasPermission(): Boolean {
         val ops = context.getSystemService(AppOpsManager::class.java)
@@ -72,6 +82,7 @@ internal class ActivityUsage(private val repository: Repository) {
             val pausedAt = prefs.getLong("$prefix.pausedAt",0)
             if (pausedAt in 1 until now) saveSpans(owner,listOf(UsageSpan(maxOf(pausedAt,now-DAY),now,"paused",true)),now)
             setCursor(owner,now)
+            enableDefaultSync(owner, now)
             prefs.edit().putBoolean("$prefix.tracking",true).remove("$prefix.pausedAt").apply()
             schedule()
         } else {
@@ -84,10 +95,12 @@ internal class ActivityUsage(private val repository: Repository) {
     suspend fun setSync(enabled: Boolean) = mutex.withLock {
         val owner = repository.owner
         if (owner.isBlank() || syncing(owner) == enabled) return@withLock
-        if (tracking(owner) && hasPermission()) capture(owner,System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        if (tracking(owner)) enableDefaultSync(owner, now)
+        if (tracking(owner) && hasPermission()) capture(owner,now)
         val key=key(owner)
         prefs.edit().putBoolean("$key.sync",enabled)
-            .putLong("$key.syncSince",if(enabled)System.currentTimeMillis() else Long.MAX_VALUE).apply()
+            .putLong("$key.syncSince",if(enabled)now else Long.MAX_VALUE).apply()
         if(!enabled)repository.db.withTransaction {
             repository.db.store().pending(owner,RECORDS).forEach { repository.db.store().put(it.copy(pending=false)) }
         }
@@ -105,9 +118,15 @@ internal class ActivityUsage(private val repository: Repository) {
     suspend fun refresh() = mutex.withLock {
         val owner = repository.owner
         if (!repository.authenticated.value || owner.isBlank()) return@withLock
-        if (tracking(owner) && hasPermission()) capture(owner,System.currentTimeMillis())
+        if (tracking(owner)) enableDefaultSync(owner, System.currentTimeMillis())
         try {
-            refreshPolicyLocked(owner)
+            try {
+                refreshPolicyLocked(owner)
+            } finally {
+                if (owner == repository.owner && tracking(owner) && hasPermission()) {
+                    capture(owner, System.currentTimeMillis() - EVENT_SETTLE_MILLIS)
+                }
+            }
             if (syncing(owner)) {
                 upload(owner)
                 try {
@@ -124,6 +143,19 @@ internal class ActivityUsage(private val repository: Repository) {
     suspend fun refreshPolicy() = mutex.withLock {
         val owner = repository.owner
         if (owner.isNotBlank() && repository.authenticated.value) refreshPolicyLocked(owner)
+    }
+
+    suspend fun syncExisting() = mutex.withLock {
+        val owner = repository.owner
+        check(owner.isNotBlank() && repository.authenticated.value && syncing(owner))
+        refreshPolicyLocked(owner)
+        check(owner == repository.owner && syncing(owner))
+        repository.db.store().markPending(owner, RECORDS)
+        try {
+            upload(owner)
+        } finally {
+            changes.update { it + 1 }
+        }
     }
 
     suspend fun setDailyAppLimit(app: String, minutes: Int?) = mutex.withLock {
@@ -169,10 +201,11 @@ internal class ActivityUsage(private val repository: Repository) {
         synchronized(this) {
             if(policyAccount==owner && policy.toString()==response.toString())return
             val changedRules=policyAccount!=owner||policy.optJSONArray("rules")?.toString()!=response.optJSONArray("rules")?.toString()
+            val changedExclusions=policyAccount!=owner||policy.optJSONArray("exclusions")?.toString()!=response.optJSONArray("exclusions")?.toString()
             policyAccount=owner
             policy=response
             prefs.edit().putString("${key(owner)}.policy",response.toString()).apply()
-            if(changedRules)policyChanges.update { it+1 }
+            if(changedRules || changedExclusions)policyChanges.update { it+1 }
         }
     }
 
@@ -190,9 +223,17 @@ internal class ActivityUsage(private val repository: Repository) {
         return cachedPolicy(owner).optJSONArray("rules")?.records()?.mapNotNull { it.optJSONObject("rule") }.orEmpty()
     }
 
+    private fun exclusions(owner: String): Set<Pair<String, String>> =
+        cachedPolicy(owner).optJSONArray("exclusions")?.records()?.mapTo(mutableSetOf()) {
+            it.optString("targetType") to it.optString("target")
+        }.orEmpty()
+
     suspend fun logBlocked(app: String, feature: BlockableFeature? = null) = mutex.withLock {
         val owner = repository.owner
         if(!repository.authenticated.value || !tracking(owner))return@withLock
+        val exclusions = exclusions(owner)
+        if (("APP" to app.lowercase(Locale.ROOT)) in exclusions ||
+            (feature != null && ("FEATURE" to feature.target.lowercase(Locale.ROOT)) in exclusions)) return@withLock
         val event = JSONObject().put("id",UUID.randomUUID().toString()).put("kind","BLOCKED")
             .put("targetType",if(feature==null)"APP" else "FEATURE").put("target",feature?.target?:app)
             .put("startedAt",Instant.now().toString())
@@ -201,7 +242,13 @@ internal class ActivityUsage(private val repository: Repository) {
         changes.update { it+1 }
     }
 
-    suspend fun localHistory(): List<JSONObject> = repository.list(RECORDS).sortedByDescending { it.optString("startedAt") }
+    suspend fun localHistory(): List<JSONObject> {
+        val rules = exclusions(repository.owner)
+        return repository.list(RECORDS).filterNot {
+            (it.optString("targetType") to it.optString("target").lowercase(Locale.ROOT)) in rules ||
+                ("APP" to it.optString("application").lowercase(Locale.ROOT)) in rules
+        }.sortedByDescending { it.optString("startedAt") }
+    }
 
     suspend fun clearLocal() = mutex.withLock {
         val owner = repository.owner
@@ -218,7 +265,7 @@ internal class ActivityUsage(private val repository: Repository) {
 
     private suspend fun capture(owner: String, to: Long) {
         val checkpoint = repository.db.store().get(owner,CURSOR,ID)?.let { JSONObject(it.json).optLong("at",to) } ?: to
-        val from = maxOf(checkpoint,to-DAY)
+        val from = checkpoint
         if(from>=to)return
         val signals = usageEvents(context,from-DAY,to) ?: return
         val spans = usageSpans(signals,from,to)
@@ -227,13 +274,17 @@ internal class ActivityUsage(private val repository: Repository) {
     }
 
     private suspend fun saveSpans(owner: String, spans: List<UsageSpan>, to: Long) = repository.db.withTransaction {
-        for(span in spans){
+        val exclusions = exclusions(owner)
+        val sync = syncing(owner)
+        val syncSince = prefs.getLong("${key(owner)}.syncSince", 0)
+        for(span in spans.asSequence().flatMap { splitUsageSpan(it, syncSince) }){
+            if (!span.state && ("APP" to span.target.lowercase(Locale.ROOT)) in exclusions) continue
             val id = UUID.nameUUIDFromBytes("${span.start}|${span.end}|${span.target}|${span.state}".toByteArray()).toString()
             val event = JSONObject().put("id",id).put("kind",if(span.state)"STATE" else "USAGE")
                 .put("targetType",if(span.state)"DEVICE" else "APP").put("target",span.target)
                 .put("category",if(span.state)"OTHER" else category(span.target))
                 .put("startedAt",Instant.ofEpochMilli(span.start).toString()).put("endedAt",Instant.ofEpochMilli(span.end).toString())
-            repository.db.store().put(Record(owner,RECORDS,id,event.toString(),syncing(owner) && span.start>=prefs.getLong("${key(owner)}.syncSince",0)))
+            repository.db.store().put(Record(owner,RECORDS,id,event.toString(),sync && span.start>=syncSince))
         }
         setCursor(owner,to)
     }
@@ -246,15 +297,46 @@ internal class ActivityUsage(private val repository: Repository) {
     }
 
     private suspend fun upload(owner: String) {
-        val batch = repository.db.store().pending(owner,RECORDS).take(500)
-        if(batch.isEmpty())return
+        val pending = repository.db.store().pending(owner,RECORDS)
+        if(pending.isEmpty())return
         val server = cachedPolicy(owner)
         if(!server.optBoolean("syncEnabled"))register(owner)
         repository.csrf()
-        check(owner==repository.owner && syncing(owner))
-        val events = JSONArray(batch.map { JSONObject(it.json) })
-        repository.request("POST","/api/activity/devices/${deviceId(owner)}/events",JSONObject().put("events",events).toString(),focused=true)
-        repository.db.withTransaction { batch.forEach { repository.db.store().put(it.copy(pending=false)) } }
+        val path = "/api/activity/devices/${deviceId(owner)}/events"
+        val labels = mutableMapOf<String, String>()
+        suspend fun uploadBatch(batch: List<Record>): Int {
+            check(owner == repository.owner && syncing(owner))
+            val events = JSONArray(batch.map { record ->
+                JSONObject(record.json).apply {
+                    if (optString("targetType") == "APP" && !has("appName")) {
+                        val app = optString("target")
+                        val label = labels.getOrPut(app) {
+                            runCatching {
+                                val manager = context.packageManager
+                                manager.getApplicationLabel(manager.getApplicationInfo(app, 0)).toString()
+                                    .replace(Regex("[\\u0000\\r\\n]"), " ").trim().take(150)
+                            }.getOrDefault("")
+                        }
+                        if (label.isNotBlank()) put("appName", label)
+                    }
+                }
+            })
+            val receipt = try {
+                JSONObject(repository.request("POST",path,JSONObject().put("events",events).toString(),focused=true))
+            } catch (error: HttpFailure) {
+                if (error.status != 400 && error.status != 409) throw error
+                if (batch.size == 1) return 1
+                val middle = batch.size / 2
+                return uploadBatch(batch.subList(0, middle)) + uploadBatch(batch.subList(middle, batch.size))
+            }
+            val counts = listOf("stored", "duplicates", "ignored").map { receipt.optInt(it, -1) }
+            check(counts.all { it >= 0 } && counts.sum() == batch.size) { "Invalid Activity sync receipt." }
+            repository.db.withTransaction { batch.forEach { repository.db.store().put(it.copy(pending=false)) } }
+            return 0
+        }
+        var rejected = 0
+        for (batch in pending.chunked(500)) rejected += uploadBatch(batch)
+        check(rejected == 0) { "$rejected Activity events rejected and kept for retry." }
     }
 
     private suspend fun syncAppIcons(owner: String) {

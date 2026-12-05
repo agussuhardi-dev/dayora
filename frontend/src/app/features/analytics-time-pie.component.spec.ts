@@ -55,7 +55,7 @@ describe('Analytics time breakdown', () => {
     fixture.componentInstance.changeSource('targets');
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(activityApi.report).toHaveBeenCalledWith({ from: '2024-02-01', to: '2024-02-29' }, 'Asia/Makassar');
+    expect(activityApi.report).toHaveBeenCalledWith({ from: '2024-02-01', to: '2024-02-29' }, 'Asia/Makassar', true);
     expect(fixture.componentInstance.slices()[0]).toMatchObject({ label: 'example.com', seconds: 900 });
     fixture.componentInstance.changeSource('context');
     expect(fixture.componentInstance.slices()).toContainEqual(expect.objectContaining({ label: 'Outside timers', seconds: 600 }));

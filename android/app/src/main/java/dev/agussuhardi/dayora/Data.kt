@@ -39,6 +39,7 @@ data class Record(val owner:String,val kind:String,val id:String,val json:String
 @Dao interface Store {
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND deleted=0") suspend fun list(owner:String,kind:String):List<Record>
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND pending=1") suspend fun pending(owner:String,kind:String):List<Record>
+ @Query("UPDATE Record SET pending=1 WHERE owner=:owner AND kind=:kind AND deleted=0") suspend fun markPending(owner:String,kind:String)
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND id=:id") suspend fun get(owner:String,kind:String,id:String):Record?
  @Query("DELETE FROM Record WHERE owner=:owner AND kind=:kind") suspend fun deleteKind(owner:String,kind:String)
  @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun put(record:Record)
@@ -96,6 +97,13 @@ class Repository private constructor(val context:Context) {
   if(value){
    recordSessionActivity()
    sleepDetection.schedule()
+   if (authenticated.value && (activityUsage.tracking() || activityUsage.syncing())) {
+    focusScope.launch {
+     try { activityUsage.refresh() }
+     catch (e: CancellationException) { throw e }
+     catch (e: Exception) { android.util.Log.w("DayoraActivity", "Foreground Activity refresh will retry", e) }
+    }
+   }
    foregroundRefresh=focusScope.launch {
     var restoredService=false
     while(isActive){

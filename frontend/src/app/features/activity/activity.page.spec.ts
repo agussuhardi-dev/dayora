@@ -1,14 +1,22 @@
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { of } from 'rxjs';
+import { LocalStore } from '../../local-store';
 import { ActivityApi, ActivityItem, ActivityReport, ActivityTime } from './activity.api';
 import { ActivityPage } from './activity.page';
 import { ActivityTargetIcon, activityTargetDisplay } from './activity-target-icon.component';
 
 describe('ActivityPage',()=>{
+  const coverage={dayMillis:86400000,screenMillis:3600000,timerMillis:0,manualMillis:0,
+    unknownMillis:3600000,remainingMillis:79200000,
+    gaps:[{from:'2026-12-03T01:00:00Z',to:'2026-12-03T02:00:00Z'}]};
+
   it('renders account time and follows the timeline cursor',async()=>{
     const time:ActivityTime={totalMillis:80000,focusMillis:20000,habitMillis:30000,outsideTimerMillis:30000,blockedAttempts:1};
     const report:ActivityReport={from:'2026-12-02',to:'2026-12-03',timezone:'UTC',total:time,
-      devices:[],targets:[
+      devices:[{type:'DEVICE',key:'phone',time}],targets:[
         {type:'APP',key:'com.sample.reader',time:{...time,totalMillis:20000}},
         {type:'DOMAIN',key:'example.com',time},
         {type:'APP',key:'com.sample.blocked',time:{...time,totalMillis:0}},
@@ -17,7 +25,12 @@ describe('ActivityPage',()=>{
     const row:ActivityItem={id:'event-one',deviceId:'phone',kind:'USAGE',targetType:'APP',target:'com.sample.reader',
       application:null,category:'STUDY',startedAt:'2026-12-03T02:00:00Z',endedAt:'2026-12-03T02:01:20Z',time};
     const api={
-      devices:vi.fn(()=>of([{id:'phone',name:'Demo phone',platform:'ANDROID',syncEnabled:true}])),
+      coverage:vi.fn(()=>of(coverage)),
+      devices:vi.fn(()=>of([
+        {id:'phone',name:'Demo phone',platform:'ANDROID',syncEnabled:true},
+        {id:'mac',name:'Demo Mac',platform:'MACOS',syncEnabled:true},
+        {id:'offline',name:'Local phone',platform:'ANDROID',syncEnabled:false},
+      ])),
       appIcons:vi.fn(()=>of([{target:'com.sample.reader',png:'aWNvbg=='}])),
       report:vi.fn(()=>of(report)),timeline:vi.fn()
         .mockReturnValueOnce(of({items:[row],nextCursor:'second'}))
@@ -29,10 +42,16 @@ describe('ActivityPage',()=>{
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('1m 20s');
+    expect(api.coverage).toHaveBeenCalledWith(report.to,report.timezone);
+    expect(fixture.nativeElement.textContent).toContain('Unaccounted intervals (1)');
     const tabs = [...fixture.nativeElement.querySelectorAll('[role="tab"]')]
       .map(tab => (tab as HTMLElement).textContent?.trim());
-    expect(tabs).toEqual(['Overview', 'Desktop agents']);
+    expect(tabs).toEqual(['Overview', 'Desktop agents', 'Privacy']);
     expect(fixture.nativeElement.textContent).toContain('Demo phone');
+    const sources=fixture.nativeElement.querySelector('.usage-sources');
+    expect(sources.textContent).toContain('1m 20s synced');
+    expect(sources.textContent).toContain('No matching usage in this range');
+    expect(sources.textContent).toContain('Sync to account is off');
     expect(fixture.componentInstance.topTargets().map(target=>target.key)).toEqual(['example.com','com.sample.reader']);
     expect(fixture.nativeElement.querySelector('.target-row img[src="https://example.com/favicon.ico"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.target-row img[src="data:image/png;base64,aWNvbg=="]')).not.toBeNull();
@@ -45,9 +64,69 @@ describe('ActivityPage',()=>{
     expect(fixture.nativeElement.textContent).toContain('com.sample.notes');
     expect(fixture.nativeElement.querySelector('.timeline-row:last-of-type .initials').textContent).toBe('NO');
   });
+
+  it('hides desktop apps across timeline pages and saves changes per account',async()=>{
+    const finder='macos.bundle.id.com.apple.finder';
+    const agent='macos.bundle.id.dev.agussuhardi.dayora.agent';
+    const editor='macos.bundle.id.com.sample.editor';
+    const owner=signal('activity-test');
+    const storageKey='dayora-activity-hidden-apps:activity-test';
+    const time:ActivityTime={totalMillis:60000,focusMillis:0,habitMillis:0,outsideTimerMillis:60000,blockedAttempts:0};
+    const report:ActivityReport={from:'2026-12-02',to:'2026-12-03',timezone:'UTC',total:time,
+      devices:[],targets:[finder,agent,editor].map(key=>({type:'APP',key,time})),categories:[],days:[],states:[]};
+    const row=(target:string):ActivityItem=>({id:target,deviceId:'mac',kind:'USAGE',targetType:'APP',target,
+      application:null,category:'OTHER',startedAt:'2026-12-03T02:00:00Z',endedAt:'2026-12-03T02:01:00Z',time});
+    const api={
+      coverage:vi.fn(()=>of(coverage)),
+      devices:vi.fn(()=>of([])),appIcons:vi.fn(()=>of([])),report:vi.fn(()=>of(report)),
+      timeline:vi.fn().mockReturnValueOnce(of({items:[row(finder)],nextCursor:'second'}))
+        .mockReturnValue(of({items:[row(agent),row(editor)],nextCursor:null})),
+    };
+    localStorage.setItem(storageKey,JSON.stringify([finder,agent]));
+    TestBed.configureTestingModule({imports:[ActivityPage],providers:[
+      {provide:ActivityApi,useValue:api},{provide:LocalStore,useValue:{owner}},
+    ]});
+    try{
+      const fixture=TestBed.createComponent(ActivityPage);
+      const page=fixture.componentInstance;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page.topTargets().map(target=>target.key)).toEqual([editor]);
+      expect(page.share(time.totalMillis)).toBe(100);
+      expect(api.appIcons.mock.calls).toEqual([[[editor]]]);
+      expect(fixture.nativeElement.textContent).toContain('No visible entries on this page.');
+      await page.loadMore();
+      expect(page.timeline().map(item=>item.target)).toEqual([editor]);
+
+      page.filtersOpen.set(true);
+      const select=await TestbedHarnessEnvironment.loader(fixture)
+        .getHarness(MatSelectHarness.with({selector:'.hidden-app-filter mat-select'}));
+      await select.open();
+      const [finderOption]=await select.getOptions({text:/Finder/});
+      const [editorOption]=await select.getOptions({text:editor});
+      expect(await finderOption.isSelected()).toBe(true);
+      await finderOption.click();
+      await editorOption.click();
+      expect(page.timeline().map(item=>item.target)).toEqual([finder]);
+      expect(page.topTargets().map(target=>target.key)).toEqual([finder]);
+      fixture.destroy();
+
+      const revisited=TestBed.createComponent(ActivityPage).componentInstance;
+      expect(revisited.hiddenApps()).toEqual(expect.arrayContaining([agent,editor]));
+      expect(revisited.hiddenApps()).toHaveLength(2);
+      owner.set('another-account');
+      expect(revisited.hiddenApps()).toEqual([]);
+    }finally{
+      localStorage.removeItem(storageKey);
+    }
+  });
 });
 describe('Activity target icons', () => {
   it('uses official packaged app icons and HTTPS website favicons', () => {
+    expect(activityTargetDisplay('APP','app.morphe.android.youtube').label).toBe('YouTube (Morphe)');
+    expect(activityTargetDisplay('APP','macos.bundle.sha256.f238a5c8b2b01acfd4bd9f4f9fc9b4b5f68022f0a8de410d935997afdd1380d0').label)
+      .toBe('Visual Studio Code');
     expect(activityTargetDisplay('APP', 'com.whatsapp')).toEqual({
       label: 'WhatsApp', icon: 'apps', image: 'icons/activity/com.whatsapp.webp', initials: 'WH',
     });

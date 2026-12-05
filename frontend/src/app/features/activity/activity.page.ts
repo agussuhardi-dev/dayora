@@ -1,9 +1,10 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, linkedSignal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatNativeDateModule } from '@angular/material/core';
 import { MatDatepickerModule } from '@angular/material/datepicker';
@@ -15,13 +16,20 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTabsModule } from '@angular/material/tabs';
 import { catchError, exhaustMap, firstValueFrom, forkJoin, of, timer } from 'rxjs';
 import { InvalidationService } from '../../invalidation.service';
+import { LocalStore } from '../../local-store';
 import { ActivityTargetIcon, activityAppIconTarget, activityTargetDisplay } from './activity-target-icon.component';
-import { ActivityApi, ActivityCategory, ActivityDevice, AgentCredential, DesktopAgent, DesktopPlatform, ActivityItem, ActivityReport } from './activity.api';
+import { ActivityCoverageComponent } from './activity-coverage.component';
+import { ActivityApi, ActivityCategory, ActivityDevice, ActivityExclusion, AgentCredential, DesktopAgent, DesktopPlatform, ActivityItem, ActivityReport, TargetType } from './activity.api';
+
+const knownAppLabels = new Map([
+  ['macos.bundle.id.com.apple.finder', 'Finder'],
+  ['macos.bundle.id.dev.agussuhardi.dayora.agent', 'Dayora Agent'],
+]);
 
 @Component({
-  imports:[DatePipe,DecimalPipe,FormsModule,MatButtonModule,MatCardModule,MatChipsModule,MatNativeDateModule,
+  imports:[DatePipe,DecimalPipe,FormsModule,MatButtonModule,MatCardModule,MatCheckboxModule,MatChipsModule,MatNativeDateModule,
     MatDatepickerModule,MatFormFieldModule,MatIconModule,MatInputModule,MatProgressBarModule,MatSelectModule,
-    MatTabsModule,ActivityTargetIcon],
+    MatTabsModule,ActivityTargetIcon,ActivityCoverageComponent],
   templateUrl:'./activity.page.html',
   styleUrl:'./activity.page.scss'
 })
@@ -29,16 +37,22 @@ export class ActivityPage {
   private readonly api=inject(ActivityApi);
   private readonly destroy=inject(DestroyRef);
   private readonly timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  private readonly owner=inject(LocalStore).owner;
+  private readonly hiddenAppsKey=computed(()=>{
+    const owner=this.owner();
+    return owner ? `dayora-activity-hidden-apps:${owner}` : null;
+  });
   private generation=0;
-  private currentQuery?:{from:string;to:string;deviceId?:string;category?:ActivityCategory};
+  private currentQuery?:{from:string;to:string;deviceId?:string;category?:ActivityCategory;respectPrivacy:boolean};
   readonly categories:ActivityCategory[]=['WORK','STUDY','COMMUNICATION','SOCIAL','ENTERTAINMENT','OTHER'];
   from:Date|null=null;
   to:Date|null=null;
   category:ActivityCategory|''='';
   device='';
   readonly devices=signal<ActivityDevice[]>([]);
+  readonly appliedFilters=signal<{deviceId?:string;category?:ActivityCategory}>({});
   readonly report=signal<ActivityReport|null>(null);
-  readonly timeline=signal<ActivityItem[]>([]);
+  private readonly timelineItems=signal<ActivityItem[]>([]);
   readonly next=signal<string|null>(null);
   private readonly appIcons = signal(new Map<string, string>());
   readonly loading=signal(false);
@@ -46,12 +60,60 @@ export class ActivityPage {
   readonly reportError=signal('');
   readonly devicesError=signal('');
   readonly filtersOpen=signal(false);
+  readonly showIdle=signal(false);
+  readonly hiddenApps=linkedSignal(()=>{
+    const key=this.hiddenAppsKey();
+    if(key){
+      try{
+        const saved:unknown=JSON.parse(localStorage.getItem(key) ?? 'null');
+        if(Array.isArray(saved) && saved.every(id=>typeof id==='string')) return saved as string[];
+      }catch{ /* Use the defaults when the preference cannot be read. */ }
+    }
+    return [];
+  });
+  private readonly hiddenAppIds=computed(()=>new Set(this.hiddenApps()));
+  readonly hiddenAppOptions=computed(()=>{
+    const labels=new Map(knownAppLabels);
+    for(const id of this.hiddenApps()) if(!labels.has(id)) labels.set(id,activityTargetDisplay('APP',id).label);
+    for(const target of this.report()?.targets ?? []) {
+      if(target.type==='APP') labels.set(target.key,target.label ?? labels.get(target.key) ?? activityTargetDisplay('APP',target.key).label);
+    }
+    for(const item of this.timelineItems()) {
+      const id=item.targetType==='APP' ? item.target : item.application;
+      if(id) labels.set(id,item.appName ?? labels.get(id) ?? activityTargetDisplay('APP',id).label);
+    }
+    return [...labels].map(([id,label])=>({id,label}))
+      .sort((a,b)=>a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+  });
+  private readonly visibleTargets=computed(()=>(this.report()?.targets ?? [])
+    .filter(target=>target.type!=='APP' || !this.hiddenAppIds().has(target.key)));
+  readonly timeline=computed(()=>this.timelineItems()
+    .filter(item=>(item.targetType!=='APP' || !this.hiddenAppIds().has(item.target))
+      && (!item.application || !this.hiddenAppIds().has(item.application))
+      && (this.showIdle() || item.kind!=='STATE' || item.target!=='idle')));
+  readonly hasHiddenActivity=computed(()=>this.visibleTargets().length < (this.report()?.targets.length ?? 0));
   readonly maxDay=computed(()=>Math.max(1,...(this.report()?.days??[]).map(day=>day.time.totalMillis)));
-  readonly topTargets=computed(()=>[...(this.report()?.targets??[])]
+  readonly targetLimit=linkedSignal({
+    source:()=>{const report=this.report();return report ? report.from+'|'+report.to : '';},
+    computation:()=>8
+  });
+  readonly rankedTargets=computed(()=>this.visibleTargets()
     .filter(target=>target.time.totalMillis>0)
-    .sort((a,b)=>b.time.totalMillis-a.time.totalMillis||a.key.localeCompare(b.key)).slice(0,8));
-  readonly totalTargetMillis=computed(()=>this.report()?.targets.reduce((sum,item)=>sum+item.time.totalMillis,0)??0);
+    .sort((a,b)=>b.time.totalMillis-a.time.totalMillis||a.key.localeCompare(b.key)));
+  readonly topTargets=computed(()=>this.rankedTargets().slice(0,this.targetLimit()));
+  readonly totalTargetMillis=computed(()=>this.visibleTargets().reduce((sum,item)=>sum+item.time.totalMillis,0));
+  readonly usageSources=computed(()=>{
+    const report=this.report();
+    if(!report)return [];
+    const {deviceId}=this.appliedFilters();
+    const durations=new Map(report.devices.map(bucket=>[bucket.key,bucket.time.totalMillis]));
+    return this.devices().filter(device=>!deviceId || device.id===deviceId).map(device=>({
+      ...device,
+      milliseconds:durations.get(device.id) ?? 0,
+    }));
+  });
   readonly agentsTabOpen = signal(false);
+  readonly overviewOpen = signal(true);
   readonly desktopDevices = signal<DesktopAgent[]>([]);
   readonly agentStatusUnavailable = signal(false);
   private readonly agentsRevision = signal(0);
@@ -60,6 +122,53 @@ export class ActivityPage {
   readonly agentMessage = signal('');
   agentName = '';
   agentPlatform: DesktopPlatform = 'MACOS';
+  readonly exclusions=signal<ActivityExclusion[]>([]);
+  readonly privacyBusy=signal(false);
+  readonly privacyError=signal('');
+  readonly exclusionTypes:TargetType[]=['APP','DOMAIN','FEATURE'];
+  exclusion:ActivityExclusion={targetType:'APP',target:''};
+
+  async loadPrivacy() {
+    await this.updatePrivacy(async()=>{
+      this.exclusions.set(await firstValueFrom(this.api.exclusions().pipe(takeUntilDestroyed(this.destroy))));
+    });
+  }
+
+  async addExclusion() {
+    const entry={...this.exclusion,target:this.exclusion.target.trim()};
+    if(!entry.target)return;
+    await this.updatePrivacy(async()=>{
+      const saved=await firstValueFrom(this.api.addExclusion(entry).pipe(takeUntilDestroyed(this.destroy)));
+      this.exclusions.update(items=>[...items.filter(item=>item.targetType!==saved.targetType || item.target!==saved.target),saved]);
+      this.exclusion.target='';
+      void this.load();
+    });
+  }
+
+  async removeExclusion(entry:ActivityExclusion) {
+    await this.updatePrivacy(async()=>{
+      await firstValueFrom(this.api.removeExclusion(entry).pipe(takeUntilDestroyed(this.destroy)));
+      this.exclusions.update(items=>items.filter(item=>item.targetType!==entry.targetType || item.target!==entry.target));
+      void this.load();
+    });
+  }
+
+  private async updatePrivacy(action:()=>Promise<void>) {
+    if(this.privacyBusy())return;
+    this.privacyBusy.set(true);
+    this.privacyError.set('');
+    try{await action();}
+    catch{this.privacyError.set('Could not update Activity privacy. Check the identifier and try again.');}
+    finally{this.privacyBusy.set(false);}
+  }
+
+  setHiddenApps(ids: string[]) {
+    const key=this.hiddenAppsKey();
+    this.hiddenApps.set(ids);
+    if(key){
+      try{localStorage.setItem(key,JSON.stringify(ids));}catch{ /* Keep the preference for this visit. */ }
+    }
+  }
 
   async connectAgent() {
     const name = this.agentName.trim();
@@ -108,9 +217,11 @@ export class ActivityPage {
   }
 
   share(milliseconds:number){return this.totalTargetMillis() ? milliseconds/this.totalTargetMillis()*100 : 0;}
-  targetDisplay(type: string, key: string, application?: string | null){
+  showMoreTargets(){this.targetLimit.update(limit=>limit+24);}
+  targetDisplay(type: string, key: string, application?: string | null, label?:string){
     const target = activityAppIconTarget(type, key);
-    return activityTargetDisplay(type, key, application, target ? this.appIcons().get(target) : undefined);
+    const display=activityTargetDisplay(type, key, application, target ? this.appIcons().get(target) : undefined);
+    return label ? {...display,label,initials:label.slice(0,2).toUpperCase()} : display;
   }
 
   constructor(){
@@ -151,11 +262,38 @@ export class ActivityPage {
     inject(InvalidationService).invalidated.pipe(takeUntilDestroyed(this.destroy)).subscribe(()=>{
       void this.loadDevices();
     });
+    timer(30_000,30_000).pipe(
+      exhaustMap(()=>this.refreshSummary()),
+      takeUntilDestroyed(this.destroy)
+    ).subscribe();
+  }
+
+  private async refreshSummary(){
+    const query=this.currentQuery, report=this.report(), generation=this.generation;
+    if(!query || !report || this.loading() || !this.overviewOpen() || document.hidden)return;
+    const {deviceId,category}=query;
+    try{
+      const next=await firstValueFrom(this.api.report({
+        from:report.from,to:report.to,...(deviceId?{deviceId}:{}),...(category?{category}:{})
+      },report.timezone,true).pipe(takeUntilDestroyed(this.destroy)));
+      if(generation===this.generation)this.report.set(next);
+    }catch{ /* Keep the last report and retry on the next interval. */ }
   }
 
   setRange(days:number){
     this.to=new Date();
     this.from=new Date(this.to.getFullYear(),this.to.getMonth(),this.to.getDate()-days+1);
+    void this.load();
+  }
+
+  clearScope(){
+    this.device='';
+    this.category='';
+    const report=this.report();
+    if(report){
+      this.from=new Date(report.from+'T00:00:00');
+      this.to=new Date(report.to+'T00:00:00');
+    }
     void this.load();
   }
 
@@ -168,20 +306,21 @@ export class ActivityPage {
     const query={...(this.device?{deviceId:this.device}:{}),...(this.category?{category:this.category}:{})};
     const start=new Date(from.getFullYear(),from.getMonth(),from.getDate());
     const end=new Date(to.getFullYear(),to.getMonth(),to.getDate()+1);
-    const timelineQuery={...query,from:start.toISOString(),to:end.toISOString()};
+    const timelineQuery={...query,from:start.toISOString(),to:end.toISOString(),respectPrivacy:true};
     const generation=++this.generation;
     this.loading.set(true);this.loadingMore.set(false);this.reportError.set('');
     try{
       const result=await firstValueFrom(forkJoin({
-        report:this.api.report({...query,from:this.dateKey(from),to:this.dateKey(to)},this.timezone),
+        report:this.api.report({...query,from:this.dateKey(from),to:this.dateKey(to)},this.timezone,true),
         timeline:this.api.timeline(timelineQuery)
       }).pipe(takeUntilDestroyed(this.destroy)));
       if(generation!==this.generation)return;
       this.currentQuery=timelineQuery;
-      this.report.set(result.report);this.timeline.set(result.timeline.items);this.next.set(result.timeline.nextCursor);
+      this.appliedFilters.set(query);
+      this.report.set(result.report);this.timelineItems.set(result.timeline.items);this.next.set(result.timeline.nextCursor);
     }catch{
       if(generation===this.generation){
-        this.currentQuery=undefined;this.report.set(null);this.timeline.set([]);this.next.set(null);
+        this.currentQuery=undefined;this.report.set(null);this.timelineItems.set([]);this.next.set(null);
         this.reportError.set('Could not load Activity. Check your connection and try again.');
       }
     }finally{if(generation===this.generation)this.loading.set(false);}
@@ -193,7 +332,7 @@ export class ActivityPage {
     this.loadingMore.set(true);this.reportError.set('');
     try{
       const result=await firstValueFrom(this.api.timeline(query,after).pipe(takeUntilDestroyed(this.destroy)));
-      if(generation===this.generation){this.timeline.update(items=>[...items,...result.items]);this.next.set(result.nextCursor);}
+      if(generation===this.generation){this.timelineItems.update(items=>[...items,...result.items]);this.next.set(result.nextCursor);}
     }catch{if(generation===this.generation)this.reportError.set('Could not load the next page. Try again.');}
     finally{if(generation===this.generation)this.loadingMore.set(false);}
   }

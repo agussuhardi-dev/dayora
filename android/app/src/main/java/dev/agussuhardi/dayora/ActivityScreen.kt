@@ -74,6 +74,8 @@ internal fun ActivityScreen(r: Repository) {
     var permission by remember { mutableStateOf(usage.hasPermission()) }
     var refreshError by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmSyncExisting by remember { mutableStateOf(false) }
+    var syncExistingMessage by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
     var removing by remember { mutableStateOf<JSONObject?>(null) }
     var local by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -87,9 +89,9 @@ internal fun ActivityScreen(r: Repository) {
     val fromInstant=from.atStartOfDay(zone).toInstant()
     val toInstant=to.plusDays(1).atStartOfDay(zone).toInstant()
     val dateRange="from=$from&to=$to&timezone=${queryValue(zone.id)}"
-    val timelinePath="/api/activity/timeline?from=${queryValue(fromInstant.toString())}&to=${queryValue(toInstant.toString())}"
+    val timelinePath="/api/activity/timeline?from=${queryValue(fromInstant.toString())}&to=${queryValue(toInstant.toString())}&respectPrivacy=true"
     val cloud=workspaceResult(r,days to (tab==1)) {
-        if(tab!=1) null else ScreenTimeReport(r.getRecord("/api/activity/report?$dateRange"),r.getRecord(timelinePath))
+        if(tab!=1) null else ScreenTimeReport(r.getRecord("/api/activity/report?$dateRange&respectPrivacy=true"),r.getRecord(timelinePath))
     }
     val cloudReport=cloud.data
     val rules=remember(policyChanges) { usage.rules() }
@@ -119,7 +121,7 @@ internal fun ActivityScreen(r: Repository) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(changes) { local=usage.localHistory() }
+    LaunchedEffect(changes,policyChanges) { local=usage.localHistory() }
     LaunchedEffect(cloudReport?.timeline) {
         accountExtra=emptyList()
         accountNext=cloudReport?.timeline?.field("nextCursor").orEmpty()
@@ -199,16 +201,21 @@ internal fun ActivityScreen(r: Repository) {
             item {
                 GlassCard(Modifier.fillMaxWidth()){
                     Text("App usage recording", style=MaterialTheme.typography.titleSmall)
-                    Text("Local recording is active. Account sync is optional.",style=MaterialTheme.typography.bodySmall)
+                    Text("App usage syncs to your account by default when recording starts.",style=MaterialTheme.typography.bodySmall)
                     HorizontalDivider()
                     LabelSwitch("Sync to account","Share future records with Dayora to view them on the web.",syncing,!action.busy) { enabled ->
                         action.run {
                             refreshError=""
+                            syncExistingMessage=""
                             try { usage.setSync(enabled);refresh() }
                             catch(e:CancellationException){throw e}
                             catch(e:Exception){refreshError=activitySyncMessage(e,usage.syncing())}
                         }
                     }
+                    if (syncing && local.isNotEmpty()) {
+                        TextButton({confirmSyncExisting=true},enabled=!action.busy){Text("Sync existing activity")}
+                    }
+                    if (syncExistingMessage.isNotBlank()) Text(syncExistingMessage,style=MaterialTheme.typography.bodySmall)
                     TextButton({confirmClear=true},enabled=local.isNotEmpty()){Text("Clear local activity")}
                 }
             }
@@ -355,6 +362,27 @@ internal fun ActivityScreen(r: Repository) {
     editingLimit?.let { app ->
         DailyAppLimitEditor(app,configuredLimit(app,deviceId),configuredLimit(app,""),usage) { editingLimit=null }
     }
+    if(confirmSyncExisting) AlertDialog(
+        onDismissRequest={ if(!action.busy) confirmSyncExisting=false },
+        title={ Text("Sync existing activity?") },
+        text={ Text("Send Activity already recorded on this device to your Dayora account. Privacy exclusions apply.") },
+        dismissButton={ TextButton({confirmSyncExisting=false},enabled=!action.busy){Text("Cancel")} },
+        confirmButton={
+            TextButton({
+                action.run {
+                    refreshError=""
+                    syncExistingMessage=""
+                    try {
+                        usage.syncExisting()
+                        syncExistingMessage="Existing Activity synced."
+                        cloud.refresh++
+                    } catch(e:CancellationException){throw e}
+                    catch(e:Exception){refreshError=activitySyncMessage(e,usage.syncing())}
+                    finally{confirmSyncExisting=false}
+                }
+            },enabled=!action.busy){Text("Sync activity")}
+        }
+    )
     if(confirmClear) DeleteConfirmation("Local Activity history",action.busy,{confirmClear=false}){
         action.run { usage.clearLocal();confirmClear=false }
     }

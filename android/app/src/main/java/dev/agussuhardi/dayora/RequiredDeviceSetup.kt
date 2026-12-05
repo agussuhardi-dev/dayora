@@ -115,7 +115,7 @@ private fun RequiredDeviceSetup(
                     blocking, Icons.Filled.Shield, "Open Accessibility settings"
                 ) { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
                 DevicePermissionCard(
-                    "App usage recording", "Usage Access lets Dayora record app names and time in use, including when your timer is off. Your history stays on this device unless you enable account sync.",
+                    "App usage recording", "Usage Access lets Dayora record app names and time in use, including when your timer is off. By default, new activity syncs to your Dayora account. You can turn sync off in Activity.",
                     usageAccess, Icons.Filled.Insights, "Open Usage Access settings"
                 ) { openSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) }
                 GlassCard(Modifier.fillMaxWidth()) {

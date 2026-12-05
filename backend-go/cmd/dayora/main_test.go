@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -192,12 +193,34 @@ func TestFreshDatabaseAndHTTP(t *testing.T) {
 	execSQL(t, pool, ctx, `insert into habit_timer(id, habit_id, owner_id, started_at, ended_at)
 		select gen_random_uuid(), id, owner_id, '2024-12-03T08:00:00Z', '2024-12-03T08:01:00Z'
 		from habit where owner_id=$1 and preset_key='SLEEP'`, account.ID)
+	var namedHabits struct {
+		Details []struct{ Kind, Key, Label string }
+	}
+	decode(t, first.call("GET", "/api/activity/coverage?date=2024-12-03&timezone=UTC&detail=true", "", "", 200), &namedHabits)
+	var sleepID, sleepName string
+	if err := pool.QueryRow(ctx, "select id::text,name from habit where owner_id=$1 and preset_key='SLEEP'", account.ID).Scan(&sleepID, &sleepName); err != nil {
+		t.Fatal(err)
+	}
+	if len(namedHabits.Details) != 3 || namedHabits.Details[1].Kind != "HABIT" ||
+		namedHabits.Details[1].Key != sleepID || namedHabits.Details[1].Label != sleepName {
+		t.Fatalf("named habit coverage = %+v", namedHabits)
+	}
 	execSQL(t, pool, ctx, `insert into focus_session
 		(id, owner_id, workspace_id, state, duration_seconds, active_duration_seconds, started_at, ended_at, mode, phase)
 		values
 		(gen_random_uuid(), $1, $2, 'CANCELLED', 1500, 120, '2024-12-03T09:00:00Z', '2024-12-03T09:02:00Z', 'POMODORO', 'FOCUS'),
 		(gen_random_uuid(), $1, $2, 'COMPLETED', 300, 300, '2024-12-03T09:05:00Z', '2024-12-03T09:10:00Z', 'POMODORO', 'SHORT_BREAK'),
 		(gen_random_uuid(), $1, $2, 'CANCELLED', 900, 60, '2024-12-03T09:15:00Z', '2024-12-03T09:16:00Z', 'POMODORO', 'LONG_BREAK')`, account.ID, workspace)
+	execSQL(t, pool, ctx, `with linked as (
+		update focus_session set habit_id=$2 where owner_id=$1 and started_at='2024-12-03T09:00:00Z'
+		returning id,owner_id,workspace_id,started_at,ended_at
+	) insert into activity_focus_period(owner_id,workspace_id,session_id,started_at,expires_at,ended_at)
+		select owner_id,workspace_id,id,started_at,ended_at,ended_at from linked`, account.ID, sleepID)
+	decode(t, first.call("GET", "/api/activity/coverage?date=2024-12-03&timezone=UTC&detail=true", "", "", 200), &namedHabits)
+	if len(namedHabits.Details) != 5 || namedHabits.Details[3].Kind != "FOCUS" ||
+		namedHabits.Details[3].Label != "Focus · "+sleepName {
+		t.Fatalf("named focus coverage = %+v", namedHabits)
+	}
 
 	query := "?from=2024-12-02&to=2024-12-04&timezone=Asia%2FMakassar&workspaceId=" + workspace
 	var summary struct{ ManualSeconds, CompletedHabits, FocusHistorySeconds, BreakSeconds, HabitSeconds, HabitHistorySeconds int64 }
@@ -218,7 +241,7 @@ func TestFreshDatabaseAndHTTP(t *testing.T) {
 	}
 	first.call("GET", "/api/analytics/daily?from=2026-01-01&to=2027-01-02", "", "", 400)
 	first.call("GET", "/api/analytics/summary?from=2024-12-02&to=2024-12-04&workspaceId="+testID, "", "", 400)
-	checkActivity(t, first, pool, testID)
+	checkActivity(t, first, testID)
 	checkDesktopAgent(t, first, pool, testID)
 	checkAdmin(t, first, pool, server.URL, testID)
 	first.call("POST", "/api/auth/logout", "", "", 204)
@@ -284,9 +307,9 @@ func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, event
 		t.Fatal("expected desktop agent credentials")
 	}
 	device := agents + "/" + credential.DeviceID
-	checkConnection := func(method, path string, want int) {
+	checkAgentRequest := func(method, path string, want int) {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, browser.url+path+"/connection", nil)
+		req, err := http.NewRequestWithContext(t.Context(), method, browser.url+path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,13 +336,13 @@ func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, event
 		}
 	}
 	checkPresence(false, false)
-	checkConnection("GET", device, http.StatusNoContent)
+	checkAgentRequest("GET", device+"/connection", http.StatusNoContent)
 	checkPresence(true, true)
 	if _, err := pool.Exec(t.Context(), `update activity_agent_token set last_seen_at=now()-interval '2 minutes' where device_id=$1`, credential.DeviceID); err != nil {
 		t.Fatal(err)
 	}
 	checkPresence(false, true)
-	payload := `{"events":[{"id":"` + eventID + `","kind":"USAGE","targetType":"APP","target":"macos.bundle.id.com.dayora.test","startedAt":"2026-12-03T10:00:00Z","endedAt":"2026-12-03T10:01:00Z"}]}`
+	payload := `{"events":[{"id":"` + eventID + `","kind":"USAGE","targetType":"APP","target":"macos.bundle.id.com.dayora.test","appName":"Example game","startedAt":"2026-12-03T10:00:00Z","endedAt":"2026-12-03T10:01:00Z"}]}`
 	upload := func(path string, want int) (receipt struct{ Stored, Duplicates int }) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), "POST", browser.url+path, strings.NewReader(payload))
@@ -356,23 +379,131 @@ func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, event
 	if receipt := upload(device+"/events", 200); receipt.Duplicates != 1 {
 		t.Fatalf("desktop agent retry = %+v", receipt)
 	}
-	checkConnection("DELETE", agents+"/"+eventID, http.StatusUnauthorized)
-	checkConnection("DELETE", device, http.StatusNoContent)
-	checkConnection("GET", device, http.StatusUnauthorized)
+	checkAgentRequest("GET", device+"/exclusions", http.StatusOK)
+	payload = `{"events":[{"id":"` + eventID + `","kind":"USAGE","targetType":"DOMAIN","target":"example.com","application":"macos.bundle.id.com.google.chrome","appName":"Google Chrome","startedAt":"2026-12-03T10:00:20Z","endedAt":"2026-12-03T10:01:20Z"}]}`
+	upload(device+"/events", 409) // The existing app event has the same ID but different content.
+	var siteID string
+	if err := pool.QueryRow(t.Context(), "select gen_random_uuid()::text").Scan(&siteID); err != nil {
+		t.Fatal(err)
+	}
+	payload = strings.Replace(payload, eventID, siteID, 1)
+	if receipt := upload(device+"/events", 200); receipt.Stored != 1 {
+		t.Fatalf("desktop site upload = %+v", receipt)
+	}
+	var sites struct {
+		Items []struct{ Target, Application, AppName string }
+	}
+	decode(t, browser.call("GET", "/api/activity/timeline?from=2026-12-03T09:00:00Z&to=2026-12-03T11:00:00Z", "", "", 200), &sites)
+	if len(sites.Items) != 2 || sites.Items[0].Target != "example.com" || sites.Items[0].AppName != "Google Chrome" ||
+		sites.Items[0].Application != "macos.bundle.id.com.google.chrome" {
+		t.Fatalf("desktop site timeline = %+v", sites)
+	}
+	var coverage struct {
+		ScreenMillis int64
+		Details      []struct{ Kind, Key, Label, Device string }
+	}
+	decode(t, browser.call("GET", "/api/activity/coverage?date=2026-12-03&timezone=UTC&detail=true", "", "", 200), &coverage)
+	if coverage.ScreenMillis != 80000 || len(coverage.Details) != 4 ||
+		coverage.Details[1].Label != "Example game" || coverage.Details[2].Key != "example.com" ||
+		coverage.Details[3].Kind != "UNKNOWN" {
+		t.Fatalf("desktop coverage with overlapping usage = %+v", coverage)
+	}
+	browser.call("POST", "/api/activity/exclusions",
+		`{"targetType":"APP","target":"macos.bundle.id.com.google.chrome"}`, "application/json", 200)
+	checkTrendUsage := func(expected int64) {
+		t.Helper()
+		var daily []struct{ UsageMillis int64 }
+		decode(t, browser.call("GET", "/api/analytics/daily?from=2026-12-03&to=2026-12-03&timezone=UTC", "", "", 200), &daily)
+		if len(daily) != 1 || daily[0].UsageMillis != expected {
+			t.Fatalf("analytics trend = %+v, want %d ms", daily, expected)
+		}
+	}
+	checkTrendUsage(60000)
+	checkPrivacyReport := func(expected int64, targetCount int) {
+		t.Helper()
+		var report struct {
+			Total   struct{ TotalMillis int64 }
+			Targets []struct{ Key string }
+		}
+		decode(t, browser.call("GET", "/api/activity/report?from=2026-12-03&to=2026-12-03&timezone=UTC&respectPrivacy=true", "", "", 200), &report)
+		if report.Total.TotalMillis != expected || len(report.Targets) != targetCount {
+			t.Fatalf("privacy-filtered report = %+v, want %d ms and %d targets", report, expected, targetCount)
+		}
+	}
+	checkPrivacyReport(60000, 1)
+	decode(t, browser.call("GET", "/api/activity/timeline?from=2026-12-03T09:00:00Z&to=2026-12-03T11:00:00Z&respectPrivacy=true", "", "", 200), &sites)
+	if len(sites.Items) != 1 || sites.Items[0].AppName != "Example game" {
+		t.Fatalf("privacy-filtered Activity timeline = %+v", sites)
+	}
+	decode(t, browser.call("GET", "/api/activity/coverage?date=2026-12-03&timezone=UTC", "", "", 200), &coverage)
+	if coverage.ScreenMillis != 60000 || len(coverage.Details) != 0 {
+		t.Fatalf("privacy-filtered Activity coverage = %+v", coverage)
+	}
+	decode(t, browser.call("GET", "/api/activity/coverage?date=2026-12-03&timezone=UTC&detail=true", "", "", 200), &coverage)
+	if coverage.ScreenMillis != 60000 || len(coverage.Details) != 3 || coverage.Details[2].Kind != "UNKNOWN" {
+		t.Fatalf("desktop coverage with excluded browser = %+v", coverage)
+	}
+	browser.call("DELETE", "/api/activity/exclusions?targetType=APP&target=macos.bundle.id.com.google.chrome", "", "", 204)
+	checkTrendUsage(80000)
+	checkPrivacyReport(80000, 2)
+	decode(t, browser.call("GET", "/api/activity/coverage?date=2026-12-03&timezone=UTC&detail=true", "", "", 200), &coverage)
+	if coverage.ScreenMillis != 80000 || len(coverage.Details) != 4 {
+		t.Fatalf("desktop coverage after removing exclusion = %+v", coverage)
+	}
+	phoneEvent := `{"events":[{"id":"` + eventID + `","kind":"USAGE","targetType":"APP","target":"app.morphe.android.youtube","appName":"YouTube (Morphe)","startedAt":"2026-12-03T10:02:00Z","endedAt":"2026-12-03T10:03:00Z"}]}`
+	browser.call("POST", "/api/activity/devices/"+eventID+"/events", phoneEvent, "application/json", 200)
+	type reportTarget struct{ Key, Label string }
+	var combinedReport struct {
+		Devices []struct{ Key string }
+		Targets []reportTarget
+	}
+	decode(t, browser.call("GET", "/api/activity/report?from=2026-12-03&to=2026-12-03&timezone=UTC&respectPrivacy=true", "", "", 200), &combinedReport)
+	if len(combinedReport.Devices) != 2 || len(combinedReport.Targets) != 3 ||
+		!slices.ContainsFunc(combinedReport.Targets, func(target reportTarget) bool {
+			return target.Key == "app.morphe.android.youtube" && target.Label == "YouTube (Morphe)"
+		}) {
+		t.Fatalf("mixed desktop and Android activity report = %+v", combinedReport)
+	}
+	var sources []struct {
+		Platform       string
+		LastRecordedAt *time.Time
+	}
+	decode(t, browser.call("GET", "/api/activity/devices", "", "", 200), &sources)
+	for _, platform := range []string{"MACOS", "ANDROID"} {
+		if !slices.ContainsFunc(sources, func(source struct {
+			Platform       string
+			LastRecordedAt *time.Time
+		}) bool {
+			return source.Platform == platform && source.LastRecordedAt != nil
+		}) {
+			t.Fatalf("missing last recorded activity for %s: %+v", platform, sources)
+		}
+	}
+	checkAgentRequest("DELETE", agents+"/"+eventID+"/connection", http.StatusUnauthorized)
+	checkAgentRequest("DELETE", device+"/connection", http.StatusNoContent)
+	checkAgentRequest("GET", device+"/connection", http.StatusUnauthorized)
 	upload(device+"/events", 401)
 }
 
-func checkActivity(t *testing.T, client *browser, pool *pgxpool.Pool, id string) {
+func checkActivity(t *testing.T, client *browser, id string) {
 	t.Helper()
 	device := "/api/activity/devices/" + id
 	client.call("PUT", device, `{"name":"Phone","platform":"ANDROID","syncEnabled":true}`, "application/json", 200)
-	_, err := pool.Exec(t.Context(), `insert into activity_exclusion(owner_id,target_type,target)
-		select owner_id,'APP','org.dayora.test' from activity_device where id=$1`, id)
-	if err != nil {
-		t.Fatal(err)
-	}
 	body := `{"events":[{"id":"` + id + `","kind":"USAGE","targetType":"APP","target":"org.dayora.test","startedAt":"2026-12-02T10:00:00Z","endedAt":"2026-12-02T10:10:00Z"}]}`
 	var ingest struct{ Stored, Duplicates, Ignored int }
+	client.call("POST", "/api/activity/exclusions", `{"targetType":"APP","target":"org.dayora.test"}`, "application/json", 200)
+	var recordingPolicy struct {
+		Exclusions []struct{ TargetType, Target string }
+	}
+	decode(t, client.call("GET", device+"/policy", "", "", 200), &recordingPolicy)
+	if len(recordingPolicy.Exclusions) != 1 || recordingPolicy.Exclusions[0].Target != "org.dayora.test" {
+		t.Fatalf("Android recording exclusions = %+v", recordingPolicy)
+	}
+	decode(t, client.call("POST", device+"/events", body, "application/json", 200), &ingest)
+	if ingest.Ignored != 1 || ingest.Stored != 0 {
+		t.Fatalf("excluded activity = %+v", ingest)
+	}
+	client.call("DELETE", "/api/activity/exclusions?targetType=APP&target=org.dayora.test", "", "", 204)
 	decode(t, client.call("POST", device+"/events", body, "application/json", 200), &ingest)
 	if ingest.Stored != 1 {
 		t.Fatalf("stored activity = %+v", ingest)
@@ -398,6 +529,15 @@ func checkActivity(t *testing.T, client *browser, pool *pgxpool.Pool, id string)
 	decode(t, client.call("GET", "/api/activity/report?from=2026-12-02&to=2026-12-02&timezone=UTC", "", "", 200), &report)
 	if report.Total.TotalMillis != 600000 {
 		t.Fatalf("report = %+v", report)
+	}
+	var coverage struct {
+		DayMillis, ScreenMillis, TimerMillis, ManualMillis, UnknownMillis, RemainingMillis int64
+		Gaps                                                                               []struct{ From, To time.Time }
+	}
+	decode(t, client.call("GET", "/api/activity/coverage?date=2026-12-02&timezone=UTC", "", "", 200), &coverage)
+	if coverage.DayMillis != 86400000 || coverage.ScreenMillis != 600000 || coverage.RemainingMillis != 0 ||
+		coverage.UnknownMillis != 85800000 || len(coverage.Gaps) != 2 {
+		t.Fatalf("activity coverage = %+v", coverage)
 	}
 	var analyticsDays []struct{ UsageMillis int64 }
 	decode(t, client.call("GET", "/api/analytics/daily?from=2026-12-02&to=2026-12-03&timezone=UTC", "", "", 200), &analyticsDays)

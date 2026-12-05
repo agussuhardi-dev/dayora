@@ -1,11 +1,36 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct App {
+    pub target: String,
+    pub name: Option<String>,
+    #[cfg(target_os = "macos")]
+    pub browser: Option<crate::browser::Browser>,
+}
+
+impl App {
+    pub fn new(target: String) -> Self {
+        Self {
+            target,
+            name: None,
+            #[cfg(target_os = "macos")]
+            browser: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Observation {
-    App(String),
+    App(App),
+    #[cfg(any(target_os = "macos", test))]
+    Site {
+        app: App,
+        domain: String,
+    },
     Idle,
     Unavailable(&'static str),
 }
 
-fn target(platform: &str, identity: &str) -> Observation {
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn target(platform: &str, identity: &str, name: Option<&str>) -> Observation {
     use sha2::{Digest, Sha256};
 
     let identity = identity.trim();
@@ -20,42 +45,92 @@ fn target(platform: &str, identity: &str) -> Observation {
         && normalized
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"._+-".contains(&byte));
-    if safe && normalized == identity && normalized.len() <= 200 {
-        Observation::App(format!("{platform}.id.{normalized}"))
+    let key = if safe && normalized == identity && normalized.len() <= 200 {
+        format!("{platform}.id.{normalized}")
     } else {
-        Observation::App(format!("{platform}.sha256.{:x}", Sha256::digest(identity)))
-    }
+        format!("{platform}.sha256.{:x}", Sha256::digest(identity))
+    };
+    let mut app = App::new(key);
+    app.name = name.and_then(app_name);
+    Observation::App(app)
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn app_name(name: &str) -> Option<String> {
+    let name: String = name
+        .replace(['\0', '\r', '\n'], " ")
+        .trim()
+        .chars()
+        .take(100)
+        .collect();
+    (!name.is_empty()).then_some(name)
 }
 
 #[cfg(target_os = "macos")]
 pub fn sample() -> Observation {
     use objc2_app_kit::NSWorkspace;
+    use std::ffi::{c_char, c_void};
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
-        fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+        fn CGMainDisplayID() -> u32;
+        fn CGDisplayIsAsleep(display: u32) -> u32;
+        fn CGSessionCopyCurrentDictionary() -> *const c_void;
     }
 
-    // Combined session state and any input event. No event contents are read.
-    let idle = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
-    if !idle.is_finite() || idle < 0.0 {
-        return Observation::Unavailable("idle state unavailable");
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDictionaryGetValue(dictionary: *const c_void, key: *const c_void) -> *const c_void;
+        fn CFStringCreateWithCString(
+            allocator: *const c_void,
+            string: *const c_char,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFRelease(value: *const c_void);
+        static kCFBooleanTrue: *const c_void;
     }
-    if idle >= 60.0 {
+
+    // An awake display can show video or a game without recent keyboard or mouse input.
+    if unsafe { CGDisplayIsAsleep(CGMainDisplayID()) != 0 } {
         return Observation::Idle;
     }
-    let id = objc2::rc::autoreleasepool(|_| {
-        NSWorkspace::sharedWorkspace()
-            .frontmostApplication()
-            .and_then(|app| app.bundleIdentifier())
-            .map(|id| id.to_string())
-    });
-    match id {
-        Some(id) if id == "com.apple.loginwindow" || id == "com.apple.ScreenSaver.Engine" => {
-            Observation::Unavailable("screen locked or inactive")
+    let session = unsafe { CGSessionCopyCurrentDictionary() };
+    if session.is_null() {
+        return Observation::Unavailable("no graphical session");
+    }
+    let locked = unsafe {
+        // Older systems may omit this property. The foreground loginwindow check still applies.
+        const UTF8: u32 = 0x0800_0100;
+        let key =
+            CFStringCreateWithCString(std::ptr::null(), c"CGSSessionScreenIsLocked".as_ptr(), UTF8);
+        let locked = !key.is_null() && CFDictionaryGetValue(session, key) == kCFBooleanTrue;
+        if !key.is_null() {
+            CFRelease(key);
         }
-        Some(id) => target("macos.bundle", &id),
-        None => Observation::Unavailable("no foreground application bundle"),
+        CFRelease(session);
+        locked
+    };
+    if locked {
+        return Observation::Idle;
+    }
+    let foreground = objc2::rc::autoreleasepool(|_| {
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        let id = app.bundleIdentifier()?.to_string();
+        let name = app.localizedName().map(|name| name.to_string());
+        Some((id, name))
+    });
+    let Some((id, name)) = foreground else {
+        return Observation::Unavailable("no foreground application bundle");
+    };
+    if id == "com.apple.loginwindow" || id == "com.apple.ScreenSaver.Engine" {
+        return Observation::Unavailable("screen locked or inactive");
+    }
+    match target("macos.bundle", &id, name.as_deref()) {
+        Observation::App(mut app) => {
+            app.browser = crate::browser::Browser::from_bundle(&id);
+            Observation::App(app)
+        }
+        unavailable => unavailable,
     }
 }
 
@@ -107,10 +182,9 @@ pub fn sample() -> Observation {
             .iter()
             .position(|&byte| byte == 0)
             .unwrap_or(app_id.len());
-        return target(
-            "windows.app",
-            &String::from_utf16_lossy(&app_id[..end]).to_lowercase(),
-        );
+        let identity = String::from_utf16_lossy(&app_id[..end]);
+        let name = identity.split_once('!').map(|(package, _)| package);
+        return target("windows.app", &identity.to_lowercase(), name);
     }
     let mut path = vec![0u16; 32768];
     let mut size = path.len() as u32;
@@ -119,8 +193,11 @@ pub fn sample() -> Observation {
     if result == 0 || unsafe { GetForegroundWindow() } != window {
         return Observation::Unavailable("foreground executable changed or could not be resolved");
     }
-    let identity = String::from_utf16_lossy(&path[..size as usize]).to_lowercase();
-    target("windows.exe", &identity)
+    let path = String::from_utf16_lossy(&path[..size as usize]);
+    let name = std::path::Path::new(&path)
+        .file_stem()
+        .and_then(|name| name.to_str());
+    target("windows.exe", &path.to_lowercase(), name)
 }
 
 #[cfg(target_os = "linux")]
@@ -175,7 +252,7 @@ pub fn sample() -> Observation {
         .and_then(|line| line.split('"').nth(1))
         .filter(|id| !id.is_empty())
     {
-        return target("linux.desktop", id);
+        return target("linux.desktop", id, id.rsplit('.').next());
     }
     if !env::var("DISPLAY")
         .is_ok_and(|display| display.starts_with(':') || display.starts_with("unix:"))
@@ -189,7 +266,12 @@ pub fn sample() -> Observation {
         .and_then(|s| s.trim().parse::<u32>().ok())
         .and_then(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).ok());
     match path.and_then(|path| path.into_os_string().into_string().ok()) {
-        Some(path) => target("linux.exe", &path),
+        Some(path) => {
+            let name = std::path::Path::new(&path)
+                .file_name()
+                .and_then(|name| name.to_str());
+            target("linux.exe", &path, name)
+        }
         None => Observation::Unavailable("could not resolve an X11 application ID or executable"),
     }
 }

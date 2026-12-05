@@ -3,6 +3,7 @@ package activity
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strconv"
@@ -28,9 +29,10 @@ func (d *durations) scan() []any {
 }
 
 type bucket struct {
-	Type string    `json:"type"`
-	Key  string    `json:"key"`
-	Time durations `json:"time"`
+	Type  string    `json:"type"`
+	Key   string    `json:"key"`
+	Label *string   `json:"label,omitempty"`
+	Time  durations `json:"time"`
 }
 type item struct {
 	event
@@ -99,13 +101,13 @@ func (s Service) timeline(w http.ResponseWriter, r *http.Request, a identity.Ses
 		}
 		after = &at
 	}
-	rows, err := s.DB.Query(ctx, timelineSQL, a.Owner, scope, category, from, to, after, deviceID, eventID, size+1)
+	rows, err := s.DB.Query(ctx, timelineSQL, a.Owner, scope, category, from, to, after, deviceID, eventID, size+1, r.URL.Query().Get("respectPrivacy") == "true")
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
 	data, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (out item, err error) {
-		err = row.Scan(append([]any{&out.ID, &out.DeviceID, &out.Kind, &out.TargetType, &out.Target, &out.Application, &out.Category, &out.StartedAt, &out.EndedAt}, out.Time.scan()...)...)
+		err = row.Scan(append([]any{&out.ID, &out.DeviceID, &out.Kind, &out.TargetType, &out.Target, &out.Application, &out.Category, &out.StartedAt, &out.EndedAt, &out.AppName}, out.Time.scan()...)...)
 		return
 	})
 	var next *string
@@ -156,13 +158,13 @@ func (s Service) report(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		starts = append(starts, civil.StartOfDay(d, zone))
 		ends = append(ends, civil.StartOfDay(d.AddDate(0, 0, 1), zone))
 	}
-	rows, err := s.DB.Query(ctx, reportSQL, a.Owner, scope, category, start, end, days, starts, ends)
+	rows, err := s.DB.Query(ctx, reportSQL, a.Owner, scope, category, start, end, days, starts, ends, q.Get("respectPrivacy") == "true")
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
 	buckets, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (b bucket, err error) {
-		err = row.Scan(append([]any{&b.Type, &b.Key}, b.Time.scan()...)...)
+		err = row.Scan(append([]any{&b.Type, &b.Key, &b.Label}, b.Time.scan()...)...)
 		return
 	})
 	if err != nil {
@@ -183,6 +185,51 @@ func (s Service) report(w http.ResponseWriter, r *http.Request, a identity.Sessi
 	sort.Slice(groups["days"], func(i, j int) bool { return groups["days"][i].Key < groups["days"][j].Key })
 	reply(w, 200, map[string]any{"from": q.Get("from"), "to": q.Get("to"), "timezone": zoneName, "total": total,
 		"devices": groups["devices"], "targets": groups["targets"], "categories": groups["categories"], "days": groups["days"], "states": groups["states"]}, nil)
+}
+
+func (s Service) coverage(w http.ResponseWriter, r *http.Request, a identity.Session) {
+	day, dateErr := time.Parse(time.DateOnly, r.URL.Query().Get("date"))
+	zoneName := r.URL.Query().Get("timezone")
+	zone, zoneErr := time.LoadLocation(zoneName)
+	if dateErr != nil || zoneErr != nil || zoneName == "" || zoneName == "Local" {
+		reply(w, 0, nil, invalid)
+		return
+	}
+	start, end := civil.StartOfDay(day, zone), civil.StartOfDay(day.AddDate(0, 0, 1), zone)
+	if !validRange(start, end, reportMax) {
+		reply(w, 0, nil, invalid)
+		return
+	}
+
+	elapsedEnd := time.Now().UTC().Truncate(time.Microsecond)
+	if elapsedEnd.After(end) {
+		elapsedEnd = end
+	} else if elapsedEnd.Before(start) {
+		elapsedEnd = start
+	}
+	var out struct {
+		StartsAt        time.Time       `json:"startsAt"`
+		EndsAt          time.Time       `json:"endsAt"`
+		ElapsedUntil    time.Time       `json:"elapsedUntil"`
+		Details         json.RawMessage `json:"details"`
+		DayMillis       int64           `json:"dayMillis"`
+		ScreenMillis    int64           `json:"screenMillis"`
+		TimerMillis     int64           `json:"timerMillis"`
+		ManualMillis    int64           `json:"manualMillis"`
+		UnknownMillis   int64           `json:"unknownMillis"`
+		RemainingMillis int64           `json:"remainingMillis"`
+		Gaps            []struct {
+			From time.Time `json:"from"`
+			To   time.Time `json:"to"`
+		} `json:"gaps"`
+	}
+	out.StartsAt, out.EndsAt, out.ElapsedUntil = start, end, elapsedEnd
+	out.DayMillis = end.Sub(start).Milliseconds()
+	out.RemainingMillis = end.Sub(elapsedEnd).Milliseconds()
+	err := s.DB.QueryRow(r.Context(), coverageSQL, a.Owner, nil, nil, start, elapsedEnd, r.URL.Query().Get("detail") == "true").
+		Scan(&out.ScreenMillis, &out.TimerMillis, &out.ManualMillis, &out.Gaps, &out.Details)
+	out.UnknownMillis = out.DayMillis - out.RemainingMillis - out.ScreenMillis - out.TimerMillis - out.ManualMillis
+	reply(w, 200, out, err)
 }
 
 func (s Service) contexts(w http.ResponseWriter, r *http.Request, a identity.Session) {

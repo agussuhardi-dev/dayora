@@ -23,6 +23,28 @@ rekaman, mencabut akses perangkat, dan menghapus kredensial lokal ketika
 server dapat dihubungi. Antrean lokal dan histori yang sudah tersinkron tidak
 dihapus oleh Log Out.
 
+### Kecualikan aplikasi dari perekaman
+
+Kelola pengecualian aplikasi seperti Finder melalui **Activity → Privacy**.
+Gunakan ID lengkap dari `dayora-agent probe` jika aplikasi belum tampil sebagai
+saran di halaman Activity. Pindahkan aturan dari `excluded-apps.txt` lama
+ke Privacy agar diterapkan oleh agent terbaru.
+
+### Perekaman otomatis
+
+Agent merekam aplikasi di foreground, termasuk game yang muncul sebagai
+aplikasi terpisah. Di macOS, agent juga membaca domain tab yang aktif di
+Safari, Google Chrome, Microsoft Edge, dan Brave. Izinkan permintaan macOS
+Automation saat pertama kali browser digunakan. Agent hanya menyimpan nama
+domain situs HTTP(S). Jika akses browser tidak tersedia, penggunaan tetap
+tercatat sebagai aktivitas aplikasi browser. Perekaman domain memerlukan
+agent dan backend yang sudah diperbarui.
+
+Agent mengambil pengecualian dari **Activity → Privacy** ketika terhubung
+dan memakai salinan terakhir saat offline. **Activity** dan **Analytics**
+menampilkan ringkasan harian dan rentang waktu yang belum diketahui, termasuk
+waktu di luar perangkat yang belum dilengkapi catatan waktu.
+
 ### Build installer
 
 Dari Linux amd64, installer Windows juga dapat dibangun dengan target Rust
@@ -66,10 +88,11 @@ atau Linux. Di Windows, binary bernama `dayora-agent.exe`.
 - Mode Wayland melaporkan bahwa deteksi fokus belum tersedia.
 
 Identitas memakai awalan platform. Agent tidak mengirim path executable,
-judul jendela, isi layar, atau input pengguna. Ambang idle adalah 60 detik.
-Pencatatan memakai sampling per detik dan menyimpan interval terkonfirmasi ke
-SQLite paling lambat saat checkpoint satu menit. Untuk perubahan fokus di antara
-dua sampel, batas durasi menggunakan sampel terakhir yang terkonfirmasi.
+judul jendela, isi layar, atau input pengguna. Di macOS, aplikasi di layar aktif
+tetap bisa tercatat saat pengguna menonton tanpa input. Layar yang tidur atau
+terkunci dijeda. Windows dan Linux X11 memakai ambang idle 60 detik.
+Agent mengambil sampel tiap detik dan menyimpan interval terkonfirmasi ke
+SQLite saat aplikasi berganti atau setiap 10 detik.
 
 ## Rekam dan sinkronkan
 

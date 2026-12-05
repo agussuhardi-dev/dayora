@@ -132,7 +132,7 @@ export class AnalyticsTimePie {
       const targets = (activity?.targets ?? []).filter(item => item.time.totalMillis > 0)
         .sort((a, b) => b.time.totalMillis - a.time.totalMillis);
       const top = targets.slice(0, 5).map((item, index) => ({
-        id: item.type + ':' + item.key, label: item.key, seconds: item.time.totalMillis / 1000, color: targetColors[index],
+        id: item.type + ':' + item.key, label: item.label ?? item.key, seconds: item.time.totalMillis / 1000, color: targetColors[index],
       }));
       const other = targets.slice(5).reduce((sum, item) => sum + item.time.totalMillis, 0);
       if (other > 0) top.push({ id: 'other', label: 'Other usage', seconds: other / 1000, color: targetColors[5] });
@@ -179,7 +179,7 @@ export class AnalyticsTimePie {
       this.activity.set(null);
       this.selected.set(null);
       const data = forkJoin({
-        activity: this.activityApi.report({ from, to }, timezone),
+        activity: this.activityApi.report({ from, to }, timezone, true),
         summary: overview ? this.api.analyticsSummary(from, to, timezone, workspaceId) : of(null),
       });
       const request = data.subscribe({

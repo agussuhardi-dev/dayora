@@ -20,7 +20,11 @@ describe('AnalyticsPage Material date filters', () => {
     const workspace = {selectedId:signal('workspace'),workspaces:signal([{id:'workspace',name:'Personal'}])};
     TestBed.configureTestingModule({imports:[AnalyticsPage],providers:[
       provideRouter([]), {provide:Api,useValue:api}, {provide:WorkspaceService,useValue:workspace},
-      {provide:ActivityApi,useValue:{report:()=>of({total:{totalMillis:0}})}},
+      {provide:ActivityApi,useValue:{report:()=>of({total:{totalMillis:0}}),
+        coverage:()=>of({dayMillis:86400000,screenMillis:3600000,timerMillis:0,manualMillis:0,
+          unknownMillis:82800000,remainingMillis:0,gaps:[],
+          startsAt:'2026-12-02T16:00:00Z',endsAt:'2026-12-03T16:00:00Z',elapsedUntil:'2026-12-03T16:00:00Z',
+          details:[{kind:'DOMAIN',key:'youtube.com',label:'youtube.com',device:'Mac',from:'2026-12-03T02:00:00Z',to:'2026-12-03T03:00:00Z'}]})}},
     ]});
     const fixture = TestBed.createComponent(AnalyticsPage);
     fixture.detectChanges();
@@ -38,8 +42,10 @@ describe('AnalyticsPage Material date filters', () => {
     expect(api.analyticsDaily).toHaveBeenLastCalledWith('2026-11-20','2026-12-03','Asia/Makassar','workspace');
     await fixture.whenStable();
     fixture.detectChanges();
-    const durations = Array.from(fixture.nativeElement.querySelectorAll('tbody td'), (cell: Element) => cell.textContent);
+    const durations = Array.from(fixture.nativeElement.querySelectorAll('.report tbody td'), (cell: Element) => cell.textContent);
     expect(durations.slice(0,8)).toEqual(['1h 30m','40m','5m','7m','1h 5s','4','2','1']);
+    expect(fixture.nativeElement.querySelector('.timeline-table tbody').textContent).toContain('youtube.com');
+    expect(fixture.nativeElement.querySelector('.group-list').textContent).toContain('4.17%');
     expect(page.chart().at(-1)?.series.map(item => item.seconds)).toEqual([5400,2400,300,420,3605]);
     expect(page.chartMax()).toBe(5400);
     expect(page.metricCards(summary).find(card => card.tone === 'usage')?.value).toBe(5400);

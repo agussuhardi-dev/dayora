@@ -23,6 +23,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSUIElement</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>Dayora reads the active browser tab’s domain to record website usage.</string>
 </dict></plist>
 PLIST
 /usr/libexec/PlistBuddy -c "Add :DayoraOrigin string $origin" "$app/Contents/Info.plist"

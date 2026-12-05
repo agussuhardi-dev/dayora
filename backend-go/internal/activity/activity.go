@@ -39,8 +39,10 @@ func (s Service) Routes(mux *http.ServeMux, auth *identity.Identity) {
 		"POST /api/activity/devices/{id}/events":               s.ingest,
 		"DELETE /api/activity/history":                         s.purge,
 		"GET /api/activity/exclusions":                         s.exclusions,
+		"POST /api/activity/exclusions":                        s.exclusions,
 		"DELETE /api/activity/exclusions":                      s.exclusions,
 		"GET /api/activity/report":                             s.report,
+		"GET /api/activity/coverage":                           s.coverage,
 		"GET /api/activity/timeline":                           s.timeline,
 		"GET /api/activity/contexts":                           s.contexts,
 		"GET /api/activity/icons":                              s.icons,
@@ -76,6 +78,7 @@ type event struct {
 	TargetType  string      `json:"targetType"`
 	Target      string      `json:"target"`
 	Application *string     `json:"application"`
+	AppName     *string     `json:"appName,omitempty"`
 	Category    string      `json:"category"`
 	StartedAt   time.Time   `json:"startedAt"`
 	EndedAt     *time.Time  `json:"endedAt"`
@@ -105,12 +108,24 @@ func findDevice(ctx context.Context, db queryer, owner, id pgtype.UUID) (device,
 }
 
 func (s Service) devices(w http.ResponseWriter, r *http.Request, a identity.Session) {
-	rows, err := s.DB.Query(r.Context(), "select id,name,platform,sync_enabled from activity_device where owner_id=$1 order by created_at,id", a.Owner)
+	rows, err := s.DB.Query(r.Context(), `select d.id,d.name,d.platform,d.sync_enabled, latest.recorded_at
+		from activity_device d left join lateral (
+			select e.started_at recorded_at from activity_event e
+			where e.owner_id=d.owner_id and e.device_id=d.id and e.kind='USAGE' and not `+ExcludedEventSQL+`
+			order by e.started_at desc limit 1
+		) latest on true where d.owner_id=$1 order by d.created_at,d.id`, a.Owner)
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[device])
+	type deviceStatus struct {
+		device
+		LastRecordedAt *time.Time `json:"lastRecordedAt"`
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d deviceStatus, err error) {
+		err = row.Scan(&d.ID, &d.Name, &d.Platform, &d.SyncEnabled, &d.LastRecordedAt)
+		return
+	})
 	reply(w, 200, items, err)
 }
 
@@ -173,10 +188,26 @@ func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity
 		if !d.SyncEnabled {
 			return conflict
 		}
+		exclusions, err := listExcluded(ctx, tx, a.Owner)
+		if err != nil {
+			return err
+		}
+		excluded := make(map[target]bool, len(exclusions))
+		for _, entry := range exclusions {
+			excluded[entry] = true
+		}
 		for _, e := range in.Events {
-			if desktopAgent && e.Kind != "STATE" &&
-				(e.Kind != "USAGE" || e.TargetType != "APP" || !strings.HasPrefix(e.Target, strings.ToLower(d.Platform)+".")) {
-				return invalid
+			if desktopAgent && e.Kind != "STATE" {
+				prefix := strings.ToLower(d.Platform) + "."
+				app := e.TargetType == "APP" && strings.HasPrefix(e.Target, prefix)
+				site := e.TargetType == "DOMAIN" && e.Application != nil && strings.HasPrefix(*e.Application, prefix)
+				if e.Kind != "USAGE" || (!app && !site) {
+					return invalid
+				}
+			}
+			if excluded[target{e.TargetType, e.Target}] || (e.Application != nil && excluded[target{"APP", *e.Application}]) {
+				out.Ignored++
+				continue
 			}
 			var purged bool
 			err := tx.QueryRow(ctx, `select exists(select 1 from activity_purge where owner_id=$1 and (device_id is null or device_id=$2)
@@ -189,9 +220,9 @@ func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity
 				out.Ignored++
 				continue
 			}
-			tag, err := tx.Exec(ctx, `insert into activity_event(owner_id,device_id,id,kind,target_type,target,application,category,started_at,ended_at)
-				values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict(owner_id,device_id,id) do nothing`,
-				a.Owner, id, e.ID, e.Kind, e.TargetType, e.Target, e.Application, e.Category, e.StartedAt, e.EndedAt)
+			tag, err := tx.Exec(ctx, `insert into activity_event(owner_id,device_id,id,kind,target_type,target,application,category,started_at,ended_at,app_name)
+				values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(owner_id,device_id,id) do nothing`,
+				a.Owner, id, e.ID, e.Kind, e.TargetType, e.Target, e.Application, e.Category, e.StartedAt, e.EndedAt, e.AppName)
 			if err != nil {
 				return err
 			}
@@ -245,6 +276,13 @@ func normalize(e *event, latest time.Time) error {
 		}
 		e.Application = &app
 	}
+	if e.AppName != nil {
+		name := strings.TrimSpace(*e.AppName)
+		if name == "" || web.TextLength(name) > 200 || strings.ContainsAny(name, "\x00\r\n") {
+			return invalid
+		}
+		e.AppName = &name
+	}
 	if e.Category == "" {
 		e.Category = "OTHER"
 	}
@@ -297,19 +335,33 @@ func (s Service) exclusions(w http.ResponseWriter, r *http.Request, a identity.S
 	ctx := r.Context()
 	if r.Method == http.MethodGet {
 		items, err := listExcluded(ctx, s.DB, a.Owner)
+		w.Header().Set("Cache-Control", "no-store")
 		reply(w, 200, items, err)
 		return
 	}
-	targetType := r.URL.Query().Get("targetType")
-	key, err := cleanTarget(targetType, r.URL.Query().Get("target"))
+	entry := target{r.URL.Query().Get("targetType"), r.URL.Query().Get("target")}
+	if r.Method == http.MethodPost && web.Decode(w, r, &entry, 4096) != nil {
+		reply(w, 0, nil, invalid)
+		return
+	}
+	key, err := cleanTarget(entry.TargetType, entry.Target)
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
+	entry.Target = key
 	err = s.lock(ctx, a.Owner, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "delete from activity_exclusion where owner_id=$1 and target_type=$2 and target=$3", a.Owner, targetType, key)
+		if r.Method == http.MethodPost {
+			_, err := tx.Exec(ctx, "insert into activity_exclusion(owner_id,target_type,target) values($1,$2,$3) on conflict do nothing", a.Owner, entry.TargetType, key)
+			return err
+		}
+		_, err := tx.Exec(ctx, "delete from activity_exclusion where owner_id=$1 and target_type=$2 and target=$3", a.Owner, entry.TargetType, key)
 		return err
 	})
+	if r.Method == http.MethodPost {
+		reply(w, 200, entry, err)
+		return
+	}
 	reply(w, 204, nil, err)
 }
 
