@@ -226,7 +226,7 @@ func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity
 				out.Ignored++
 				continue
 			}
-			if desktopAgent && e.Kind == "USAGE" {
+			if e.Kind == "USAGE" && (desktopAgent || (e.TargetType == "DOMAIN" && e.Application != nil)) {
 				duplicate, merged, err := compactAgentEvent(ctx, tx, a.Owner, id, e)
 				if err != nil {
 					return err

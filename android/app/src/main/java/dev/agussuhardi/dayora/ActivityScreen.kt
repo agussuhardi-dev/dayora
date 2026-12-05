@@ -274,8 +274,10 @@ internal fun ActivityScreen(r: Repository) {
                     else -> Icons.Filled.Apps
                 }
                 Card(Modifier.fillMaxWidth()){
-                    ListItem(headlineContent={Text(BlockableFeature.fromTarget(id)?.label?:apps[id]?.label?:id)},
-                        supportingContent={Text(stamp)},
+                    val label=BlockableFeature.fromTarget(id)?.label ?: row.field("appName").takeIf { type=="APP" && it.isNotBlank() } ?: apps[id]?.label ?: id
+                    val title=row.field("pageTitle")
+                    ListItem(headlineContent={Text(title.ifBlank { label })},
+                        supportingContent={Text(if(title.isBlank())stamp else "$label · $stamp")},
                         leadingContent={ActivityTargetIcon(apps[app]?.icon,cloudIcons[app],activityFaviconHost(type,id,app),icon)},
                         trailingContent={Text(if(kind=="BLOCKED")"Blocked" else if(kind=="STATE")"Device state" else activityDuration(time))})
                 }

@@ -11,6 +11,20 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class ActivityUsageTest {
+    @Test fun browserDomainKeepsOnlyTheHost() {
+        assertEquals("www.example.com", browserDomain("https://WWW.Example.com/watch?account=private#chapter"))
+        assertEquals("example.com", browserDomain("example.com"))
+        assertEquals(null, browserDomain("search words"))
+        assertEquals(null, browserDomain("file:///sdcard/document.pdf"))
+        assertEquals(null, browserDomain("https://user@example.com"))
+    }
+
+    @Test fun recognizesFirefoxAddressSemantics() {
+        assertEquals("example.com", firefoxAddressDomain(" example.com. Search or enter address"))
+        assertEquals("example.com", firefoxAddressDomain(" https://example.com/watch. Cari atau masukkan alamat"))
+        assertEquals(null, firefoxAddressDomain("Search or enter address"))
+    }
+
     @Test fun resolvesInstalledAppsAndPublicSiteFaviconsSeparately() {
         val youtubeShorts = "com.google.android.youtube/shorts"
         val app = activityAppTarget("FEATURE", youtubeShorts)

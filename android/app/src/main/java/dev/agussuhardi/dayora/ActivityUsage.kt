@@ -11,6 +11,8 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -33,8 +35,9 @@ import java.util.concurrent.TimeUnit
 internal class ActivityUsage(private val repository: Repository) {
     companion object {
         private const val DAY = 86_400_000L
-        private const val EVENT_SETTLE_MILLIS = 2_000L
+        private const val EVENT_SETTLE_MILLIS = 7_000L
         private const val RECORDS = "activity-usage"
+        private const val BROWSER = "activity-browser"
         private const val CURSOR = "activity-cursor"
         private const val ID = "cursor"
     }
@@ -228,6 +231,43 @@ internal class ActivityUsage(private val repository: Repository) {
             it.optString("targetType") to it.optString("target")
         }.orEmpty()
 
+    private data class BrowserSample(val owner: String, val at: Long, val app: String, val page: BrowserPage?, val excluded: Boolean)
+    private var browserSample: BrowserSample? = null
+    private var lastBrowserSyncAt: Long? = null
+
+    suspend fun observeBrowser(app: String?, page: BrowserPage?, now: Long) = mutex.withLock {
+        val owner = repository.owner
+        val rules = exclusions(owner)
+        val current = if (app != null && page != null && repository.authenticated.value && tracking(owner)
+            && cachedPolicy(owner).has("exclusions") && ("APP" to app.lowercase(Locale.ROOT)) !in rules) {
+            val hidden = ("DOMAIN" to page.domain) in rules
+            BrowserSample(owner, now, app, page.takeUnless { hidden }, hidden)
+        } else null
+        val previous = browserSample
+        browserSample = current
+        if (previous != null && previous.owner == owner && repository.authenticated.value && tracking(owner) &&
+            ("APP" to previous.app.lowercase(Locale.ROOT)) !in rules &&
+            now - previous.at in 1..7_000L) {
+            val hidden = previous.excluded || previous.page?.let { ("DOMAIN" to it.domain) in rules } == true
+            val record = JSONObject().put("start", previous.at).put("end", now).put("app", previous.app)
+                .put("excluded", hidden)
+            if (!hidden && previous.page != null) {
+                record.put("domain", previous.page.domain).put("title", previous.page.title)
+            }
+            repository.db.store().put(Record(owner,BROWSER,previous.at.toString(),record.toString()))
+            if (!hidden && syncing(owner)) scheduleBrowserSync()
+        }
+    }
+
+    private fun scheduleBrowserSync() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastBrowserSyncAt?.let { now - it < 60_000L } == true) return
+        val request = OneTimeWorkRequestBuilder<ActivityUsageWorker>()
+            .setInitialDelay(EVENT_SETTLE_MILLIS, TimeUnit.MILLISECONDS).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("dayora-browser-activity", ExistingWorkPolicy.KEEP, request)
+        lastBrowserSyncAt = now
+    }
+
     suspend fun logBlocked(app: String, feature: BlockableFeature? = null) = mutex.withLock {
         val owner = repository.owner
         if(!repository.authenticated.value || !tracking(owner))return@withLock
@@ -255,6 +295,8 @@ internal class ActivityUsage(private val repository: Repository) {
         if(owner.isBlank())return@withLock
         repository.db.withTransaction {
             repository.db.store().deleteKind(owner,RECORDS)
+            repository.db.store().deleteKind(owner,BROWSER)
+            browserSample = null
             setCursor(owner,System.currentTimeMillis())
         }
         changes.update { it+1 }
@@ -276,18 +318,48 @@ internal class ActivityUsage(private val repository: Repository) {
     private suspend fun saveSpans(owner: String, spans: List<UsageSpan>, to: Long) = repository.db.withTransaction {
         val exclusions = exclusions(owner)
         val sync = syncing(owner)
+        val observations = repository.db.store().list(owner,BROWSER).map { record ->
+            val item = JSONObject(record.json)
+            BrowserSpan(item.getLong("start"), item.getLong("end"), item.getString("app"),
+                item.optString("domain").takeIf { it.isNotBlank() }?.let { BrowserPage(it, item.optString("title").takeIf(String::isNotBlank)) },
+                item.optBoolean("excluded"))
+        }.groupBy { it.app }.mapValues { (_, items) -> items.sortedBy { it.start } }
         val syncSince = prefs.getLong("${key(owner)}.syncSince", 0)
         for(span in spans.asSequence().flatMap { splitUsageSpan(it, syncSince) }){
             if (!span.state && ("APP" to span.target.lowercase(Locale.ROOT)) in exclusions) continue
-            val id = UUID.nameUUIDFromBytes("${span.start}|${span.end}|${span.target}|${span.state}".toByteArray()).toString()
-            val event = JSONObject().put("id",id).put("kind",if(span.state)"STATE" else "USAGE")
-                .put("targetType",if(span.state)"DEVICE" else "APP").put("target",span.target)
-                .put("category",if(span.state)"OTHER" else category(span.target))
-                .put("startedAt",Instant.ofEpochMilli(span.start).toString()).put("endedAt",Instant.ofEpochMilli(span.end).toString())
-            repository.db.store().put(Record(owner,RECORDS,id,event.toString(),sync && span.start>=syncSince))
+            suspend fun save(start: Long, end: Long, page: BrowserPage?) {
+                if (start >= end) return
+                val target = page?.domain ?: span.target
+                val id = UUID.nameUUIDFromBytes(("$start|$end|${span.target}|${span.state}" +
+                    (page?.let { "|${it.domain}|${it.title.orEmpty()}" } ?: "")).toByteArray()).toString()
+                val event = JSONObject().put("id",id).put("kind",if(span.state)"STATE" else "USAGE")
+                    .put("targetType",if(span.state)"DEVICE" else if(page != null)"DOMAIN" else "APP").put("target",target)
+                    .put("category",if(span.state)"OTHER" else category(span.target))
+                    .put("startedAt",Instant.ofEpochMilli(start).toString()).put("endedAt",Instant.ofEpochMilli(end).toString())
+                if (page != null) event.put("application",span.target).put("pageTitle",page.title)
+                if (!span.state) appName(span.target)?.let { event.put("appName",it) }
+                repository.db.store().put(Record(owner,RECORDS,id,event.toString(),sync && start>=syncSince))
+            }
+            var cursor = span.start
+            for (site in observations[span.target].orEmpty()) {
+                val start = maxOf(cursor,site.start)
+                val end = minOf(span.end,site.end)
+                if (start >= end) continue
+                save(cursor,start,null)
+                if (!site.excluded && site.page?.let { ("DOMAIN" to it.domain) in exclusions } != true) save(start,end,site.page)
+                cursor = end
+            }
+            save(cursor,span.end,null)
         }
+        repository.db.store().deleteBrowserBefore(owner,to)
         setCursor(owner,to)
     }
+
+    private fun appName(app: String): String? = runCatching {
+        val manager = context.packageManager
+        manager.getApplicationLabel(manager.getApplicationInfo(app,0)).toString()
+            .replace(Regex("[\\u0000\\r\\n]"), " ").trim().take(100).takeIf(String::isNotBlank)
+    }.getOrNull()
 
     private fun category(app: String): String = when(runCatching { context.packageManager.getApplicationInfo(app,0).category }.getOrNull()) {
         ApplicationInfo.CATEGORY_PRODUCTIVITY -> "WORK"
@@ -298,6 +370,9 @@ internal class ActivityUsage(private val repository: Repository) {
 
     private suspend fun upload(owner: String) {
         val pending = repository.db.store().pending(owner,RECORDS)
+            .map { JSONObject(it.json).optString("startedAt") to it }
+            .sortedBy { (at, _) -> runCatching { Instant.parse(at) }.getOrDefault(Instant.EPOCH) }
+            .map { (_, record) -> record }
         if(pending.isEmpty())return
         val server = cachedPolicy(owner)
         if(!server.optBoolean("syncEnabled"))register(owner)

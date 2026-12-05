@@ -35,10 +35,13 @@ ke Privacy agar diterapkan oleh agent terbaru.
 Agent merekam aplikasi di foreground, termasuk game yang muncul sebagai
 aplikasi terpisah. Di macOS, agent juga membaca domain tab yang aktif di
 Safari, Google Chrome, Microsoft Edge, dan Brave. Izinkan permintaan macOS
-Automation saat pertama kali browser digunakan. Agent hanya menyimpan nama
-domain situs HTTP(S). Jika akses browser tidak tersedia, penggunaan tetap
-tercatat sebagai aktivitas aplikasi browser. Perekaman domain memerlukan
+Automation saat pertama kali browser digunakan. Agent menyimpan domain situs HTTP(S) dan judul tab jika tersedia. Alamat lengkap, parameter, dan fragmen tidak disimpan. Jika akses browser tidak tersedia, penggunaan tetap tercatat sebagai aktivitas aplikasi browser. Perekaman domain memerlukan
 agent dan backend yang sudah diperbarui.
+
+Agent macOS menyinkronkan ikon asli aplikasi yang digunakan. Menu **Window
+Titles** menampilkan status izin Accessibility. Jika izin tersedia, agent
+juga mencatat judul jendela aktif yang disediakan aplikasi, seperti nama PDF
+di Preview. Nama aplikasi dan ikon tetap tersedia ketika judul jendela kosong.
 
 Agent mengambil pengecualian dari **Activity → Privacy** ketika terhubung
 dan memakai salinan terakhir saat offline. **Activity** dan **Analytics**

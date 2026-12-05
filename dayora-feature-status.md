@@ -1,6 +1,6 @@
 # Dayora — Status Fitur
 
-Terakhir diperbarui pada 4 Desember 2026 berdasarkan kode di workspace dan hasil pengujian yang tercatat. Status produksi belum diverifikasi.
+Bagian Activity, Analytics, dan perekam perangkat diperbarui pada 6 Desember 2026. Hasil uji produksi untuk bagian tersebut dicantumkan di bawah.
 
 ## Ringkasan status
 
@@ -32,6 +32,7 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 
 - Backend menyimpan status kanonis, waktu server, sesi aktif, dan sesi terbaru. FCM memicu klien mengambil status lewat REST. Polling cadangan di web berhenti setelah FCM dan pembacaan status berhasil.
 - Scheduler backend menyelesaikan fase Pomodoro yang mencapai batas durasi. Pergantian fase diproses oleh server, termasuk pemulihan setelah restart.
+- Saat halaman Today pertama kali dibuka, timer memulihkan sesi secara senyap. Jika suara diaktifkan, isyarat audio mengikuti perubahan sesi seperti mulai, jeda, lanjut, pindah ke istirahat, atau selesai.
 - Android mengecek jendela yang aktif saat status Focus berubah. Saat aplikasi dengan aturan blokir Focus atau layar blokir terlihat, Android mengecek server sekitar setiap lima detik sebagai cadangan. Setelah blokir dilepas, pengguna kembali ke aplikasi yang sedang dipakai.
 - Habit berlaku di tingkat akun. Memulai habit counter menjeda Focus atau Pomodoro yang sedang berjalan. Backend mencatat progres otomatis ketika counter diakhiri setelah **lebih dari tiga menit**. Durasi tiga menit atau kurang belum memenuhi syarat.
 - Web dan Android menampilkan daftar Habit yang ringkas. Target, pengingat, dan riwayat tersedia saat membuka rincian habit. Form Material memakai katalog emoji Unicode yang sama, dengan kategori dan pencarian kata kunci Inggris serta Indonesia.
@@ -39,7 +40,8 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 - Today dapat memulai Focus untuk task **To do**. Backend mengubah task terpilih menjadi **In progress** dalam transaksi yang sama. Perubahan Focus/Habit memicu pembacaan ulang lewat FCM dan menutup kontrol sesi yang sudah kedaluwarsa.
 - **Today → Today's history** di web menampilkan sesi Focus dan Habit, penggunaan aplikasi atau situs yang tersinkronisasi, catatan waktu manual, dan task selesai. Daftar memakai batas hari lokal browser, urutan terbaru, filter kategori, dan **Show more**. Focus, catatan manual, dan task mengikuti workspace aktif, sedangkan Activity dan Habit mengikuti akun. API yang ada hanya menyediakan nama untuk sesi Habit aktif atau terakhir. Sesi Habit lain tampil sebagai **Habit session**.
 - Di web, task baru memakai project yang dipilih pada halaman **Tasks**. Tombol **Add task** di kartu **Projects** membuka form dengan project terpilih. Backend menyimpan relasi saat membuat task dan memvalidasi project aktif di workspace terkait.
-- Pie Chart Analytics web menampilkan **Counters**, **Apps & sites**, dan **Timer context**. Dua tampilan Activity memakai data penggunaan yang tersinkron, termasuk penggunaan di luar timer. Akses situs memerlukan collector yang mengirim data domain.
+- **Analytics → How the day was spent** menampilkan **Daily timeline** per interval dan **Time by activity** per aplikasi, situs, Focus, atau Habit. Keduanya menampilkan durasi dan persentase dari panjang hari setempat. Warna membedakan jenis aktivitas. Bagian waktu yang sudah lewat tanpa data dipisahkan dari waktu yang masih akan datang. Nama Focus dan Habit ditampilkan jika tersedia untuk sesi tersebut.
+- **Activity trends** dan kartu Analytics memakai data yang sudah difilter oleh aturan Privacy. Pada **Activity**, ringkasan, ranking, dan timeline juga mengikuti pengecualian tersebut.
 - Target durasi harian Habit di Android bisa dipilih tanpa keyboard melalui pilihan cepat atau pemilih jam dan menit.
 - Habit bawaan akun adalah **Sleep**, **Shower**, **Exercise**, dan **Read**. Migrasi mempertahankan data habit yang sudah ada dan memakai habit **Sleep** atau **Tidur** yang sudah ada untuk estimasi.
 - **Habits → Sleep → Automatic sleep** mengaktifkan estimasi per perangkat Android. Setelah layar aktif kembali, periode layar tidak aktif selama 3–12 jam dengan minimal dua jam antara tengah malam dan pukul 06.00 dapat dicatat sebagai sesi Sleep. Backend melewati sesi manual yang beririsan dan menerima maksimal satu estimasi per tanggal bangun. Android dan web menandai sumber estimasi. Pengujian langsung di perangkat masih pending.
@@ -53,13 +55,14 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 | Rekam waktu penggunaan aplikasi | **Tersedia di Android** | Mencatat aplikasi yang digunakan saat timer berjalan maupun mati, interval perangkat terkunci, dan percobaan membuka aplikasi yang diblokir. Penggunaan mengikuti data Usage Access Android. |
 | Izin Android | **Tersedia** | Setup mewajibkan Accessibility untuk blocker dan Usage Access untuk pencatatan penggunaan. Riwayat lokal dapat digunakan dengan sinkronisasi akun dimatikan. |
 | Riwayat dan laporan Activity | **Tersedia di web dan Android** | Android menampilkan riwayat perangkat, ringkasan, ranking penggunaan terlama, dan laporan akun. Web menampilkan perangkat, timeline, penggunaan terlama, serta waktu di dalam dan di luar timer dari data akun yang telah disinkronkan. |
-| Ikon aplikasi dan situs di Activity | **Tersedia di web dan Android · Pending rilis** | Android memakai ikon aplikasi terpasang dan mengunggah ikon untuk paket yang punya riwayat tersinkronisasi. Ikon aplikasi disimpan per akun lewat migrasi 017 dan dipakai di web serta Android. Domain mengambil favicon dari situs. Web memakai katalog lokal atau ikon Material sebagai cadangan. |
-| Sinkronisasi dan privasi Activity | **Tersedia** | Sinkronisasi penggunaan diaktifkan dari perangkat. Saat sinkronisasi aktif, backend menerima aktivitas yang ditangkap perangkat tanpa menyaring target. Android bisa menghapus riwayat lokal. |
+| Ikon Activity | **Tersedia** | Android dan agent macOS menyinkronkan ikon asli aplikasi. Web memakai favicon yang diambil dan disimpan oleh backend untuk domain yang tercatat. Jika gambar belum tersedia, web memakai ikon cadangan. |
+| Sinkronisasi dan privasi Activity | **Tersedia** | Sinkronisasi Android aktif secara default saat pencatatan diaktifkan. **Activity → Privacy** mengecualikan aplikasi atau domain dari perekaman dan laporan. Android bisa menghapus riwayat lokal. |
 | Blokir aplikasi langsung, menurut jadwal, atau selama Focus | **Tersedia di Android** | Accessibility menegakkan aturan per aplikasi. Backend menyimpan aturan tingkat akun atau perangkat. Aturan dikelola dari Android. |
 | Batas durasi per sesi aplikasi | **Tersedia di Android** | Jenis aturan Session limit menghitung penggunaan dari awal sesi aplikasi di perangkat. |
 | Batas harian per aplikasi | **Pengaturan tersedia di Android, pending rilis** | **More → Activity → Limits** di Android mengatur batas perangkat, dengan durasi 1–1.440 menit per hari. Kolom kosong menghapus batas perangkat. Aturan akun yang sudah disetel turut berlaku. Pemakaian dijumlahkan di perangkat sejak tengah malam pada zona waktu aturan. Pemblokiran berlaku saat batas tercapai, termasuk ketika counter mati. |
 | Suspensi aplikasi oleh sistem Android | **Parsial** | Opsi khusus Focus untuk instalasi yang sudah berstatus Device Owner. Instalasi biasa memakai Accessibility. Uji operasional membutuhkan perangkat khusus. [Panduan Device Owner](android/DEVICE_OWNER.md) |
-| Pencatatan situs dan fitur aplikasi | **Parsial** | Android dapat mencatat peristiwa blokir pada fitur yang terdeteksi ketika pencatatan Activity aktif. Durasi penggunaan masih dihitung per paket aplikasi. Collector domain browser masih dalam backlog. |
+| Pencatatan situs Android | **Tersedia pada browser yang kompatibel** | Usage Access mengukur durasi aplikasi. Accessibility membaca domain serta judul yang tersedia pada browser. Durasi situs mengambil bagian dari durasi penggunaan browser. Android menjadwalkan sinkronisasi otomatis setelah menangkap aktivitas situs. |
+| Perekam desktop | **Tersedia** | Agent macOS, Windows, dan Linux merekam aplikasi yang didukung di foreground. Agent macOS juga mendukung domain dan judul tab pada browser yang kompatibel, ikon asli aplikasi, dan judul jendela selagi izin Accessibility diberikan. [Panduan agent](desktop-agent/README.md) |
 | Pemblokiran bagian dalam aplikasi | **Tersedia di Android · Pending verifikasi perangkat fisik** | Aturan Shorts, Reels, dan Stories diterapkan melalui Accessibility pada versi aplikasi yang kompatibel. Lihat jalur pengaturan dan cakupan di [Pembaruan Android](#pemblokiran-habit-dan-planner-android). |
 | Pemblokiran situs | **Tersedia di backend · Klien dalam backlog** | Backend menyimpan aturan domain. Penerapannya membutuhkan ekstensi browser. |
 
@@ -118,7 +121,8 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 | Batas harian per perangkat | **Pending rilis** | Pasang backend dengan endpoint terbaru dan APK Android. Verifikasi terakhir memakai backend lokal dan APK debug. |
 | Pembaruan Android terakhir | **Pending rilis** | Pasang backend dengan migrasi Liquibase `015-habit-goal-alarm`, aktifkan FCM untuk alarm latar belakang, dan distribusikan APK terbaru. |
 | Katalog template Habit | **Pending rilis** | Pasang backend dengan migrasi Liquibase `016-habit-templates`, lalu rilis web dan APK yang membaca katalog bersama. |
-| Sinkronisasi ikon Activity | **Pending rilis** | Pasang backend dengan migrasi `017-activity-app-icons`, rilis web dan APK terbaru, lalu jalankan sinkronisasi Activity di Android untuk mengisi ikon. |
+| Verifikasi Activity Android | **Sebagian terverifikasi di produksi** | Chrome mengirim domain halaman uji. APK yang dipasang di HP mengirim domain, judul, dan durasi halaman uji dari Firefox. Cakupan browser lain, mode privat, dan favicon pada sesi uji tersebut belum diverifikasi. |
+| Verifikasi judul jendela macOS | **Pending verifikasi izin** | Agent berhasil merekam penggunaan Preview dan mengambil ikonnya. Judul PDF asli belum terverifikasi di produksi karena macOS menolak akses pada pengujian. |
 | Wear OS | **Pending verifikasi** | Uji pairing, relay, pengiriman aksi tertunda, dan penggunaan harian pada jam fisik. |
 | Backup dan restore | **Pending verifikasi** | Uji prosedur backup dan restore PostgreSQL beserta sesi, task, kalender, dan riwayat di lingkungan uji. |
 
@@ -126,8 +130,7 @@ Halaman web memakai foto lokal dan transisi masuk yang mengikuti pola Activity. 
 
 | Fitur | Status | Cakupan yang masih diperlukan |
 |---|---|---|
-| Collector desktop | **Belum dibuat** | Klien native macOS, Windows, dan Linux untuk mencatat pemakaian aplikasi di dalam maupun di luar timer. Backend Activity sudah menerima data perangkat desktop. |
-| Pencatatan dan pemblokiran situs | **Belum dibuat di klien** | Ekstensi browser untuk mencatat domain dan menegakkan aturan blokir. Backend sudah mendukung data dan aturan domain. |
+| Pemblokiran situs di browser | **Dalam backlog klien** | Terapkan aturan blokir domain di browser. |
 | Offline penuh | **Parsial** | Jadikan modul dan aksi yang masih memerlukan REST langsung tersedia saat offline. |
 | Ekspor data pengguna | **Belum dibuat** | Ekspor data akun melalui aplikasi. |
 | Distribusi Wear OS | **Belum dirilis** | Distribusi companion Wear OS untuk penggunaan produksi. |

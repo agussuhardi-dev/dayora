@@ -159,6 +159,31 @@ class FocusBlockerService:AccessibilityService(){
  private var policyJob:Job?=null
  private var focusWatch:Job?=null
  private var watchedPackage:String?=null
+ private var lastBrowserPackage: String? = null
+ private var lastPackageIsBrowser = false
+
+ private fun handlesWebAddresses(app: String): Boolean {
+  if (lastBrowserPackage != app) {
+   val browserIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https:"))
+    .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app)
+   lastPackageIsBrowser = packageManager.queryIntentActivities(browserIntent, 0).isNotEmpty()
+   lastBrowserPackage = app
+  }
+  return lastPackageIsBrowser
+ }
+
+ @Suppress("DEPRECATION")
+ private val browserSample = object : Runnable {
+  override fun run() {
+   val root = if (screenAvailable() && usage.tracking()) rootInActiveWindow else null
+   val app = root?.packageName?.toString()
+   val page = try { if (app != null && handlesWebAddresses(app)) root?.browserPage(app) else null }
+   finally { root?.recycle() }
+   val now = System.currentTimeMillis()
+   policyScope.launch { usage.observeBrowser(app, page, now) }
+   handler.postDelayed(this, 5_000)
+  }
+ }
  private val recheck=Runnable{checkForeground()}
  private val checkFeature=Runnable{checkForegroundFeature()}
  private val checkFeatureSchedule=Runnable{checkForeground()}
@@ -173,6 +198,7 @@ class FocusBlockerService:AccessibilityService(){
   if(::repository.isInitialized)return
   repository=Repository.get(applicationContext)
   usage=repository.activityUsage
+  handler.post(browserSample)
   blocking=ActivityBlocking(this,usage)
   featureUsage=FeatureUsageQuota(getSharedPreferences("feature-usage",Context.MODE_PRIVATE))
   focusPrefs(this).registerOnSharedPreferenceChangeListener(preferenceListener)
@@ -195,6 +221,11 @@ class FocusBlockerService:AccessibilityService(){
  }
  override fun onAccessibilityEvent(event:AccessibilityEvent){
   val eventPackage=event.packageName?.toString()
+  if (::usage.isInitialized && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+    event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED)) {
+   handler.removeCallbacks(browserSample)
+   handler.postDelayed(browserSample, 250)
+  }
   when(event.eventType){
    AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> checkForeground(eventPackage)
    AccessibilityEvent.TYPE_WINDOWS_CHANGED -> scheduleForegroundCheck()
