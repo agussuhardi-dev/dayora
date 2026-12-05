@@ -1,4 +1,4 @@
-package app.dayora.android
+package dev.agussuhardi.dayora
 
 fun main() {
     check(focusClockOffset(1_005_000, 1_000_000, 1_000_100) == 4_950)

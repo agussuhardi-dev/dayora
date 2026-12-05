@@ -191,7 +191,7 @@ class ActivityRules {
     return new Policy(device, settings.syncEnabled(), now, focusRunning,
         rules.stream().map(rule -> new EffectiveRule(rule, active(rule, now, focusRunning),
             rule.enabled() && (rule.mode() == Mode.DAILY_LIMIT || rule.mode() == Mode.SESSION_LIMIT))).toList(),
-        records.exclusions(owner));
+        List.of());
   }
 
   static boolean active(Rule rule, Instant now, boolean focusRunning) {

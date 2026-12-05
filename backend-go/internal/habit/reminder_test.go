@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"dayora.app/backend/migrations"
+	"dev.agussuhardi.dayora/migrations"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

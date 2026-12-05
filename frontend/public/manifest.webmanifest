@@ -1,6 +1,6 @@
 {
-  "name": "frontend",
-  "short_name": "frontend",
+  "name": "Dayora",
+  "short_name": "Dayora",
   "display": "standalone",
   "scope": "./",
   "start_url": "./",

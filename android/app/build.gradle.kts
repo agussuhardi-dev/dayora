@@ -31,13 +31,12 @@ val firebaseResources = mapOf(
         ?: error("Set $property in android/local.properties or Gradle properties")
 }.onEach { (_, value) -> require(value.isNotBlank()) { "Firebase configuration must not be blank" } }
 
-android { namespace = "app.dayora.android"; compileSdk = 36
-    sourceSets.getByName("main").kotlin.srcDir(rootProject.file("../mobile/packages/dayora_device/android/src/main/kotlin/app/dayora/shared"))
+android { namespace = "dev.agussuhardi.dayora"; compileSdk = 36
     // Package the same versioned emoji catalog and license notices as the web client.
     sourceSets.getByName("main").assets.srcDir(rootProject.file("../frontend/public/emoji"))
     buildFeatures { buildConfig = true; resValues = true }
     defaultConfig {
-        applicationId = "app.dayora.android"; minSdk = 29; targetSdk = 36; versionCode = 1; versionName = "0.1"
+        applicationId = "dev.agussuhardi.dayora"; minSdk = 29; targetSdk = 36; versionCode = 1; versionName = "0.1"
         firebaseResources.forEach { (name, value) -> resValue("string", name, value) }
         buildConfigField("String", "DAYORA_API_URL", "\"${dayoraApiUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
     }
@@ -61,6 +60,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation(platform("com.google.firebase:firebase-bom:34.6.0"))
     implementation("com.google.firebase:firebase-messaging")

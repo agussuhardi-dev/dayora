@@ -11,6 +11,9 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom, Observable } from 'rxjs';
 import { Api, Project } from '../api';
 
+const PROJECT_COLORS = ['#7561D8', '#167D79', '#BD5B27', '#BA497B', '#3271AC', '#54832C'];
+const PROJECT_COLOR = /^#[0-9a-f]{6}$/i;
+
 @Component({
   selector:'app-workspace-projects',
   imports: [
@@ -29,6 +32,10 @@ export class WorkspaceProjects {
   busy=signal(false);
   error=signal('');
   name='';
+  readonly palette = PROJECT_COLORS;
+  color = PROJECT_COLORS[0];
+  customColor = '';
+  readonly colorPattern = PROJECT_COLOR;
   private request=0;
   private readonly projectName = viewChild<ElementRef<HTMLInputElement>>('projectName');
 
@@ -69,10 +76,34 @@ export class WorkspaceProjects {
     }
   }
 
-  reset(){this.editing.set(null);this.name='';}
+  reset(){
+    this.editing.set(null);
+    this.name = '';
+    this.color = PROJECT_COLORS[Math.floor(Math.random() * PROJECT_COLORS.length)];
+  }
+
+  async chooseCustomColor(template: TemplateRef<unknown>) {
+    if (!this.canWrite()) return;
+    const workspace = this.workspaceId(), project = this.editing()?.id;
+    this.customColor = this.color || PROJECT_COLORS[0];
+    const color: string | undefined = await firstValueFrom(this.dialog.open(template, {
+      viewContainerRef: this.viewContainer,
+      ariaLabel: 'Custom project color',
+    }).afterClosed());
+    if (color && PROJECT_COLOR.test(color) && workspace === this.workspaceId() && project === this.editing()?.id) {
+      this.color = color.toUpperCase();
+    }
+  }
+  projectColor(project: Project): string {
+    if (project.color && PROJECT_COLOR.test(project.color)) return project.color;
+    let hash = 0;
+    for (const character of project.id) hash = (31 * hash + character.charCodeAt(0)) | 0;
+    return PROJECT_COLORS[((hash % PROJECT_COLORS.length) + PROJECT_COLORS.length) % PROJECT_COLORS.length];
+  }
   startEdit(project:Project){
     if(this.canWrite()&&project.workspaceId===this.workspaceId()){
       this.name=project.name;
+      this.color=this.projectColor(project).toUpperCase();
       this.editing.set(project);
       this.projectName()?.nativeElement.focus();
     }
@@ -80,7 +111,9 @@ export class WorkspaceProjects {
   async save(){
     const name=this.name.trim(), project=this.editing();
     if(!name||name.length>160||project&&project.workspaceId!==this.workspaceId())return;
-    await this.mutate(id=>project ? this.api.updateProject(id,{...project,name}) : this.api.createProject(id,{name}),true);
+    const color = this.color || undefined;
+    if (color && !PROJECT_COLOR.test(color)) return;
+    await this.mutate(id=>project ? this.api.updateProject(id,{...project,name,color}) : this.api.createProject(id,{name,color}),true);
   }
   async toggleArchive(project:Project){
     if(project.workspaceId!==this.workspaceId())return;

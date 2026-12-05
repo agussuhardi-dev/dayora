@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+agent=/usr/lib/dayora-agent/dayora-agent
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}
+case "$data" in
+    /*) ;;
+    *) data="$HOME/.local/share" ;;
+esac
+if [ ! -f "$data/dayora-agent/connection" ]; then
+    xdg-open "$("$agent" origin)/activity" >/dev/null 2>&1 || true
+    code=$(zenity --password --title="Dayora Agent — paste the connection code from Activity → Desktop agents") || exit 0
+    if ! printf '%s\n' "$code" | "$agent" pair; then
+        unset code
+        zenity --error --text="Could not connect. Check the Dayora connection code and network."
+        exit 1
+    fi
+    unset code
+fi
+exec "$agent"

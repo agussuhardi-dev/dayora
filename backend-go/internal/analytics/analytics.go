@@ -8,19 +8,23 @@ import (
 	"strings"
 	"time"
 
-	"dayora.app/backend/internal/civil"
-	"dayora.app/backend/internal/web"
+	"dev.agussuhardi.dayora/internal/civil"
+	"dev.agussuhardi.dayora/internal/web"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type metrics struct {
-	FocusSeconds      int64 `json:"focusSeconds"`
-	CompletedSessions int64 `json:"completedSessions"`
-	CompletedTasks    int64 `json:"completedTasks"`
-	CompletedHabits   int64 `json:"completedHabits"`
-	ManualSeconds     int64 `json:"manualSeconds"`
-	HabitSeconds      int64 `json:"habitSeconds"`
+	FocusSeconds        int64 `json:"focusSeconds"`
+	CompletedSessions   int64 `json:"completedSessions"`
+	CompletedTasks      int64 `json:"completedTasks"`
+	CompletedHabits     int64 `json:"completedHabits"`
+	ManualSeconds       int64 `json:"manualSeconds"`
+	HabitSeconds        int64 `json:"habitSeconds"`
+	HabitHistorySeconds int64 `json:"habitHistorySeconds"`
+	FocusHistorySeconds int64 `json:"focusHistorySeconds"`
+	BreakSeconds        int64 `json:"breakSeconds"`
+	UsageMillis         int64 `json:"usageMillis"`
 }
 
 type reportRow struct {
@@ -103,7 +107,8 @@ func (h Handler) report(ctx context.Context, r *http.Request, owner pgtype.UUID,
 		var row reportRow
 		var date time.Time
 		err := rows.Scan(&date, &row.FocusSeconds, &row.CompletedSessions, &row.CompletedTasks,
-			&row.CompletedHabits, &row.ManualSeconds, &row.HabitSeconds)
+			&row.CompletedHabits, &row.ManualSeconds, &row.HabitSeconds, &row.HabitHistorySeconds,
+			&row.FocusHistorySeconds, &row.BreakSeconds, &row.UsageMillis)
 		if err != nil {
 			return nil, err
 		}
@@ -148,8 +153,24 @@ func reportZone(name string) (*time.Location, error) {
 }
 
 const reportSQL = `
-select period.from_date, focus.seconds, focus.sessions, tasks.completed, habits.completed, manual.seconds, habit_time.seconds
-from unnest($3::date[], $4::date[], $5::timestamptz[], $6::timestamptz[]) as period(from_date, to_date, start_at, end_at)
+with periods as (
+	select * from unnest($3::date[], $4::date[], $5::timestamptz[], $6::timestamptz[]) as p(from_date, to_date, start_at, end_at)
+), bounds as (
+	select tstzrange(min(start_at), max(end_at), '[)') span from periods
+), activity as (
+	select e.kind, e.device_id, e.span * b.span span
+	from activity_event e cross join bounds b
+	where e.owner_id = $1 and e.kind in ('USAGE', 'STATE') and e.span && b.span
+), inactive as (
+	select device_id, range_agg(span) spans from activity where kind = 'STATE' group by device_id
+), usage as (
+	select coalesce(range_agg(tstzmultirange(a.span) - coalesce(i.spans, '{}'::tstzmultirange)), '{}'::tstzmultirange) spans
+	from activity a left join inactive i using (device_id) where a.kind = 'USAGE'
+)
+select period.from_date, focus.seconds, focus.sessions, tasks.completed, habits.completed, manual.seconds, habit_time.seconds,
+       habit_time.history_seconds, history.focus_seconds, history.break_seconds,
+       activity_millis(usage.spans * tstzmultirange(tstzrange(period.start_at, period.end_at, '[)')))
+from periods period cross join usage
 cross join lateral (
 	select coalesce(sum(duration_seconds), 0) seconds, count(*) sessions
 	from time_entry
@@ -175,10 +196,23 @@ cross join lateral (
 	  and started_at < period.end_at and ended_at > period.start_at
 ) manual
 cross join lateral (
-	select coalesce(sum(floor(extract(epoch from least(ended_at, period.end_at) - started_at))
-	  - floor(extract(epoch from greatest(started_at, period.start_at) - started_at))), 0) seconds
+	select coalesce(sum(elapsed.seconds) filter (where ended_at - started_at > interval '3 minutes'), 0) seconds,
+	       coalesce(sum(elapsed.seconds), 0) history_seconds
 	from habit_timer
-	where owner_id = $1 and started_at < period.end_at and ended_at > period.start_at
-	  and ended_at - started_at > interval '3 minutes'
+	cross join lateral (select
+	  floor(extract(epoch from least(coalesce(ended_at, now()), period.end_at) - started_at))
+	  - floor(extract(epoch from greatest(started_at, period.start_at) - started_at)) seconds) elapsed
+	where owner_id = $1 and started_at < least(period.end_at, coalesce(ended_at, now()))
+	  and coalesce(ended_at, now()) > period.start_at
 ) habit_time
+cross join lateral (
+	select coalesce(sum(elapsed.seconds) filter (where session.phase = 'FOCUS'), 0) focus_seconds,
+	       coalesce(sum(elapsed.seconds) filter (where session.phase in ('SHORT_BREAK', 'LONG_BREAK')), 0) break_seconds
+	from focus_session session
+	cross join lateral (select session.active_duration_seconds
+	  + coalesce(least(greatest(session.duration_seconds - session.active_duration_seconds, 0),
+	    greatest(floor(extract(epoch from now() - session.running_since)), 0)), 0) seconds) elapsed
+	where session.owner_id = $1 and ($2::uuid is null or session.workspace_id = $2)
+	  and session.started_at >= period.start_at and session.started_at < period.end_at
+) history
 order by period.from_date`

@@ -27,7 +27,7 @@
     <ol class="history-list">
       @for (entry of rows(); track entry.id) {
         <li class="history-row">
-          <span class="history-icon"><mat-icon aria-hidden="true">{{ entry.icon }}</mat-icon></span>
+          <span class="history-icon"><app-activity-target-icon [image]="entry.image" [fallback]="entry.icon" /></span>
           <div class="history-item">
             <a [routerLink]="links[entry.kind]">{{ entry.title }}</a>
             <small>{{ entry.kind }} · {{ entry.detail }}</small>

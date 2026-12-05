@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"dayora.app/backend/internal/civil"
-	"dayora.app/backend/internal/identity"
-	"dayora.app/backend/internal/web"
+	"dev.agussuhardi.dayora/internal/civil"
+	"dev.agussuhardi.dayora/internal/identity"
+	"dev.agussuhardi.dayora/internal/web"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )

@@ -155,7 +155,7 @@ class ActivityIntegrationTest {
   }
 
   @Test
-  void enforcesDeviceConsentExclusionsAndPurgeOnReplay() throws Exception {
+  void recordsPreviouslyExcludedTargetsAndEnforcesDeviceConsentAndPurge() throws Exception {
     UUID owner = account(), stranger = account(), device = UUID.randomUUID();
     Principal user = owner::toString;
     register(user, device, "WINDOWS", false);
@@ -163,11 +163,12 @@ class ActivityIntegrationTest {
     upload(user,device,saved).andExpect(status().isConflict());
     upload(stranger::toString,device,saved).andExpect(status().isNotFound());
     register(user, device, "WINDOWS", true);
-    mvc.perform(post("/api/activity/exclusions").principal(user).contentType(MediaType.APPLICATION_JSON)
-        .content("{\"targetType\":\"DOMAIN\",\"target\":\"Example.com.\"}"))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.target").value("example.com"));
+    jdbc.update("insert into activity_exclusion(owner_id,target_type,target) values (?,?,?)",
+        owner, "DOMAIN", "example.com");
+    mvc.perform(get("/api/activity/devices/{id}/policy", device).principal(user))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.exclusions").isEmpty());
     upload(user,device,saved+","+usage(UUID.randomUUID(),"FEATURE","m.example.com/reels",0,20))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.stored").value(1)).andExpect(jsonPath("$.ignored").value(1));
+        .andExpect(status().isOk()).andExpect(jsonPath("$.stored").value(2)).andExpect(jsonPath("$.ignored").value(0));
     upload(user,device,saved).andExpect(status().isOk()).andExpect(jsonPath("$.duplicates").value(1));
     upload(user,device,saved.replace("notepad.exe","calc.exe")).andExpect(status().isConflict());
     upload(user,device,usage(UUID.randomUUID(),"DOMAIN","https://example.com/private?id=42",0,20))
@@ -175,7 +176,7 @@ class ActivityIntegrationTest {
 
     mvc.perform(delete("/api/activity/history").principal(user).param("deviceId",device.toString())
         .param("from", START.toString()).param("to", START.plusSeconds(60).toString()))
-        .andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(1));
+        .andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(2));
     upload(user,device,saved).andExpect(status().isOk()).andExpect(jsonPath("$.ignored").value(1));
     timeline(user,null).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(0));
   }

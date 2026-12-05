@@ -4,6 +4,38 @@
   --pie-focus: var(--dayora-primary);
   --pie-manual: light-dark(#27887d, #7cd4c6);
   --pie-habit: light-dark(#ad5988, #eba5cf);
+  --pie-usage: light-dark(#4079ad, #91bfea);
+  --pie-break: light-dark(#af6c36, #ebaf80);
+}
+
+.overview-durations {
+  display: grid;
+  gap: 12px;
+}
+
+.overview-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+}
+
+.overview-row dd {
+  display: contents;
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.overview-track {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--dayora-hover);
+}
+
+.overview-track span {
+  display: block;
+  height: 6px;
 }
 
 .pie-heading,

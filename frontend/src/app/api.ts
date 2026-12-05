@@ -17,7 +17,11 @@ export interface Event { id:string; workspaceId?:string; taskId?:string|null; pr
 export interface Focus { id:string; workspaceId?:string; state:string; durationSeconds:number; activeDurationSeconds:number; startedAt?:string; runningSince:string|null; endedAt?:string|null; taskId?:string|null; habitId?:string|null; mode?:'NORMAL'|'POMODORO'; phase?:'FOCUS'|'SHORT_BREAK'|'LONG_BREAK'; completedFocusCount?:number; focusDurationMinutes?:number; shortBreakDurationMinutes?:number; longBreakDurationMinutes?:number; cyclesBeforeLongBreak?:number }
 export interface Note { id:string; workspaceId?:string; title:string; body:string; bodyFormat?:NoteFormat; revision:number; createdAt?:string; updatedAt?:string }
 export type NoteFormat = 'PLAIN_TEXT' | 'MARKDOWN';
-export interface AnalyticsSummary { focusSeconds:number; completedSessions:number; completedTasks:number; completedHabits:number; manualSeconds:number; habitSeconds?:number }
+export interface AnalyticsSummary {
+  focusSeconds:number; completedSessions:number; completedTasks:number; completedHabits:number;
+  manualSeconds:number; habitSeconds?:number; habitHistorySeconds?:number; focusHistorySeconds?:number; breakSeconds?:number;
+  usageMillis?:number;
+}
 export interface AnalyticsDay extends AnalyticsSummary { date:string }
 export interface TimeEntryInput { workspaceId?:string; taskId?:string|null; startedAt:string; endedAt:string }
 export interface TimeEntry extends TimeEntryInput {
@@ -34,6 +38,7 @@ export interface HabitTemplate {
   dailyTargetMinutes: number|null; frequency: Habit['frequency']; weekdays: string|null;
 }
 export interface SignedInDevice { id:string; name:string; signedInAt:string; lastActivityAt:string; current:boolean }
+export interface AndroidSignInStatus { deviceName: string; confirmation: string; approved: boolean; completed: boolean }
 
 @Injectable({providedIn:'root'}) export class Api {
   online = signal(navigator.onLine);
@@ -63,6 +68,18 @@ export interface SignedInDevice { id:string; name:string; signedInAt:string; las
     return this.http.get<{sessionKey:string}>('/api/auth/me',{context:new HttpContext().set(VERIFYING_PUSH,true)});
   }
   signedInDevices(){return this.http.get<SignedInDevice[]>('/api/auth/sessions');}
+  createAndroidSignIn() {
+    return this.http.post<{ id: string; challenge: string }>('/api/auth/android-qr', {});
+  }
+  androidSignInStatus(id: string) {
+    return this.http.get<AndroidSignInStatus>(`/api/auth/android-qr/${encodeURIComponent(id)}`);
+  }
+  approveAndroidSignIn(id: string, confirmation: string) {
+    return this.http.post<void>(`/api/auth/android-qr/${encodeURIComponent(id)}/approve`, { confirmation });
+  }
+  cancelAndroidSignIn(id: string) {
+    return this.http.delete<void>(`/api/auth/android-qr/${encodeURIComponent(id)}`);
+  }
   signOutDevice(id:string){return this.http.delete<void>(`/api/auth/sessions/${encodeURIComponent(id)}`);}
   signOutOtherDevices(){return this.http.delete<{count:number}>('/api/auth/sessions/others');}
   analyticsSummary(from:string,to:string,timezone:string,workspaceId:string){ return this.http.get<AnalyticsSummary>('/api/analytics/summary',{params:{from,to,timezone,workspaceId}}); }

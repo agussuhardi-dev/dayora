@@ -26,7 +26,25 @@ var iosSleep string
 //go:embed 000005_focus_push_wakeup.sql
 var focusPushWakeup string
 
-var scripts = []string{initial, pushJobs, iosPush, iosSleep, focusPushWakeup}
+//go:embed 000006_habit_templates.sql
+var habitTemplates string
+
+//go:embed 000007_activity_agents.sql
+var activityAgents string
+
+//go:embed 000008_activity_agent_presence.sql
+var activityAgentPresence string
+
+//go:embed 000009_android_qr_signin.sql
+var androidQRSignIn string
+
+var scripts = []string{initial, pushJobs, iosPush, iosSleep, focusPushWakeup, habitTemplates, activityAgents, activityAgentPresence, androidQRSignIn}
+
+// RestoreHabitTemplates reapplies the Go catalog additions after a Spring import.
+func RestoreHabitTemplates(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, habitTemplates)
+	return err
+}
 
 func Apply(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {

@@ -6,9 +6,9 @@ import (
 	"errors"
 	"time"
 
-	"dayora.app/backend/internal/civil"
-	"dayora.app/backend/internal/planning"
-	"dayora.app/backend/internal/postgres"
+	"dev.agussuhardi.dayora/internal/civil"
+	"dev.agussuhardi.dayora/internal/planning"
+	"dev.agussuhardi.dayora/internal/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"

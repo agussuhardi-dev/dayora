@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"time"
 
-	"dayora.app/backend/internal/habit"
-	"dayora.app/backend/internal/identity"
-	"dayora.app/backend/internal/planning"
-	"dayora.app/backend/internal/web"
+	"dev.agussuhardi.dayora/internal/habit"
+	"dev.agussuhardi.dayora/internal/identity"
+	"dev.agussuhardi.dayora/internal/planning"
+	"dev.agussuhardi.dayora/internal/web"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )

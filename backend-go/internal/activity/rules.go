@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"time"
 
-	"dayora.app/backend/internal/focus"
-	"dayora.app/backend/internal/identity"
-	"dayora.app/backend/internal/web"
+	"dev.agussuhardi.dayora/internal/focus"
+	"dev.agussuhardi.dayora/internal/identity"
+	"dev.agussuhardi.dayora/internal/web"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -263,7 +263,7 @@ func (s Service) policy(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		FocusRunning bool        `json:"focusRunning"`
 		Rules        []effective `json:"rules"`
 		Exclusions   []target    `json:"exclusions"`
-	}{DeviceID: id, EvaluatedAt: now, Rules: []effective{}}
+	}{DeviceID: id, EvaluatedAt: now, Rules: []effective{}, Exclusions: []target{}}
 	err = s.lock(ctx, a.Owner, func(tx pgx.Tx) error {
 		d, err := findDevice(ctx, tx, a.Owner, id)
 		if err != nil {
@@ -281,8 +281,7 @@ func (s Service) policy(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		for _, r := range rules {
 			out.Rules = append(out.Rules, effective{r, blocking(r, now, out.FocusRunning), r.Enabled && (r.Mode == "DAILY_LIMIT" || r.Mode == "SESSION_LIMIT")})
 		}
-		out.Exclusions, err = listExcluded(ctx, tx, a.Owner)
-		return err
+		return nil
 	})
 	reply(w, 200, out, err)
 }

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"dayora.app/backend/internal/civil"
-	"dayora.app/backend/internal/identity"
+	"dev.agussuhardi.dayora/internal/civil"
+	"dev.agussuhardi.dayora/internal/identity"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )

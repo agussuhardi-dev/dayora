@@ -9,6 +9,19 @@
             required [disabled]="!canWrite()">
         </mat-form-field>
         <div class="form-actions">
+          <div class="project-colors" role="group" aria-label="Project color">
+            @for (swatch of palette; track swatch) {
+              <button class="project-swatch" type="button" [style.--swatch]="swatch"
+                [attr.aria-label]="'Color ' + swatch" [attr.aria-pressed]="color === swatch"
+                [disabled]="!canWrite()" (click)="color = swatch">
+                @if (color === swatch) { <mat-icon aria-hidden="true">check</mat-icon> }
+              </button>
+            }
+            <button mat-stroked-button type="button" [disabled]="!canWrite()" (click)="chooseCustomColor(customColorDialog)">
+              <span class="custom-preview" [style.background-color]="color" aria-hidden="true"></span>
+              Custom
+            </button>
+          </div>
           <button mat-flat-button type="submit" [disabled]="!canWrite() || !name.trim()">
             <mat-icon>{{ editing() ? 'check' : 'add' }}</mat-icon>
             {{ editing() ? 'Save project' : 'Add project' }}
@@ -50,7 +63,7 @@
           <mat-card class="project-card glass-surface" appearance="outlined">
             <mat-card-content>
               <div class="project-heading">
-                <span class="project-icon"><mat-icon>{{ project.archived ? 'archive' : 'folder_open' }}</mat-icon></span>
+                <span class="project-icon" [style.--project-color]="projectColor(project)"><mat-icon aria-hidden="true">{{ project.archived ? 'archive' : 'folder_open' }}</mat-icon></span>
                 <div>
                   <h3>{{ project.name }}</h3>
                   @if (project.archived) { <span class="archive-label">Archived</span> }
@@ -90,5 +103,23 @@
   <mat-dialog-actions align="end">
     <button mat-button mat-dialog-close type="button">Cancel</button>
     <button class="project-delete" mat-button [mat-dialog-close]="true" type="button">Delete project</button>
+  </mat-dialog-actions>
+</ng-template>
+
+
+<ng-template #customColorDialog>
+  <h2 mat-dialog-title>Custom project color</h2>
+  <mat-dialog-content class="custom-color-content">
+    <input type="color" aria-label="Choose custom color"
+      [value]="colorPattern.test(customColor) ? customColor : color"
+      (input)="customColor = $any($event.target).value">
+    <mat-form-field appearance="outline">
+      <mat-label>Hex color</mat-label>
+      <input matInput [(ngModel)]="customColor" maxlength="7" placeholder="#7561D8">
+    </mat-form-field>
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button mat-dialog-close type="button">Cancel</button>
+    <button mat-flat-button [mat-dialog-close]="customColor" [disabled]="!colorPattern.test(customColor)" type="button">Apply color</button>
   </mat-dialog-actions>
 </ng-template>

@@ -44,7 +44,6 @@ mat-chip-listbox { margin: 6px 0 14px; }
   color: var(--dayora-primary);
 }
 
-.history-icon mat-icon { width: 19px; height: 19px; font-size: 19px; }
 .history-item, .history-meta { display: grid; gap: 2px; }
 .history-item a { color: var(--dayora-text); font-weight: 650; overflow-wrap: anywhere; text-decoration: none; }
 .history-item a:hover, .history-item a:focus-visible { text-decoration: underline; }

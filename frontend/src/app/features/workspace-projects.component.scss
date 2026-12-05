@@ -38,6 +38,47 @@ h2, h3, p {
   gap: 8px 12px;
 }
 
+.project-colors,
+.custom-color-content {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.project-swatch {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--swatch);
+  color: #fff;
+  cursor: pointer;
+}
+
+.project-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--dayora-text);
+  outline-offset: 2px;
+}
+
+.project-swatch:disabled { opacity: .55; cursor: default; }
+
+.custom-preview {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.custom-color-content input[type='color'] {
+  width: 52px;
+  height: 44px;
+}
+
 .project-notice {
   justify-content: space-between;
   padding: 12px 16px;
@@ -79,8 +120,8 @@ h2, h3, p {
   height: 44px;
   place-items: center;
   border-radius: 13px;
-  background: var(--dayora-hover);
-  color: var(--dayora-primary-dark);
+  background: color-mix(in srgb, var(--project-color) 16%, transparent);
+  color: var(--project-color);
 }
 
 .archive-label,

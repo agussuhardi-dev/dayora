@@ -2,7 +2,7 @@
 from pathlib import Path
 
 root = Path(__file__).resolve().parent
-source = root / 'app/src/main/java/app/dayora/android'
+source = root / 'app/src/main/java/dev/agussuhardi/dayora'
 gradle = (root / 'app/build.gradle.kts').read_text()
 assert not (root / 'app/google-services.json').exists()
 assert 'com.google.gms.google-services' not in gradle

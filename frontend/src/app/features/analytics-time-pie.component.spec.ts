@@ -7,7 +7,8 @@ import { ActivityApi } from './activity/activity.api';
 
 const summary: AnalyticsSummary = {
   focusSeconds: 1800, manualSeconds: 900, habitSeconds: 900,
-  completedSessions: 1, completedTasks: 1, completedHabits: 1,
+  focusHistorySeconds: 2100, breakSeconds: 300, habitHistorySeconds: 960,
+  completedSessions: 1, completedTasks: 2, completedHabits: 1,
 };
 
 describe('Analytics time breakdown', () => {
@@ -28,7 +29,7 @@ describe('Analytics time breakdown', () => {
     const api = { analyticsSummary: vi.fn().mockReturnValueOnce(first).mockReturnValue(of(summary)) };
     const activityApi = { report: vi.fn(() => of({
       targets: [{ type: 'DOMAIN', key: 'example.com', time: { totalMillis: 900000 } }],
-      total: { focusMillis: 300000, habitMillis: 0, outsideTimerMillis: 600000 },
+      total: { totalMillis: 900000, focusMillis: 300000, habitMillis: 0, outsideTimerMillis: 600000 },
     })) };
     TestBed.configureTestingModule({ imports: [AnalyticsTimePie], providers: [
       { provide: Api, useValue: api }, { provide: ActivityApi, useValue: activityApi },
@@ -43,8 +44,13 @@ describe('Analytics time breakdown', () => {
     await fixture.whenStable();
     expect(api.analyticsSummary).toHaveBeenLastCalledWith('2024-02-01', '2024-02-29', 'Asia/Makassar', 'work');
     first.next({ ...summary, focusSeconds: 0 });
-    expect(fixture.componentInstance.total()).toBe(3600);
-    expect(fixture.nativeElement.querySelector('.pie-percent').textContent.trim()).toBe('50%');
+    const rows = Array.from(fixture.nativeElement.querySelectorAll('.overview-row'), (row: Element) =>
+      [row.querySelector('dt')?.textContent, row.querySelector('dd > span')?.textContent].join(' '));
+    expect(rows).toEqual([
+      'App & site usage · Account 15m', 'Focus 35m', 'Pomodoro breaks 5m', 'Habit time · Account 16m', 'Manual time 15m',
+    ]);
+    expect(fixture.nativeElement.textContent).toContain('Completed tasks 2 · Habit check-ins 1');
+    expect(fixture.nativeElement.querySelector('.pie-percent')).toBeNull();
 
     fixture.componentInstance.changeSource('targets');
     fixture.detectChanges();

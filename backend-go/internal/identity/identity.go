@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode"
 
-	"dayora.app/backend/internal/postgres"
-	"dayora.app/backend/internal/web"
+	"dev.agussuhardi.dayora/internal/postgres"
+	"dev.agussuhardi.dayora/internal/web"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -56,6 +56,7 @@ func New(db *pgxpool.Pool, secure bool) (*Identity, error) {
 
 func (i *Identity) Routes(mux *http.ServeMux) {
 	i.adminRoutes(mux)
+	i.androidQRRoutes(mux)
 	mux.HandleFunc("GET /api/auth/csrf", i.csrf)
 	mux.HandleFunc("POST /api/auth/register", i.guardAuth(5, i.register))
 	mux.HandleFunc("POST /api/auth/login", i.guardAuth(10, i.login))

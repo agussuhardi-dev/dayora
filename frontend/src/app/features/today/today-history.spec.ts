@@ -42,10 +42,14 @@ describe('Today history', () => {
       current: null, epochMillis: Date.parse('2026-12-04T10:00:00Z'),
       latest: { id: 'habit', habitId: 'walk', name: 'Walk', startedAt: '2026-12-04T08:00:00Z',
         endedAt: '2026-12-04T08:20:00Z', date: '2026-12-04', checkedIn: true, counted: true },
-    }, [activity('app', '2026-12-04T08:45:00Z')], manual);
+    }, [
+      activity('app', '2026-12-04T08:45:00Z'),
+      { ...activity('website', '2026-12-04T08:30:00Z'), targetType: 'DOMAIN', target: 'www.wikipedia.org' },
+    ], manual);
 
-    expect(rows.map(row => row.id)).toEqual(['task:task', 'focus:focus', 'activity:phone:app', 'habit:habit', 'habit:older', 'manual:manual']);
+    expect(rows.map(row => row.id)).toEqual(['task:task', 'focus:focus', 'activity:phone:app', 'activity:phone:website', 'habit:habit', 'habit:older', 'manual:manual']);
     expect(rows.find(row => row.id === 'habit:habit')?.title).toBe('Walk');
+    expect(rows.find(row => row.id === 'activity:phone:website')?.image).toBe('https://www.wikipedia.org/favicon.ico');
     expect(rows.at(-1)?.seconds).toBe(600);
   });
 
@@ -64,7 +68,7 @@ describe('Today history', () => {
         habitCounter: () => of({ current: null, latest: null, epochMillis: 0 }),
         timeEntries: () => of([]),
       } },
-      { provide: ActivityApi, useValue: { timeline, contexts: () => of([]) } },
+      { provide: ActivityApi, useValue: { timeline, contexts: () => of([]), appIcons: () => of([{ target: activity('new', morning).target, png: 'icon' }]) } },
     ] });
     const fixture = TestBed.createComponent(TodayHistoryComponent);
     fixture.componentRef.setInput('tasks', [{ id: 'task', title: 'Early finished task', revision: 1, completedAt: earlier }]);
@@ -73,6 +77,7 @@ describe('Today history', () => {
     const filters = await TestbedHarnessEnvironment.loader(fixture).getHarness(MatChipListboxHarness);
     expect(history.failed()).toEqual(['Focus']);
     expect(history.rows().map(row => row.id)).toEqual(['activity:phone:new']);
+    expect(history.rows()[0].image).toBe('data:image/png;base64,icon');
     await filters.selectChips({ text: 'Tasks' });
     expect(history.rows().map(row => row.id)).toEqual(['task:task']);
     expect(timeline).toHaveBeenCalledTimes(1);

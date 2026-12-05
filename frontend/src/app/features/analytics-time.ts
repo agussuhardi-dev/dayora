@@ -1,3 +1,23 @@
+import type { AnalyticsSummary } from '../api';
+
+export const analyticsTimeCategories = [
+  { id: 'usage', label: 'App & site usage', icon: 'devices', account: true },
+  { id: 'focus', label: 'Focus', icon: 'timer', account: false },
+  { id: 'break', label: 'Pomodoro breaks', icon: 'coffee', account: false },
+  { id: 'habit', label: 'Habit time', icon: 'timelapse', account: true },
+  { id: 'manual', label: 'Manual time', icon: 'schedule', account: false },
+] as const;
+
+export function analyticsTimeByCategory(summary: AnalyticsSummary | null, usageMillis = summary?.usageMillis ?? 0) {
+  return {
+    usage: usageMillis / 1000,
+    focus: summary?.focusHistorySeconds ?? summary?.focusSeconds ?? 0,
+    break: summary?.breakSeconds ?? 0,
+    habit: summary?.habitHistorySeconds ?? summary?.habitSeconds ?? 0,
+    manual: summary?.manualSeconds ?? 0,
+  };
+}
+
 export type AnalyticsPeriod = 'day' | 'week' | 'month';
 
 export function analyticsDateInZone(timezone: string, instant = new Date()): string {
@@ -26,6 +46,7 @@ export function analyticsPeriodRange(anchor: string, period: AnalyticsPeriod, to
 }
 
 export function formatAnalyticsDuration(totalSeconds: number): string {
+  totalSeconds = Math.floor(totalSeconds);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor(totalSeconds / 60) % 60;
   const seconds = totalSeconds % 60;

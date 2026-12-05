@@ -4,10 +4,11 @@
       <h1>Activity</h1>
       <p>See where your screen time goes, during Focus and throughout the day.</p>
     </div>
-    <button mat-icon-button type="button" aria-label="Refresh Activity" (click)="load();loadSettings()" [disabled]="loading()"><mat-icon>refresh</mat-icon></button>
+    <button mat-icon-button type="button" aria-label="Refresh Activity" (click)="load();loadDevices()" [disabled]="loading()"><mat-icon>refresh</mat-icon></button>
   </header>
 
-  <mat-tab-group animationDuration="180ms" [preserveContent]="true">
+  <mat-tab-group animationDuration="180ms" [preserveContent]="true"
+    (selectedTabChange)="agentsTabOpen.set($event.tab.textLabel === 'Desktop agents')">
     <mat-tab label="Overview">
       <div class="filter-bar">
         <div class="presets">
@@ -78,7 +79,7 @@
               @let display = targetDisplay(target.type,target.key);
               <div class="target-usage">
                 <div class="target-row">
-                  <app-activity-target-icon [image]="display.image" [fallback]="display.icon" />
+                  <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage" [initials]="display.initials" [fallback]="display.icon" />
                   <span [title]="target.key">{{display.label}}</span><strong>{{format(target.time.totalMillis)}}</strong>
                 </div>
                 <div class="target-meter">
@@ -95,7 +96,7 @@
           @for(item of timeline();track item.deviceId+item.id){
             @let display = targetDisplay(item.targetType,item.target,item.application);
             <article class="timeline-row">
-              <app-activity-target-icon [image]="display.image" [fallback]="item.kind==='BLOCKED'?'block':display.icon" />
+              <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage" [initials]="item.kind==='BLOCKED' ? undefined : display.initials" [fallback]="item.kind==='BLOCKED'?'block':display.icon" />
               <div>
                 <strong [title]="item.target">{{display.label}}</strong>
                 <span>
@@ -120,150 +121,54 @@
       }
     </mat-tab>
 
-    <mat-tab label="Daily limits">
-      <mat-card class="chart-card" appearance="outlined">
-        <h2>Daily app limits</h2>
-        <p class="muted">Choose an Android device. Limits apply even when Focus is off. Leave minutes empty to remove the device limit. Account rules still apply.</p>
-        @if(androidDevices().length){
-          <div class="daily-limit-form">
-            <mat-form-field appearance="outline">
-              <mat-label>Android device</mat-label>
-              <mat-select [(ngModel)]="limitDevice" (selectionChange)="loadDailyLimit()" [disabled]="busy()">
-                @for(item of androidDevices();track item.id){<mat-option [value]="item.id">{{item.name}}</mat-option>}
-              </mat-select>
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>App package</mat-label>
-              <input matInput list="activity-apps" [(ngModel)]="limitApp" (ngModelChange)="loadDailyLimit()" [disabled]="busy()">
-            </mat-form-field>
-            <datalist id="activity-apps">
-              @for(app of appOptions();track app){<option [value]="app">{{targetDisplay('APP',app).label}}</option>}
-            </datalist>
-            <mat-form-field appearance="outline">
-              <mat-label>Minutes per day</mat-label>
-              <input matInput type="number" min="1" max="1440" [(ngModel)]="limitMinutes" [disabled]="busy()">
-            </mat-form-field>
-            <button mat-flat-button type="button" (click)="saveDailyLimit()" [disabled]="busy()||!limitDevice||!limitApp.trim()">Save limit</button>
+    <mat-tab label="Desktop agents">
+      <section class="feature-panel">
+        <form class="dayora-form-row" (ngSubmit)="connectAgent()">
+          <mat-form-field appearance="outline">
+            <mat-label>Device name</mat-label>
+            <input matInput name="agentName" [(ngModel)]="agentName" maxlength="100" required>
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Operating system</mat-label>
+            <mat-select name="agentPlatform" [(ngModel)]="agentPlatform">
+              <mat-option value="MACOS">macOS</mat-option>
+              <mat-option value="WINDOWS">Windows</mat-option>
+              <mat-option value="LINUX">Linux</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <button mat-flat-button type="submit" [disabled]="agentBusy() || !!agentCredential() || !agentName.trim()">Connect agent</button>
+        </form>
+        @if (agentCredential(); as credential) {
+          <p>Paste this connection code into Dayora Agent. It is shown once.</p>
+          <mat-form-field appearance="outline">
+            <mat-label>Connection code</mat-label>
+            <input #agentCode matInput readonly [value]="credential.deviceId + '.' + credential.token" autocomplete="off">
+          </mat-form-field>
+          <button mat-icon-button type="button" aria-label="Copy connection code" title="Copy connection code"
+            (click)="copyAgentCode(credential, agentCode)">
+            <mat-icon>content_copy</mat-icon>
+          </button>
+          <button mat-button type="button" (click)="agentCredential.set(null)">Hide credentials</button>
+        }
+        @if (agentStatusUnavailable()) {
+          <p role="status">Could not refresh desktop agent status.</p>
+        }
+        @for (agent of desktopDevices(); track agent.id) {
+          <div class="dayora-form-row">
+            <span>{{agent.name}} · {{agent.platform}}</span>
+            <span class="agent-presence" [class.agent-online]="agent.online && !agentStatusUnavailable()">
+              <mat-icon aria-hidden="true">{{agent.online && !agentStatusUnavailable() ? 'check_circle' : 'radio_button_unchecked'}}</mat-icon>
+              {{agentStatusUnavailable() ? 'Status unavailable' : agent.online ? 'Online' : agent.lastSeenAt ? 'Offline' : 'Waiting for connection'}}
+            </span>
+            @if (agent.lastSeenAt && !agent.online && !agentStatusUnavailable()) {
+              <small>Last seen {{agent.lastSeenAt | date:'short'}}</small>
+            }
+            <button mat-button type="button" [disabled]="agentBusy()" (click)="disconnectAgent(agent.id)">Disconnect</button>
           </div>
-        } @else {<p>Open Activity on your Android device to register it.</p>}
-        @for(rule of dailyLimits();track rule.id){
-          @let display = targetDisplay('APP',rule.target);
-          <div class="rule-row">
-            <app-activity-target-icon [image]="display.image" [fallback]="display.icon" />
-            <div><strong [title]="rule.target">{{display.label}}</strong><div class="muted">{{rule.deviceId?deviceName(rule.deviceId):'Account'}} · {{format((rule.limitSeconds??0)*1000)}}</div></div>
-            @if(rule.deviceId && isAndroidDevice(rule.deviceId)){
-              @if(rule.deviceId; as id){
-                <button mat-button type="button" [disabled]="busy()" (click)="limitDevice=id;limitApp=rule.target;loadDailyLimit()">Edit</button>
-              }
-            }
-          </div>
-        } @empty {<p>No daily app limits set.</p>}
-      </mat-card>
-    </mat-tab>
-
-    <mat-tab label="Blocking rules">
-      <div class="settings-columns">
-        <mat-card class="settings-card" appearance="outlined">
-          <h2>{{editing?'Edit rule':'Add a rule'}}</h2>
-          <form class="rule-form" (ngSubmit)="save()">
-            <mat-form-field appearance="outline"><mat-label>Target type</mat-label><mat-select [(ngModel)]="draft.targetType" name="targetType">
-              @for(item of targets;track item){<mat-option [value]="item">{{item}}</mat-option>}
-            </mat-select></mat-form-field>
-            <mat-form-field appearance="outline"><mat-label>Target identifier</mat-label>
-              <input matInput [(ngModel)]="draft.target" name="target" required maxlength="253"
-                [placeholder]="draft.targetType==='APP'?'com.example.app':draft.targetType==='DOMAIN'?'example.com':'youtube.com/shorts'">
-            </mat-form-field>
-            <mat-form-field appearance="outline"><mat-label>When to block</mat-label><mat-select [(ngModel)]="draft.mode" name="mode">
-              @for(mode of modes;track mode.id){<mat-option [value]="mode.id">{{mode.label}}</mat-option>}
-            </mat-select></mat-form-field>
-            <mat-form-field appearance="outline"><mat-label>Device</mat-label><mat-select [(ngModel)]="draft.deviceId" name="ruleDevice">
-              <mat-option value="">All devices</mat-option>
-              @for(item of devices();track item.id){<mat-option [value]="item.id">{{item.name}}</mat-option>}
-            </mat-select></mat-form-field>
-            @if(draft.mode==='SCHEDULE'){
-              <mat-form-field appearance="outline"><mat-label>Starts at</mat-label><input matInput type="time" [(ngModel)]="draft.startsAt" name="startsAt" required></mat-form-field>
-              <mat-form-field appearance="outline"><mat-label>Ends at</mat-label><input matInput type="time" [(ngModel)]="draft.endsAt" name="endsAt" required></mat-form-field>
-              <mat-form-field appearance="outline"><mat-label>Weekdays</mat-label><mat-select [(ngModel)]="draft.weekdays" name="weekdays" multiple>
-                @for(day of weekdays;track day){<mat-option [value]="$index+1">{{day}}</mat-option>}
-              </mat-select></mat-form-field>
-            }
-            @if(draft.mode==='DAILY_LIMIT'||draft.mode==='SESSION_LIMIT'){
-              <mat-form-field appearance="outline"><mat-label>Allowed minutes</mat-label><input matInput type="number" min="1" max="1440" [(ngModel)]="draft.minutes" name="minutes" required></mat-form-field>
-            }
-            @if(draft.mode==='BLOCK_NOW'){
-              <mat-form-field appearance="outline"><mat-label>End time (optional)</mat-label><input matInput type="datetime-local" [(ngModel)]="draft.until" name="until"></mat-form-field>
-            }
-            <mat-slide-toggle [(ngModel)]="draft.enabled" name="enabled">Enabled</mat-slide-toggle>
-            <div class="form-actions"><button mat-flat-button [disabled]="busy()||!draft.target.trim()">Save rule</button>
-              @if(editing){<button mat-button type="button" (click)="cancelEdit()">Cancel</button>}
-            </div>
-          </form>
-        </mat-card>
-        <mat-card class="settings-card" appearance="outlined">
-          <h2>Saved rules</h2>
-          <p class="muted">Android applies app rules. Domain and feature targets are available for compatible clients.</p>
-          @for(rule of rules();track rule.id){
-            @let display = targetDisplay(rule.targetType,rule.target);
-            <article class="rule-row">
-              <app-activity-target-icon [image]="display.image" [fallback]="display.icon" />
-              <div><strong [title]="rule.target">{{display.label}}</strong><span>{{modeName(rule.mode)}} · {{rule.enabled?'Enabled':'Disabled'}}</span></div>
-              <button mat-icon-button type="button" (click)="edit(rule)" [attr.aria-label]="'Edit '+rule.target"><mat-icon>edit</mat-icon></button>
-              <button mat-icon-button type="button" (click)="confirmRuleDelete.set(rule.id)" [attr.aria-label]="'Remove '+rule.target"><mat-icon>delete_outline</mat-icon></button>
-              @if(confirmRuleDelete()===rule.id){
-                <div class="form-actions"><button mat-button type="button" (click)="confirmRuleDelete.set(null)">Cancel</button>
-                  <button mat-flat-button type="button" (click)="deleteRule(rule)" [disabled]="busy()">Remove rule</button>
-                </div>
-              }
-            </article>
-          }@empty{<p>No blocking rules yet.</p>}
-        </mat-card>
-      </div>
-    </mat-tab>
-
-    <mat-tab label="Privacy">
-      <div class="settings-columns">
-        <mat-card class="settings-card" appearance="outlined">
-          <h2>Excluded targets</h2>
-          <p class="muted">New events for these targets are ignored.</p>
-          <form class="rule-form" (ngSubmit)="addExclusion()">
-            <mat-form-field appearance="outline"><mat-label>Target type</mat-label><mat-select [(ngModel)]="exclusion.targetType" name="type">
-              @for(item of targets;track item){<mat-option [value]="item">{{item}}</mat-option>}
-            </mat-select></mat-form-field>
-            <mat-form-field appearance="outline"><mat-label>Target identifier</mat-label>
-              <input matInput [(ngModel)]="exclusion.target" name="excludeTarget" maxlength="253" required>
-            </mat-form-field>
-            <button mat-stroked-button [disabled]="busy()||!exclusion.target.trim()">Add exclusion</button>
-          </form>
-          @for(target of exclusions();track target.targetType+target.target){
-            @let display = targetDisplay(target.targetType,target.target);
-            <div class="rule-row">
-              <app-activity-target-icon [image]="display.image" [fallback]="display.icon" />
-              <div><strong [title]="target.target">{{display.label}}</strong><span>{{target.targetType}}</span></div>
-              <button mat-icon-button type="button" (click)="removeExclusion(target)" [disabled]="busy()"
-                [attr.aria-label]="'Remove exclusion for '+target.target"><mat-icon>close</mat-icon></button>
-            </div>
-          }
-        </mat-card>
-        <mat-card class="settings-card" appearance="outlined">
-          <h2>Synced devices</h2>
-          @for(item of devices();track item.id){
-            <div class="rule-row"><mat-icon>devices</mat-icon><div><strong>{{item.name}}</strong>
-              <span>{{item.platform}} · {{item.syncEnabled?'Sync enabled':'Local only'}}</span></div></div>
-          } @empty {<p>No devices registered yet.</p>}
-          <mat-card-actions>
-            @if(!confirmPurge()){
-              <button mat-stroked-button type="button" (click)="confirmPurge.set(true)" [disabled]="!canPurge()||busy()">Delete synced history in range</button>
-            }@else{
-              <div><p>Delete synced activity for {{historyDevice()}} from {{report()?.from}} through {{report()?.to}}? This applies to all categories.</p>
-                <button mat-button type="button" (click)="confirmPurge.set(false)">Cancel</button>
-                <button mat-flat-button type="button" (click)="purge()" [disabled]="busy()">Delete history</button>
-              </div>
-            }
-          </mat-card-actions>
-        </mat-card>
-      </div>
+        }
+        @if (agentMessage()) { <p role="status">{{agentMessage()}}</p> }
+      </section>
     </mat-tab>
   </mat-tab-group>
-  @if(settingsError()){<p class="activity-alert" role="alert">{{settingsError()}} <button mat-button (click)="loadSettings()">Refresh settings</button></p>}
-  @if(message()){<p role="status">{{message()}}</p>}
+  @if(devicesError()){<p class="activity-alert" role="alert">{{devicesError()}} <button mat-button (click)="loadDevices()">Retry</button></p>}
 </section>

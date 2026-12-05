@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"dayora.app/backend/internal/postgres"
+	"dev.agussuhardi.dayora/internal/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )

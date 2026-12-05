@@ -11,6 +11,7 @@ import { Api, Focus, HabitTimerStatus, Task, TimeEntry } from '../../api';
 import { InvalidationService } from '../../invalidation.service';
 import { WorkspaceService } from '../../workspace.service';
 import { ActivityApi, ActivityTimeline, ActivityTimerContext } from '../activity/activity.api';
+import { ActivityTargetIcon, activityAppIconTarget } from '../activity/activity-target-icon.component';
 import { formatAnalyticsDuration } from '../analytics-time';
 import { TodayHistoryKind, todayHistoryRows, todayRange } from './today-history';
 
@@ -28,7 +29,7 @@ const FIRST_PAGE = 10;
 
 @Component({
   selector: 'app-today-history',
-  imports: [DatePipe, MatButtonModule, MatChipsModule, MatIconModule, MatProgressBarModule, RouterLink],
+  imports: [ActivityTargetIcon, DatePipe, MatButtonModule, MatChipsModule, MatIconModule, MatProgressBarModule, RouterLink],
   templateUrl: './today-history.component.html',
   styleUrl: './today-history.component.scss',
 })
@@ -47,6 +48,7 @@ export class TodayHistoryComponent {
     const data = this.data();
     return data?.scope === this.scope() ? data : null;
   });
+  private readonly icons = signal<{ scope: string; images: Map<string, string> } | null>(null);
   private generation = 0;
 
   readonly tasks = input.required<Task[]>();
@@ -68,8 +70,9 @@ export class TodayHistoryComponent {
     const data = this.current();
     if (!data) return [];
     const range = this.range(), filter = this.filter();
+    const icons = this.icons();
     const rows = todayHistoryRows(range, this.workspace.selectedId(), this.tasks(), data.focus,
-      data.contexts, data.habits, data.activity.items, data.manual);
+      data.contexts, data.habits, data.activity.items, data.manual, icons?.scope === data.scope ? icons.images : undefined);
     const lastActivity = data.activity.items.at(-1);
     const boundary = this.moreActivity() && lastActivity
       ? Math.max(Date.parse(range.from), Date.parse(lastActivity.startedAt)) : Number.NEGATIVE_INFINITY;
@@ -87,6 +90,23 @@ export class TodayHistoryComponent {
       const next = Date.parse(this.range().to);
       const timer = setTimeout(() => this.range.set(todayRange()), Math.max(0, next - Date.now()) + 25);
       onCleanup(() => clearTimeout(timer));
+    });
+    effect(onCleanup => {
+      const data = this.current();
+      if (!data || !this.online()) return;
+      const targets = [...new Set(data.activity.items.map(item => activityAppIconTarget(item.targetType, item.target))
+        .filter((target): target is string => !!target))];
+      const batches = [];
+      for (let i = 0; i < targets.length; i += 20) {
+        batches.push(this.activityApi.appIcons(targets.slice(i, i + 20)).pipe(catchError(() => of([]))));
+      }
+      if (!batches.length) return;
+      const request = forkJoin(batches).subscribe(results => {
+        if (this.current() === data) {
+          this.icons.set({ scope: data.scope, images: new Map(results.flat().map(icon => [icon.target, icon.png])) });
+        }
+      });
+      onCleanup(() => request.unsubscribe());
     });
     effect(onCleanup => {
       const range = this.range(), scope = this.scope(), workspace = this.workspace.selectedId();

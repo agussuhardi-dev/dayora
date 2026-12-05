@@ -1,20 +1,21 @@
 import { DatePipe, PercentPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { map, Observable } from 'rxjs';
+import { forkJoin, of } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { AnalyticsSummary, Api } from '../api';
 import { ActivityApi, ActivityReport } from './activity/activity.api';
-import { analyticsDateInZone, AnalyticsPeriod, analyticsPeriodRange, formatAnalyticsDuration, shiftAnalyticsPeriod } from './analytics-time';
+import { analyticsDateInZone, AnalyticsPeriod, analyticsPeriodRange, analyticsTimeByCategory, analyticsTimeCategories,
+  formatAnalyticsDuration, shiftAnalyticsPeriod } from './analytics-time';
 
 interface PieReport {
   workspaceId: string;
   timezone: string;
   end: string;
 }
-type PieSource = 'counters' | 'targets' | 'context';
+type PieSource = 'overview' | 'targets' | 'context';
 interface PieSlice { id: string; label: string; seconds: number; color: string }
 const targetColors = ['#7559cb', '#268779', '#ad5988', '#af6c36', '#4079ad', '#78758a'];
 
@@ -33,7 +34,7 @@ const targetColors = ['#7559cb', '#268779', '#ad5988', '#af6c36', '#4079ad', '#7
         </mat-button-toggle-group>
       </div>
       <mat-button-toggle-group class="pie-source" [value]="source()" (change)="changeSource($event.value)" aria-label="Chart data">
-        <mat-button-toggle value="counters">Counters</mat-button-toggle>
+        <mat-button-toggle value="overview">Overview</mat-button-toggle>
         <mat-button-toggle value="targets">Apps &amp; sites</mat-button-toggle>
         <mat-button-toggle value="context">Timer context</mat-button-toggle>
       </mat-button-toggle-group>
@@ -56,6 +57,27 @@ const targetColors = ['#7559cb', '#268779', '#ad5988', '#af6c36', '#4079ad', '#7
         <div role="alert">Could not load time breakdown.
           <button mat-button type="button" (click)="retry()">Retry</button>
         </div>
+      } @else if (source() === 'overview') {
+        @if (total() > 0 || completedTasks() || completedHabits()) {
+          <dl class="overview-durations">
+            @for (slice of slices(); track slice.id) {
+              <div class="overview-row">
+                <dt>{{ slice.label }}</dt>
+                <dd>
+                  <span>{{ duration(slice.seconds) }}</span>
+                  <span class="overview-track" aria-hidden="true">
+                    <span [style.width.%]="maxDuration() ? slice.seconds / maxDuration() * 100 : 0"
+                      [style.background]="slice.color"></span>
+                  </span>
+                </dd>
+              </div>
+            }
+          </dl>
+          <p class="pie-empty">Completed tasks {{ completedTasks() }} · Habit check-ins {{ completedHabits() }}</p>
+          <p class="pie-empty">App and site usage can overlap with Focus, breaks, and other activities.</p>
+        } @else {
+          <p class="pie-empty">No activity recorded in this period.</p>
+        }
       } @else if (total() > 0) {
         <div class="pie-content">
           <div class="pie-visual">
@@ -76,7 +98,7 @@ const targetColors = ['#7559cb', '#268779', '#ad5988', '#af6c36', '#4079ad', '#7
           </div>
         </div>
       } @else {
-        <p class="pie-empty">{{ source() === 'counters' ? 'No time recorded in this period.' : 'No synced app or site usage in this period.' }}</p>
+        <p class="pie-empty">No synced app or site usage in this period.</p>
       }
       @if (source() === 'targets' && total() > 0) {
         <p class="pie-empty">App, site, and feature totals can overlap.</p>
@@ -96,10 +118,9 @@ export class AnalyticsTimePie {
   readonly loading = signal(true);
   readonly error = signal(false);
   readonly period = signal<AnalyticsPeriod>('day');
-  readonly source = signal<PieSource>('counters');
-  private readonly usesActivity = computed(() => this.source() !== 'counters');
+  readonly source = signal<PieSource>('overview');
   readonly selected = signal<string | null>(null);
-  readonly duration = (seconds: number) => formatAnalyticsDuration(Math.floor(seconds));
+  readonly duration = formatAnalyticsDuration;
   readonly today = computed(() => analyticsDateInZone(this.report().timezone));
   readonly range = computed(() => {
     const anchor = this.anchor();
@@ -124,13 +145,14 @@ export class AnalyticsTimePie {
         { id: 'outside', label: 'Outside timers', seconds: (activity?.total.outsideTimerMillis ?? 0) / 1000, color: 'var(--pie-manual)' },
       ];
     }
-    const summary = this.summary();
-    return [
-      { id: 'focus', label: 'Focus', seconds: summary?.focusSeconds ?? 0, color: 'var(--pie-focus)' },
-      { id: 'manual', label: 'Manual', seconds: summary?.manualSeconds ?? 0, color: 'var(--pie-manual)' },
-      { id: 'habit', label: 'Habit · Account', seconds: summary?.habitSeconds ?? 0, color: 'var(--pie-habit)' },
-    ];
+    const seconds = analyticsTimeByCategory(this.summary(), activity?.total.totalMillis);
+    return analyticsTimeCategories.map(({ id, label, account }) => ({
+      id, label: account ? label + ' · Account' : label, seconds: seconds[id], color: `var(--pie-${id})`,
+    }));
   });
+  readonly completedTasks = computed(() => this.summary()?.completedTasks ?? 0);
+  readonly completedHabits = computed(() => this.summary()?.completedHabits ?? 0);
+  readonly maxDuration = computed(() => Math.max(0, ...this.slices().map(slice => slice.seconds)));
   readonly total = computed(() => this.slices().reduce((sum, slice) => sum + slice.seconds, 0));
   readonly gradient = computed(() => {
     let elapsed = 0;
@@ -149,16 +171,17 @@ export class AnalyticsTimePie {
     effect(onCleanup => {
       const { workspaceId, timezone } = this.report();
       const { from, to } = this.range();
-      const activity = this.usesActivity();
+      const overview = this.source() === 'overview';
       this.retryCount();
       this.loading.set(true);
       this.error.set(false);
       this.summary.set(null);
       this.activity.set(null);
       this.selected.set(null);
-      const data: Observable<{activity: ActivityReport | null; summary: AnalyticsSummary | null}> = activity
-        ? this.activityApi.report({ from, to }, timezone).pipe(map(report => ({ activity: report, summary: null })))
-        : this.api.analyticsSummary(from, to, timezone, workspaceId).pipe(map(summary => ({ activity: null, summary })));
+      const data = forkJoin({
+        activity: this.activityApi.report({ from, to }, timezone),
+        summary: overview ? this.api.analyticsSummary(from, to, timezone, workspaceId) : of(null),
+      });
       const request = data.subscribe({
         next: result => {
           this.summary.set(result.summary);

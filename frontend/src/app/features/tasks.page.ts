@@ -1,6 +1,6 @@
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -19,7 +19,7 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
 
 @Component({
   imports: [FormsModule, RouterLink, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule, MatDatepickerModule, MatNativeDateModule, MatDialogModule, DragDropModule, TaskLabelPickerComponent],
-  styleUrl: './planning.css',
+  styleUrls: ['./planning.css', './tasks-board.css'],
   styles: [`
     mat-form-field{--mat-form-field-outlined-container-shape:12px;--mat-form-field-outlined-outline-color:var(--dayora-glass-border);--mat-form-field-outlined-focus-outline-color:var(--dayora-primary);background:var(--dayora-glass-strong);border-radius:12px}
     input[matInput],textarea[matInput]{box-sizing:border-box;width:100%;padding:0;border:0;border-radius:0;background:transparent;height:auto;font:inherit}
@@ -138,7 +138,18 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
     @media(max-width:700px){.tasks-page .heading{align-items:flex-start}.view-toggle{display:flex;width:100%;box-sizing:border-box}.view-toggle button{flex:1;min-width:0}.item-heading{flex-wrap:wrap;gap:8px}.item-main{width:100%}.item-meta-group{width:100%;justify-content:space-between;margin-top:2px}.board-column{flex-basis:82vw;min-width:82vw}}
     @media(prefers-reduced-motion:reduce){.view-toggle button,.task-title,.board,.board-column,.board-card,.cdk-drag-animating,.board-cards.cdk-drop-list-dragging .board-card,.task-item{scroll-behavior:auto;transition:none}.board-card:hover,.board-card:focus-within,.task-item:hover{transform:none}}
   `],
-  template: `<main class="planning-page tasks-page">
+  template: `<main class="planning-page tasks-page" [class.board-focus-page]="boardOnly()">
+    @if(boardOnly()){
+      <header class="board-focus-toolbar">
+        <a class="board-focus-back" routerLink="/tasks" [queryParams]="projectFilter && projectFilter !== '__none' ? {project:projectFilter} : {}"><mat-icon>arrow_back</mat-icon><span>Tasks</span></a>
+        <div class="board-focus-brand"><span class="board-focus-mark"><mat-icon>view_kanban</mat-icon></span><div><small>PROJECT BOARD</small><strong>{{activeProject()?.name || 'All tasks'}}</strong></div></div>
+        <label class="board-focus-workspace"><mat-icon>folder_shared</mat-icon><span class="sr-only">Workspace</span><select [ngModel]="workspace.selectedId()" [ngModelOptions]="{standalone:true}" (ngModelChange)="workspace.select($event)" aria-label="Switch workspace">@for(item of workspace.workspaces();track item.id){<option [value]="item.id">{{item.name}}</option>}</select></label>
+        <label class="board-focus-project"><span>Project</span><select [ngModel]="projectFilter" [ngModelOptions]="{standalone:true}" (ngModelChange)="changeBoardProject($event)" aria-label="Filter board by project"><option value="">All projects</option><option value="__none">No project</option>@for(project of projects();track project.id){<option [value]="project.id">{{project.name}}{{project.archived ? ' · Archived' : ''}}</option>}</select></label>
+        <form class="board-quick-add" (ngSubmit)="add()"><input [(ngModel)]="title" name="board-task-title" maxlength="240" placeholder="Add a task to this board…" aria-label="New task title"><button type="submit" [disabled]="!canAdd()" aria-label="Add task"><mat-icon>{{creating() ? 'hourglass_top' : 'add'}}</mat-icon></button></form>
+        <div class="board-focus-meta"><mat-icon>drag_indicator</mat-icon><span>Drag cards between columns</span><strong>{{workspaceTasks().length}}</strong></div>
+      </header>
+      @if(message() || duplicateWarning()) { <p class="board-focus-error" role="status">{{message() || 'An active task with this title already exists.'}} @if(duplicateWarning()){<button mat-button type="button" (click)="add(true)" [disabled]="!canAdd()">Add anyway</button>}</p> }
+    }
     <header class="heading dayora-hero" data-hero="desk"><div><p class="eyebrow">TASKS · {{workspaceName()}}</p><h1>Make space for <em>progress.</em></h1><p class="subtitle">One workspace. A clear next step.</p></div><p class="status" role="status">{{store.status()}}</p></header>
     @if (!workspace.selectedId()) { <p class="notice" role="status">Select a workspace to manage tasks.</p> }
     <section class="panel glass-surface" aria-labelledby="add-task-title">
@@ -168,7 +179,7 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
       }
     </section>
     @if (message()) { <p class="notice" role="alert">{{message()}}</p> } @if (duplicateWarning()) { <p class="notice" role="alert">An active task titled “{{duplicateWarning()}}” already exists in {{activeProject()?.name || 'this workspace'}}. <button mat-button type="button" (click)="add(true)" [disabled]="!canAdd()">Add anyway</button></p> }
-    <section class="panel glass-surface" aria-labelledby="task-list-title"><div class="panel-heading"><h2 id="task-list-title">Your tasks</h2>@if(workspace.selectedId()){<a mat-button [routerLink]="['/workspaces',workspace.selectedId(),'settings']">Workflow & labels</a>}<p class="muted count">{{tasks().length}} of {{workspaceTasks().length}} tasks</p></div>
+    <section class="panel glass-surface" aria-labelledby="task-list-title"><div class="panel-heading"><h2 id="task-list-title">Your tasks</h2>@if(view()==='board'){<a mat-button [routerLink]="['/tasks/board']" [queryParams]="projectFilter && projectFilter !== '__none' ? {project:projectFilter} : {}"><mat-icon>fullscreen</mat-icon>Open focus board</a>}@if(workspace.selectedId()){<a mat-button [routerLink]="['/workspaces',workspace.selectedId(),'settings']">Workflow & labels</a>}<p class="muted count">{{tasks().length}} of {{workspaceTasks().length}} tasks</p></div>
       <p class="muted" role="status">{{statusesLoading() ? 'Loading statuses…' : labelsLoading() ? 'Loading labels…' : statusError() || labelError()}}</p>
       <div class="view-toggle" role="group" aria-label="Task view"><button mat-button type="button" [attr.aria-pressed]="view()==='list'" (click)="setView('list')">List</button><button mat-button type="button" [attr.aria-pressed]="view()==='board'" (click)="setView('board')">Board</button></div>
       @if(view()==='board'){
@@ -359,8 +370,10 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
     </section></main>`,
 })
 export class TasksPage {
-  title=''; filter=''; projectFilter=''; projects=signal<Project[]>([]); projectsLoading=signal(false); view=signal<'list'|'board'>(this.readView()); message=signal(''); creating=signal(false); saving=signal<string[]>([]); editing=signal(''); duplicateWarning=signal('');
-  private initialProject = inject(ActivatedRoute, { optional: true })?.snapshot.queryParamMap.get('project') ?? '';
+  private route=inject(ActivatedRoute); private router=inject(Router);
+  title=''; filter=''; projectFilter=''; projects=signal<Project[]>([]); projectsLoading=signal(false); boardOnly=signal(inject(ActivatedRoute).snapshot.routeConfig?.path==='tasks/board'); view=signal<'list'|'board'>(this.boardOnly()?'board':this.readView()); message=signal(''); creating=signal(false); saving=signal<string[]>([]); editing=signal(''); duplicateWarning=signal('');
+  private pendingTask=this.route.snapshot.queryParamMap.get('task')||'';
+  private initialProject = this.route.snapshot.queryParamMap.get('project') ?? '';
   labels=signal<Label[]>([]); labelsLoading=signal(false); labelsReady=signal(false); labelError=signal(''); private labelGeneration=0;
   statuses=signal<TaskStatus[]>([]); statusesLoading=signal(false); statusesReady=signal(false); statusError=signal(''); private statusGeneration=0; private projectGeneration=0;
   private drafts=new Map<string,TaskModel>();
@@ -373,7 +386,7 @@ export class TasksPage {
   setView(view:'list'|'board'){this.view.set(view);try{localStorage.setItem('dayora.tasks.view',view);}catch{/* Storage may be blocked. */}}
   taskLabels=signal<Record<string,Label[]>>({}); private labelRequests=new Set<string>();
   columnTasks(statusId:string){const tasks=this.workspaceTasks().filter(t=>(this.moves()[t.id]||this.status(t))===statusId);if(this.labelsReady())tasks.forEach(t=>this.loadTaskLabels(t));return tasks;}
-  openTask(task:TaskModel){this.editing.set(task.id);this.setView('list');}
+  openTask(task:TaskModel){if(this.boardOnly()){void this.router.navigate(['/tasks'],{queryParams:{project:this.projectFilter&&this.projectFilter!=='__none'?this.projectFilter:null,task:task.id}});return;}this.editing.set(task.id);this.setView('list');}
   dueState(value:string){const today=new Date();today.setHours(0,0,0,0);const due=new Date(`${value}T00:00:00`);return due.getTime()===today.getTime()?'today':due<today?'overdue':'';}
   loadTaskLabels(task:TaskModel){if(this.taskLabels()[task.id]||this.labelRequests.has(task.id))return;this.labelRequests.add(task.id);const workspaceId=this.workspace.selectedId();void firstValueFrom(this.api.taskLabels(task.id)).then(labels=>{if(workspaceId===this.workspace.selectedId()&&this.workspace.matches(task))this.taskLabels.update(current=>({...current,[task.id]:labels.filter(label=>this.labels().some(available=>available.id===label.id))}));}).catch(()=>{}).finally(()=>this.labelRequests.delete(task.id));}
   drop(event:CdkDragDrop<string,string,TaskModel>){if(event.previousContainer===event.container)return;void this.move(event.item.data,event.container.data);}
@@ -389,6 +402,7 @@ export class TasksPage {
   private dialog=inject(MatDialog);
   constructor(public store:TaskStore,public workspace:WorkspaceService,public api:Api){
     void this.store.load();
+    effect(()=>{const id=this.pendingTask;if(!id)return;const task=this.store.tasks().find(item=>item.id===id);if(task){this.editing.set(id);this.setView('list');this.pendingTask='';}});
     effect(() => {
       const workspaceId = this.workspace.selectedId();
       this.drafts.clear();
@@ -407,6 +421,7 @@ export class TasksPage {
     this.projectFilter = id;
     this.duplicateWarning.set('');
   }
+  changeBoardProject(id:string){this.selectProject(id);void this.router.navigate([],{relativeTo:this.route,queryParams:{project:id&&id!=='__none'?id:null},queryParamsHandling:'merge',replaceUrl:true});}
   activeProject() {
     return this.projects().find(project => project.id === this.projectFilter && project.workspaceId === this.workspace.selectedId());
   }

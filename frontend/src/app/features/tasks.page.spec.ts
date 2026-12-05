@@ -15,6 +15,10 @@ const defaultStatuses = [{id:'todo',workspaceId:'w1',name:'To do',category:'UNST
 const api = {online:signal(true),projects:()=>of([]),labels:()=>of([]),createLabel:()=>of({}),deleteLabel:()=>of(null),taskStatuses:()=>of(defaultStatuses)} as unknown as Api;
 
 describe('TasksPage component integration', () => {
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+  });
+
   it('creates a task in the project opened from Projects and keeps it in the filtered list', async () => {
     const project = { id: 'p1', workspaceId: 'w1', name: 'Planning', archived: false, revision: 1, totalTasks: 0, completedTasks: 0 };
     const tasks = signal<Task[]>([]);
@@ -24,7 +28,6 @@ describe('TasksPage component integration', () => {
       return task;
     });
     TestBed.configureTestingModule({ providers: [
-      provideRouter([]),
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({ project: 'p1' }) } } },
       { provide: Api, useValue: { ...api, projects: () => of([project]) } },
       { provide: TaskStore, useValue: { tasks, status: signal(''), load: vi.fn(), create } },

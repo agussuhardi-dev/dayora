@@ -1,7 +1,7 @@
 package analytics
 
 import (
-	"dayora.app/backend/internal/civil"
+	"dev.agussuhardi.dayora/internal/civil"
 	"testing"
 	"time"
 	_ "time/tzdata"

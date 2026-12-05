@@ -1,4 +1,4 @@
-package app.dayora.android
+package dev.agussuhardi.dayora
 
 fun main() {
     check(keepBackgroundService(false, false).not())

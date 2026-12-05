@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"dayora.app/backend/internal/identity"
-	"dayora.app/backend/internal/postgres"
-	"dayora.app/backend/internal/web"
+	"dev.agussuhardi.dayora/internal/identity"
+	"dev.agussuhardi.dayora/internal/postgres"
+	"dev.agussuhardi.dayora/internal/web"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -32,13 +32,13 @@ var (
 )
 
 func (s Service) Routes(mux *http.ServeMux, auth *identity.Identity) {
+	s.agentRoutes(mux, auth)
 	for pattern, handler := range map[string]func(http.ResponseWriter, *http.Request, identity.Session){
 		"GET /api/activity/devices":                            s.devices,
 		"PUT /api/activity/devices/{id}":                       s.saveDevice,
 		"POST /api/activity/devices/{id}/events":               s.ingest,
 		"DELETE /api/activity/history":                         s.purge,
 		"GET /api/activity/exclusions":                         s.exclusions,
-		"POST /api/activity/exclusions":                        s.exclusions,
 		"DELETE /api/activity/exclusions":                      s.exclusions,
 		"GET /api/activity/report":                             s.report,
 		"GET /api/activity/timeline":                           s.timeline,
@@ -138,6 +138,14 @@ func (s Service) saveDevice(w http.ResponseWriter, r *http.Request, a identity.S
 }
 
 func (s Service) ingest(w http.ResponseWriter, r *http.Request, a identity.Session) {
+	s.ingestEvents(w, r, a, false)
+}
+
+func (s Service) ingestAgent(w http.ResponseWriter, r *http.Request, a identity.Session) {
+	s.ingestEvents(w, r, a, true)
+}
+
+func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity.Session, desktopAgent bool) {
 	id, idErr := pathID(r)
 	var in struct{ Events []event }
 	if idErr != nil || web.Decode(w, r, &in, 2<<20) != nil || len(in.Events) < 1 || len(in.Events) > 500 {
@@ -165,14 +173,10 @@ func (s Service) ingest(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		if !d.SyncEnabled {
 			return conflict
 		}
-		excluded, err := listExcluded(ctx, tx, a.Owner)
-		if err != nil {
-			return err
-		}
 		for _, e := range in.Events {
-			if isExcluded(excluded, e) {
-				out.Ignored++
-				continue
+			if desktopAgent && e.Kind != "STATE" &&
+				(e.Kind != "USAGE" || e.TargetType != "APP" || !strings.HasPrefix(e.Target, strings.ToLower(d.Platform)+".")) {
+				return invalid
 			}
 			var purged bool
 			err := tx.QueryRow(ctx, `select exists(select 1 from activity_purge where owner_id=$1 and (device_id is null or device_id=$2)
@@ -281,21 +285,6 @@ func cleanTarget(kind, value string) (string, error) {
 	return value, nil
 }
 
-func isExcluded(exclusions []target, e event) bool {
-	for _, x := range exclusions {
-		if x.TargetType == e.TargetType && x.Target == e.Target || x.TargetType == "APP" && e.Application != nil && x.Target == *e.Application {
-			return true
-		}
-		if x.TargetType == "DOMAIN" && (e.TargetType == "DOMAIN" || e.TargetType == "FEATURE") {
-			domain, _, _ := strings.Cut(e.Target, "/")
-			if domain == x.Target || strings.HasSuffix(domain, "."+x.Target) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func listExcluded(ctx context.Context, db queryer, owner pgtype.UUID) ([]target, error) {
 	rows, err := db.Query(ctx, "select target_type,target from activity_exclusion where owner_id=$1 order by target_type,target", owner)
 	if err != nil {
@@ -311,32 +300,17 @@ func (s Service) exclusions(w http.ResponseWriter, r *http.Request, a identity.S
 		reply(w, 200, items, err)
 		return
 	}
-	var in target
-	code := 200
-	if r.Method == http.MethodPost {
-		if web.Decode(w, r, &in, 8192) != nil || in.TargetType == "DEVICE" {
-			reply(w, 0, nil, invalid)
-			return
-		}
-	} else {
-		code = 204
-		in = target{r.URL.Query().Get("targetType"), r.URL.Query().Get("target")}
-	}
-	var err error
-	in.Target, err = cleanTarget(in.TargetType, in.Target)
+	targetType := r.URL.Query().Get("targetType")
+	key, err := cleanTarget(targetType, r.URL.Query().Get("target"))
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
 	err = s.lock(ctx, a.Owner, func(tx pgx.Tx) error {
-		sql := "insert into activity_exclusion(owner_id,target_type,target) values($1,$2,$3) on conflict do nothing"
-		if code == 204 {
-			sql = "delete from activity_exclusion where owner_id=$1 and target_type=$2 and target=$3"
-		}
-		_, err := tx.Exec(ctx, sql, a.Owner, in.TargetType, in.Target)
+		_, err := tx.Exec(ctx, "delete from activity_exclusion where owner_id=$1 and target_type=$2 and target=$3", a.Owner, targetType, key)
 		return err
 	})
-	reply(w, code, in, err)
+	reply(w, 204, nil, err)
 }
 
 func (s Service) purge(w http.ResponseWriter, r *http.Request, a identity.Session) {

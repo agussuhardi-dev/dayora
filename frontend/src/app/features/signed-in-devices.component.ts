@@ -6,6 +6,7 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { firstValueFrom } from 'rxjs';
 import { Api, SignedInDevice } from '../api';
+import { AndroidSignInDialog } from './android-sign-in-dialog.component';
 
 @Component({
   selector: 'app-signed-in-devices',
@@ -19,6 +20,9 @@ import { Api, SignedInDevice } from '../api';
           <mat-icon>refresh</mat-icon>
         </button>
       </header>
+      @if (canPairAndroid) {
+        <button mat-stroked-button type="button" class="add-device" (click)="addAndroid()">Add Android device</button>
+      }
       @if (loading()) { <p role="status">Loading devices…</p> }
       @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
       @if (devices().length) {
@@ -70,12 +74,13 @@ import { Api, SignedInDevice } from '../api';
     li span, p { font-size: .85rem; color: var(--dayora-muted); }
     p { margin: 12px 0 0; }
     .error, .sign-out-others { color: var(--mat-sys-error); }
-    .sign-out-others { margin-top: 8px; }
+    .sign-out-others, .add-device { margin-top: 8px; }
   `],
 })
 export class SignedInDevicesComponent {
   private readonly api = inject(Api);
   private readonly dialog = inject(MatDialog);
+  readonly canPairAndroid = location.protocol === 'https:';
   readonly devices = signal<SignedInDevice[]>([]);
   readonly hasOthers = computed(() => this.devices().some(device => !device.current));
   readonly loading = signal(false);
@@ -84,6 +89,14 @@ export class SignedInDevicesComponent {
   readonly feedback = signal('');
 
   constructor() { void this.load(); }
+
+  async addAndroid() {
+    const completed = await firstValueFrom(this.dialog.open(AndroidSignInDialog).afterClosed());
+    if (completed) {
+      this.feedback.set('Android device signed in.');
+      await this.load();
+    }
+  }
 
   async load() {
     this.loading.set(true);

@@ -73,14 +73,10 @@ class ActivityRecords {
     events.lock(owner);
     if (!device(owner, deviceId).syncEnabled()) throw new SyncConflict();
     Instant now = Instant.now();
-    var exclusions = exclusions(owner).stream().map(input -> Target.of(input.targetType(), input.target())).toList();
     int stored = 0, duplicates = 0, ignored = 0;
     for (Input input : batch.events()) {
       Input event = normalize(input, now);
-      Target target = new Target(event.targetType(), event.target());
-      if (exclusions.stream().anyMatch(item -> item.covers(target)
-          || (event.application() != null && item.covers(new Target(TargetType.APP,event.application()))))
-          || wasPurged(owner, deviceId, event)) {
+      if (wasPurged(owner, deviceId, event)) {
         ignored++;
         continue;
       }
@@ -134,17 +130,6 @@ class ActivityRecords {
   public List<TargetInput> exclusions(UUID owner) {
     return jdbc.query("select target_type,target from activity_exclusion where owner_id=? order by target_type,target",
         (row, i) -> new TargetInput(TargetType.valueOf(row.getString(1)), row.getString(2)), owner);
-  }
-
-  public TargetInput exclude(UUID owner, TargetInput input) {
-    events.lock(owner);
-    Target target = Target.of(input.targetType(), input.target());
-    if (target.type() == TargetType.DEVICE) throw new IllegalArgumentException("device state cannot be excluded");
-    int changed = jdbc.update("""
-        insert into activity_exclusion(owner_id,target_type,target) values (?,?,?) on conflict do nothing
-        """, owner, target.type().name(), target.value());
-    if (changed != 0) events.invalidate(owner);
-    return new TargetInput(target.type(), target.value());
   }
 
   public void include(UUID owner, TargetInput input) {

@@ -1,4 +1,4 @@
-module dayora.app/backend
+module dev.agussuhardi.dayora
 
 go 1.25.0
 

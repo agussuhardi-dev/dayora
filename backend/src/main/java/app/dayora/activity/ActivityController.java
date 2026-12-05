@@ -88,11 +88,6 @@ class ActivityController {
   @GetMapping("/exclusions")
   List<ActivityRecords.TargetInput> exclusions(Principal principal) { return records.exclusions(owner(principal)); }
 
-  @PostMapping("/exclusions")
-  ActivityRecords.TargetInput exclude(@RequestBody @Valid ActivityRecords.TargetInput input, Principal principal) {
-    return records.exclude(owner(principal),input);
-  }
-
   @DeleteMapping("/exclusions")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void include(@RequestParam TargetType targetType, @RequestParam String target, Principal principal) {

@@ -1,7 +1,7 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.plugin.compose") }
 android {
- namespace="app.dayora.wear"; compileSdk=36
- defaultConfig { applicationId="app.dayora.android"; minSdk=30; targetSdk=36; versionCode=1; versionName="0.1" }
+ namespace="dev.agussuhardi.dayora"; compileSdk=36
+ defaultConfig { applicationId="dev.agussuhardi.dayora"; minSdk=30; targetSdk=36; versionCode=1; versionName="0.1" }
 }
 kotlin { jvmToolchain(25) }
 dependencies {

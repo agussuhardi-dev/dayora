@@ -1,14 +1,17 @@
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatDialog } from '@angular/material/dialog';
+import { MatButtonHarness } from '@angular/material/button/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, Subject } from 'rxjs';
+import { firstValueFrom, of, Subject } from 'rxjs';
 import { Api, Project } from '../api';
 import { WorkspaceProjects } from './workspace-projects.component';
 
 describe('WorkspaceProjects', () => {
   it('loads the current workspace and ignores a late response for the previous workspace', async () => {
     const first = new Subject<Project[]>();
-    const project = {id:'p2',workspaceId:'w2',name:'Current project',archived:false,revision:3,totalTasks:2,completedTasks:1};
+    const project = {id:'p2',workspaceId:'w2',name:'Current project',color:'#167d79',archived:false,revision:3,totalTasks:2,completedTasks:1};
     const api = {
       online:signal(true),
       projects:vi.fn((id:string)=>id==='w1' ? first : of([project])),
@@ -29,9 +32,26 @@ describe('WorkspaceProjects', () => {
     expect(fixture.componentInstance.projects()).toEqual([project]);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('a[aria-label="Add task to Current project"]').getAttribute('href')).toBe('/tasks?project=p2');
+    expect(fixture.nativeElement.querySelector('.project-icon').style.getPropertyValue('--project-color')).toBe(project.color);
+    const initialSwatch = fixture.nativeElement.querySelector('.project-swatch[aria-pressed="true"]');
+    expect(initialSwatch).not.toBeNull();
+    expect(fixture.componentInstance.palette).toContain(fixture.componentInstance.color);
     fixture.componentInstance.startEdit(project);
+    fixture.detectChanges();
+    const loader = TestbedHarnessEnvironment.documentRootLoader(fixture);
+    await (await loader.getHarness(MatButtonHarness.with({ text: 'Custom' }))).click();
+    const color = document.querySelector<HTMLInputElement>('input[type="color"]')!;
+    expect(color.value).toBe(project.color);
+    color.value = '#123abc';
+    color.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.customColor).toBe('#123abc');
+    const closed = firstValueFrom(TestBed.inject(MatDialog).afterAllClosed);
+    await (await loader.getHarness(MatButtonHarness.with({ text: 'Apply color' }))).click();
+    await closed;
+    await fixture.whenStable();
     fixture.componentInstance.name='Renamed';
     await fixture.componentInstance.save();
-    expect(api.updateProject).toHaveBeenCalledWith('w2',expect.objectContaining({name:'Renamed',revision:3}));
+    expect(api.updateProject).toHaveBeenCalledWith('w2',expect.objectContaining({name:'Renamed',color:'#123ABC',revision:3}));
   });
 });

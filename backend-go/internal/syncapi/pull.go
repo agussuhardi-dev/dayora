@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"dayora.app/backend/internal/identity"
-	"dayora.app/backend/internal/postgres"
-	"dayora.app/backend/internal/web"
+	"dev.agussuhardi.dayora/internal/identity"
+	"dev.agussuhardi.dayora/internal/postgres"
+	"dev.agussuhardi.dayora/internal/web"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"

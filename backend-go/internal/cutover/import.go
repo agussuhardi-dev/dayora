@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"dayora.app/backend/migrations"
+	"dev.agussuhardi.dayora/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -78,6 +78,9 @@ func Import(ctx context.Context, dst *pgxpool.Pool, sourceDSN string) error {
 			if _, err := tx.Exec(ctx, "alter table "+name(table)+" enable trigger user"); err != nil {
 				return err
 			}
+		}
+		if err := migrations.RestoreHabitTemplates(ctx, tx); err != nil {
+			return fmt.Errorf("restore Go habit templates: %w", err)
 		}
 		var next int64
 		if err := tx.QueryRow(ctx, "select coalesce(max(id),0)+1 from public.activity_purge").Scan(&next); err != nil {

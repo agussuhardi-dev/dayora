@@ -1,11 +1,14 @@
 import { Focus, HabitTimerStatus, Task, TimeEntry } from '../../api';
 import { ActivityItem, ActivityTimerContext } from '../activity/activity.api';
 
+import { activityAppIconTarget, activityTargetDisplay } from '../activity/activity-target-icon.component';
+
 export type TodayHistoryKind = 'Focus' | 'Activity' | 'Habit' | 'Manual time' | 'Tasks';
 export interface TodayHistoryRow {
   id: string;
   kind: TodayHistoryKind;
   icon: string;
+  image?: string;
   title: string;
   detail: string;
   at: number;
@@ -23,6 +26,7 @@ export function todayRange(now = new Date()) {
 export function todayHistoryRows(
   range: ReturnType<typeof todayRange>, workspace: string, tasks: Task[], focus: Focus[],
   contexts: ActivityTimerContext[], habitStatus: HabitTimerStatus | null, activity: ActivityItem[], manual: TimeEntry[],
+  appIcons: ReadonlyMap<string, string> = new Map(),
 ): TodayHistoryRow[] {
   const from = Date.parse(range.from), to = Date.parse(range.to);
   const duration = (start: number, end: number) => Math.floor(Math.max(0, Math.min(end, to) - Math.max(start, from)) / 1000);
@@ -83,8 +87,10 @@ export function todayHistoryRows(
     if (!within(at)) continue;
     const blocked = item.kind === 'BLOCKED', state = item.kind === 'STATE';
     const seconds = Math.floor(item.time.totalMillis / 1000);
+    const key = activityAppIconTarget(item.targetType, item.target);
+    const display = state ? undefined : activityTargetDisplay(item.targetType, item.target, item.application, key ? appIcons.get(key) : undefined);
     rows.push({ id: `activity:${item.deviceId}:${item.id}`, kind: 'Activity',
-      icon: blocked ? 'block' : state ? 'lock' : item.targetType === 'DOMAIN' ? 'language' : 'apps',
+      icon: blocked ? 'block' : display?.icon ?? 'lock', image: display?.image,
       title: state ? (item.target === 'locked' ? 'Device locked' : item.target === 'idle' ? 'Device idle' : 'Tracking paused') : item.target,
       detail: blocked ? 'Blocked attempt' : state ? 'Device state' : item.targetType === 'DOMAIN' ? 'Website use' : 'App use',
       at, seconds: !blocked && !state ? seconds : undefined });

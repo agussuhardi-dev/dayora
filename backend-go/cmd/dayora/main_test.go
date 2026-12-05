@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"dayora.app/backend/internal/identity"
-	"dayora.app/backend/migrations"
+	"dev.agussuhardi.dayora/internal/identity"
+	"dev.agussuhardi.dayora/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -98,6 +98,7 @@ func TestFreshDatabaseAndHTTP(t *testing.T) {
 		Revision int64
 		Settings json.RawMessage
 	}
+	checkAndroidQRSignIn(t, pool, first, account.ID)
 	decode(t, first.call("GET", "/api/settings", "", "", 200), &defaults)
 	settings := `{"revision":0,"settings":` + strings.Replace(string(defaults.Settings), `"cyclesBeforeLongBreak":4,`, "", 1) + `}`
 	savedSettings := first.call("PUT", "/api/settings", settings, "application/json", 200)
@@ -109,6 +110,18 @@ func TestFreshDatabaseAndHTTP(t *testing.T) {
 	decode(t, first.call("GET", "/api/habits/templates", "", "", 200), &templates)
 	if len(templates) != templateCount {
 		t.Fatalf("expected %d templates, got %d", templateCount, len(templates))
+	}
+	templateCodes := make(map[string]bool, len(templates))
+	for _, template := range templates {
+		templateCodes[template.Code] = true
+	}
+	for _, code := range []string{
+		"prayer_fajr", "prayer_dhuhr", "prayer_asr", "prayer_maghrib", "prayer_isha", "prayer_duha",
+		"short_break", "screen_break", "make_bed",
+	} {
+		if !templateCodes[code] {
+			t.Errorf("missing habit template %q", code)
+		}
 	}
 
 	var spaces []struct{ Name string }
@@ -171,15 +184,27 @@ func TestFreshDatabaseAndHTTP(t *testing.T) {
 	if len(pull.Changes) != 2 || pull.HasMore || !pull.Changes[1].Deleted || pull.Changes[1].EntityID != saved.ID {
 		t.Fatalf("remaining changes = %+v", pull)
 	}
+	checkPlanningAndPush(t, first, pool, account.ID, workspace, testID)
 	execSQL(t, pool, ctx, `insert into time_entry(id, owner_id, workspace_id, source, duration_seconds, started_at, ended_at)
-		values (gen_random_uuid(), $1, $2, 'MANUAL', 1800, '2026-12-02T15:45:00Z', '2026-12-02T16:15:00Z')`, account.ID, workspace)
+		values (gen_random_uuid(), $1, $2, 'MANUAL', 1800, '2024-12-02T15:45:00Z', '2024-12-02T16:15:00Z')`, account.ID, workspace)
 	execSQL(t, pool, ctx, `insert into habit_log(habit_id, owner_id, completed_date)
-		select id, owner_id, '2026-12-03' from habit where owner_id=$1 and preset_key='SLEEP'`, account.ID)
+		select id, owner_id, '2024-12-03' from habit where owner_id=$1 and preset_key='SLEEP'`, account.ID)
+	execSQL(t, pool, ctx, `insert into habit_timer(id, habit_id, owner_id, started_at, ended_at)
+		select gen_random_uuid(), id, owner_id, '2024-12-03T08:00:00Z', '2024-12-03T08:01:00Z'
+		from habit where owner_id=$1 and preset_key='SLEEP'`, account.ID)
+	execSQL(t, pool, ctx, `insert into focus_session
+		(id, owner_id, workspace_id, state, duration_seconds, active_duration_seconds, started_at, ended_at, mode, phase)
+		values
+		(gen_random_uuid(), $1, $2, 'CANCELLED', 1500, 120, '2024-12-03T09:00:00Z', '2024-12-03T09:02:00Z', 'POMODORO', 'FOCUS'),
+		(gen_random_uuid(), $1, $2, 'COMPLETED', 300, 300, '2024-12-03T09:05:00Z', '2024-12-03T09:10:00Z', 'POMODORO', 'SHORT_BREAK'),
+		(gen_random_uuid(), $1, $2, 'CANCELLED', 900, 60, '2024-12-03T09:15:00Z', '2024-12-03T09:16:00Z', 'POMODORO', 'LONG_BREAK')`, account.ID, workspace)
 
-	query := "?from=2026-12-02&to=2026-12-04&timezone=Asia%2FMakassar&workspaceId=" + workspace
-	var summary struct{ ManualSeconds, CompletedHabits int64 }
+	query := "?from=2024-12-02&to=2024-12-04&timezone=Asia%2FMakassar&workspaceId=" + workspace
+	var summary struct{ ManualSeconds, CompletedHabits, FocusHistorySeconds, BreakSeconds, HabitSeconds, HabitHistorySeconds int64 }
 	decode(t, first.call("GET", "/api/analytics/summary"+query, "", "", 200), &summary)
-	if summary.ManualSeconds != 1800 || summary.CompletedHabits != 1 {
+	if summary.ManualSeconds != 1800 || summary.CompletedHabits != 1 ||
+		summary.FocusHistorySeconds != 120 || summary.BreakSeconds != 360 ||
+		summary.HabitSeconds != 0 || summary.HabitHistorySeconds != 60 {
 		t.Fatalf("summary = %+v", summary)
 	}
 	var days []struct {
@@ -187,23 +212,165 @@ func TestFreshDatabaseAndHTTP(t *testing.T) {
 		ManualSeconds, CompletedHabits int64
 	}
 	decode(t, first.call("GET", "/api/analytics/daily"+query, "", "", 200), &days)
-	if len(days) != 3 || days[0].Date != "2026-12-02" || days[0].ManualSeconds != 900 ||
+	if len(days) != 3 || days[0].Date != "2024-12-02" || days[0].ManualSeconds != 900 ||
 		days[1].ManualSeconds != 900 || days[1].CompletedHabits != 1 || days[2].ManualSeconds != 0 {
 		t.Fatalf("daily = %+v", days)
 	}
 	first.call("GET", "/api/analytics/daily?from=2026-01-01&to=2027-01-02", "", "", 400)
-	first.call("GET", "/api/analytics/summary?from=2026-12-02&to=2026-12-04&workspaceId="+testID, "", "", 400)
-	checkPlanningAndPush(t, first, pool, account.ID, workspace, testID)
-	checkActivity(t, first, testID)
+	first.call("GET", "/api/analytics/summary?from=2024-12-02&to=2024-12-04&workspaceId="+testID, "", "", 400)
+	checkActivity(t, first, pool, testID)
+	checkDesktopAgent(t, first, pool, testID)
 	checkAdmin(t, first, pool, server.URL, testID)
 	first.call("POST", "/api/auth/logout", "", "", 204)
 	first.call("GET", "/api/auth/me", "", "", 401)
 }
 
-func checkActivity(t *testing.T, client *browser, id string) {
+func checkAndroidQRSignIn(t *testing.T, pool *pgxpool.Pool, web *browser, accountID string) {
+	t.Helper()
+	const path = "/api/auth/android-qr"
+	const verifier = "phone-verifier-12345678901234567890123456789"
+	phone := newBrowser(t, web.url)
+	phone.refreshCSRF()
+	phone.call("POST", path, "{}", "application/json", 401)
+
+	var code struct{ ID, Challenge string }
+	decode(t, web.call("POST", path, "{}", "application/json", 201), &code)
+	pairing := path + "/" + code.ID
+	exchange := func(secret string, status int) []byte {
+		input, err := json.Marshal(map[string]string{"challenge": code.Challenge, "verifier": secret})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return phone.call("POST", path+"/exchange", string(input), "application/json", status)
+	}
+	var claim struct{ Confirmation string }
+	decode(t, exchange(verifier, 202), &claim)
+	phone.call("GET", "/api/auth/me", "", "", 401)
+	exchange("other-verifier-12345678901234567890123456789", 404)
+	web.call("POST", pairing+"/approve", `{"confirmation":"wrong!"}`, "application/json", 404)
+	var waiting struct{ Confirmation string }
+	decode(t, web.call("GET", pairing, "", "", 200), &waiting)
+	if len(claim.Confirmation) != 6 || waiting.Confirmation != claim.Confirmation {
+		t.Fatal("pairing confirmation did not match")
+	}
+	web.call("POST", pairing+"/approve", `{"confirmation":"`+claim.Confirmation+`"}`, "application/json", 204)
+	exchange(verifier, 204)
+	var signedIn struct{ ID, SessionKey string }
+	decode(t, phone.call("GET", "/api/auth/me", "", "", 200), &signedIn)
+	if signedIn.ID != accountID || signedIn.SessionKey == "" {
+		t.Fatal("QR sign-in did not create an Android session for the account")
+	}
+	var complete struct{ Completed bool }
+	decode(t, web.call("GET", pairing, "", "", 200), &complete)
+	if !complete.Completed {
+		t.Fatal("QR sign-in never reached completed state")
+	}
+	phone.refreshCSRF()
+	exchange(verifier, 404)
+	web.call("DELETE", "/api/auth/sessions/"+signedIn.SessionKey, "", "", 204)
+	phone.call("GET", "/api/auth/me", "", "", 401)
+
+	decode(t, web.call("POST", path, "{}", "application/json", 201), &code)
+	execSQL(t, pool, t.Context(), "update android_qr_signin set expires_at=now() where id=$1", code.ID)
+	exchange(verifier, 404)
+}
+
+func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, eventID string) {
+	t.Helper()
+	const agents = "/api/activity/agents"
+	var credential struct{ DeviceID, Token string }
+	decode(t, browser.call("POST", agents, `{"name":"Desktop test","platform":"MACOS"}`, "application/json", 201), &credential)
+	if credential.DeviceID == "" || len(credential.Token) != 43 {
+		t.Fatal("expected desktop agent credentials")
+	}
+	device := agents + "/" + credential.DeviceID
+	checkConnection := func(method, path string, want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, browser.url+path+"/connection", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+credential.Token)
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("desktop agent connection: got status %d, want %d", response.StatusCode, want)
+		}
+	}
+	checkPresence := func(wantOnline, wantSeen bool) {
+		t.Helper()
+		var list []struct {
+			ID         string
+			Online     bool
+			LastSeenAt *time.Time
+		}
+		decode(t, browser.call("GET", agents, "", "", 200), &list)
+		if len(list) != 1 || list[0].ID != credential.DeviceID || list[0].Online != wantOnline || (list[0].LastSeenAt != nil) != wantSeen {
+			t.Fatalf("desktop agent presence = %+v, want online=%v seen=%v", list, wantOnline, wantSeen)
+		}
+	}
+	checkPresence(false, false)
+	checkConnection("GET", device, http.StatusNoContent)
+	checkPresence(true, true)
+	if _, err := pool.Exec(t.Context(), `update activity_agent_token set last_seen_at=now()-interval '2 minutes' where device_id=$1`, credential.DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	checkPresence(false, true)
+	payload := `{"events":[{"id":"` + eventID + `","kind":"USAGE","targetType":"APP","target":"macos.bundle.id.com.dayora.test","startedAt":"2026-12-03T10:00:00Z","endedAt":"2026-12-03T10:01:00Z"}]}`
+	upload := func(path string, want int) (receipt struct{ Stored, Duplicates int }) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), "POST", browser.url+path, strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+credential.Token)
+		req.Header.Set("Content-Type", "application/json")
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != want {
+			t.Fatalf("desktop agent upload: got status %d, want %d", response.StatusCode, want)
+		}
+		if want == http.StatusOK {
+			decode(t, body, &receipt)
+		}
+		return
+	}
+	upload(agents+"/"+eventID+"/events", 401)
+	original := payload
+	payload = strings.Replace(payload, "macos.bundle.id.", "windows.app.id.", 1)
+	upload(device+"/events", 400)
+	payload = original
+	if receipt := upload(device+"/events", 200); receipt.Stored != 1 {
+		t.Fatalf("desktop agent first upload = %+v", receipt)
+	}
+	if receipt := upload(device+"/events", 200); receipt.Duplicates != 1 {
+		t.Fatalf("desktop agent retry = %+v", receipt)
+	}
+	checkConnection("DELETE", agents+"/"+eventID, http.StatusUnauthorized)
+	checkConnection("DELETE", device, http.StatusNoContent)
+	checkConnection("GET", device, http.StatusUnauthorized)
+	upload(device+"/events", 401)
+}
+
+func checkActivity(t *testing.T, client *browser, pool *pgxpool.Pool, id string) {
 	t.Helper()
 	device := "/api/activity/devices/" + id
 	client.call("PUT", device, `{"name":"Phone","platform":"ANDROID","syncEnabled":true}`, "application/json", 200)
+	_, err := pool.Exec(t.Context(), `insert into activity_exclusion(owner_id,target_type,target)
+		select owner_id,'APP','org.dayora.test' from activity_device where id=$1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	body := `{"events":[{"id":"` + id + `","kind":"USAGE","targetType":"APP","target":"org.dayora.test","startedAt":"2026-12-02T10:00:00Z","endedAt":"2026-12-02T10:10:00Z"}]}`
 	var ingest struct{ Stored, Duplicates, Ignored int }
 	decode(t, client.call("POST", device+"/events", body, "application/json", 200), &ingest)
@@ -232,14 +399,20 @@ func checkActivity(t *testing.T, client *browser, id string) {
 	if report.Total.TotalMillis != 600000 {
 		t.Fatalf("report = %+v", report)
 	}
+	var analyticsDays []struct{ UsageMillis int64 }
+	decode(t, client.call("GET", "/api/analytics/daily?from=2026-12-02&to=2026-12-03&timezone=UTC", "", "", 200), &analyticsDays)
+	if len(analyticsDays) != 2 || analyticsDays[0].UsageMillis != report.Total.TotalMillis || analyticsDays[1].UsageMillis != 0 {
+		t.Fatalf("daily app usage = %+v", analyticsDays)
+	}
 	client.call("GET", device+"/icons/missing", "", "", 200)
 	client.call("PUT", device+"/daily-limits/org.dayora.test", `{"limitSeconds":60,"timezone":"Asia/Makassar"}`, "application/json", 204)
 	client.call("POST", "/api/activity/rules", `{"targetType":"APP","target":"org.dayora.test","mode":"SCHEDULE","enabled":true,"schedule":{"timezone":"UTC","startsAt":"22:00","endsAt":"03:00","weekdays":[1,2,3]}}`, "application/json", 201)
 	var policy struct {
-		Rules []struct{ RequiresLocalUsage bool }
+		Rules      []struct{ RequiresLocalUsage bool }
+		Exclusions []json.RawMessage
 	}
 	decode(t, client.call("GET", device+"/policy", "", "", 200), &policy)
-	if len(policy.Rules) != 2 {
+	if len(policy.Rules) != 2 || policy.Exclusions == nil || len(policy.Exclusions) != 0 {
 		t.Fatalf("policy = %+v", policy)
 	}
 	client.call("DELETE", "/api/activity/history"+window, "", "", 200)
