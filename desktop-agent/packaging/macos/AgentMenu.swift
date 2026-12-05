@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import ServiceManagement
 
 final class PairingCodeView: NSView {
@@ -74,6 +75,9 @@ final class AgentMenu: NSObject, NSApplicationDelegate {
     private var startup: NSMenuItem!
     private var connectionItem: NSMenuItem!
     private var recordingItem: NSMenuItem!
+    private var titlePermissionItem: NSMenuItem!
+    private var titlePermissionGranted = false
+    private var titlePermissionTimer: Timer?
     private var connectItem: NSMenuItem!
     private var logoutItem: NSMenuItem!
     private var loggingOut = false
@@ -105,6 +109,11 @@ final class AgentMenu: NSObject, NSApplicationDelegate {
         connectItem = add("Connect to Account…", icon: "link", #selector(connectAccount), to: menu)
         add("Check Connection", icon: "arrow.clockwise", #selector(refreshConnection), to: menu)
         toggle = add("Start Recording", icon: "record.circle", #selector(toggleRecording), to: menu)
+        titlePermissionItem = add("Window Titles", icon: "text.alignleft", #selector(windowTitlePermission), to: menu)
+        refreshTitlePermission()
+        titlePermissionTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.refreshTitlePermission()
+        }
         startup = add("Open at Login", icon: "power", #selector(toggleLaunchAtLogin), to: menu)
         updateStartup()
         menu.addItem(.separator())
@@ -120,6 +129,25 @@ final class AgentMenu: NSObject, NSApplicationDelegate {
             start()
         } else {
             DispatchQueue.main.async { self.connectAccount() }
+        }
+    }
+
+    @objc private func windowTitlePermission() {
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        if !AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary),
+           let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(settings)
+        }
+        refreshTitlePermission()
+    }
+
+    private func refreshTitlePermission() {
+        let granted = AXIsProcessTrusted()
+        let newlyGranted = granted && !titlePermissionGranted
+        titlePermissionGranted = granted
+        titlePermissionItem.title = granted ? "Window Titles: Accessibility Allowed" : "Window Titles: Allow Accessibility…"
+        if newlyGranted, agent != nil, afterStop == nil, !loggingOut {
+            stop { [weak self] in self?.start() }
         }
     }
 
@@ -262,6 +290,13 @@ final class AgentMenu: NSObject, NSApplicationDelegate {
         guard agent == nil else { return }
         let child = Process()
         child.executableURL = recorder
+        let log = home.appendingPathComponent("recording.log")
+        if (try? Data().write(to: log, options: .atomic)) != nil,
+           let output = try? FileHandle(forWritingTo: log) {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: log.path)
+            child.standardOutput = output
+            child.standardError = output
+        }
         child.terminationHandler = { [weak self] process in
             DispatchQueue.main.async {
                 guard let self = self, self.agent === process else { return }
@@ -357,6 +392,31 @@ final class AgentMenu: NSObject, NSApplicationDelegate {
         guard !loggingOut else { return }
         stop { NSApp.terminate(nil) }
     }
+}
+
+private func renderAppIcon(bundleIdentifier: String) -> String? {
+    let workspace = NSWorkspace.shared
+    let icon = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first?.icon
+        ?? workspace.urlForApplication(withBundleIdentifier: bundleIdentifier).map { workspace.icon(forFile: $0.path) }
+    guard let icon,
+          let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 48, pixelsHigh: 48,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = context
+    let bounds = NSRect(x: 0, y: 0, width: 48, height: 48)
+    context.cgContext.clear(bounds)
+    icon.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1)
+    guard let data = bitmap.representation(using: .png, properties: [:]), data.count <= 16384 else { return nil }
+    return data.base64EncodedString()
+}
+
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--app-icon" {
+    guard let png = renderAppIcon(bundleIdentifier: CommandLine.arguments[2]) else { exit(1) }
+    print(png)
+    exit(0)
 }
 
 let app = NSApplication.shared

@@ -44,12 +44,13 @@ describe('Today history', () => {
         endedAt: '2026-12-04T08:20:00Z', date: '2026-12-04', checkedIn: true, counted: true },
     }, [
       activity('app', '2026-12-04T08:45:00Z'),
-      { ...activity('website', '2026-12-04T08:30:00Z'), targetType: 'DOMAIN', target: 'www.wikipedia.org' },
+      { ...activity('website', '2026-12-04T08:30:00Z'), targetType: 'DOMAIN', target: 'www.wikipedia.org', pageTitle: 'Example article' },
     ], manual);
 
     expect(rows.map(row => row.id)).toEqual(['task:task', 'focus:focus', 'activity:phone:app', 'activity:phone:website', 'habit:habit', 'habit:older', 'manual:manual']);
     expect(rows.find(row => row.id === 'habit:habit')?.title).toBe('Walk');
-    expect(rows.find(row => row.id === 'activity:phone:website')?.image).toBe('https://www.wikipedia.org/favicon.ico');
+    expect(rows.find(row => row.id === 'activity:phone:website')?.image).toBe('/api/activity/site-icons/www.wikipedia.org');
+    expect(rows.find(row => row.id === 'activity:phone:website')).toMatchObject({title:'Example article',detail:'www.wikipedia.org'});
     expect(rows.at(-1)?.seconds).toBe(600);
   });
 

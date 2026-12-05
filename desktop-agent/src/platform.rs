@@ -4,6 +4,12 @@ pub struct App {
     pub name: Option<String>,
     #[cfg(target_os = "macos")]
     pub browser: Option<crate::browser::Browser>,
+    #[cfg(target_os = "macos")]
+    pub bundle_id: Option<String>,
+    #[cfg(target_os = "macos")]
+    pub pid: i32,
+    #[cfg(any(target_os = "macos", test))]
+    pub window_title: Option<String>,
 }
 
 impl App {
@@ -13,6 +19,12 @@ impl App {
             name: None,
             #[cfg(target_os = "macos")]
             browser: None,
+            #[cfg(target_os = "macos")]
+            bundle_id: None,
+            #[cfg(target_os = "macos")]
+            pid: 0,
+            #[cfg(any(target_os = "macos", test))]
+            window_title: None,
         }
     }
 }
@@ -24,9 +36,33 @@ pub enum Observation {
     Site {
         app: App,
         domain: String,
+        title: Option<String>,
     },
     Idle,
     Unavailable(&'static str),
+}
+
+pub fn wait_for_next_sample() {
+    use std::time::{Duration, Instant};
+
+    let interval = Duration::from_secs(1);
+    let started = Instant::now();
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::c_void;
+        #[link(name = "CoreFoundation", kind = "framework")]
+        unsafe extern "C" {
+            static kCFRunLoopDefaultMode: *const c_void;
+            fn CFRunLoopRunInMode(
+                mode: *const c_void,
+                seconds: f64,
+                return_after_source: bool,
+            ) -> i32;
+        }
+        // Let AppKit deliver foreground changes on the recorder's main thread.
+        unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, interval.as_secs_f64(), false) };
+    }
+    std::thread::sleep(interval.saturating_sub(started.elapsed()));
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -117,9 +153,9 @@ pub fn sample() -> Observation {
         let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         let id = app.bundleIdentifier()?.to_string();
         let name = app.localizedName().map(|name| name.to_string());
-        Some((id, name))
+        Some((id, name, app.processIdentifier()))
     });
-    let Some((id, name)) = foreground else {
+    let Some((id, name, pid)) = foreground else {
         return Observation::Unavailable("no foreground application bundle");
     };
     if id == "com.apple.loginwindow" || id == "com.apple.ScreenSaver.Engine" {
@@ -128,10 +164,103 @@ pub fn sample() -> Observation {
     match target("macos.bundle", &id, name.as_deref()) {
         Observation::App(mut app) => {
             app.browser = crate::browser::Browser::from_bundle(&id);
+            app.bundle_id = Some(id);
+            app.pid = pid;
             Observation::App(app)
         }
         unavailable => unavailable,
     }
+}
+
+#[cfg(target_os = "macos")]
+pub fn window_title(pid: i32) -> Option<String> {
+    use std::ffi::{CStr, c_char, c_void};
+    use std::ptr::null;
+
+    type CFRef = *const c_void;
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXIsProcessTrusted() -> bool;
+        fn AXUIElementCreateApplication(pid: i32) -> CFRef;
+        fn AXUIElementSetMessagingTimeout(element: CFRef, timeout: f32) -> i32;
+        fn AXUIElementCopyAttributeValue(element: CFRef, key: CFRef, value: *mut CFRef) -> i32;
+        fn AXUIElementGetTypeID() -> usize;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringCreateWithCString(
+            allocator: CFRef,
+            value: *const c_char,
+            encoding: u32,
+        ) -> CFRef;
+        fn CFStringGetLength(value: CFRef) -> isize;
+        fn CFStringGetCString(
+            value: CFRef,
+            out: *mut c_char,
+            capacity: isize,
+            encoding: u32,
+        ) -> bool;
+        fn CFStringGetTypeID() -> usize;
+        fn CFGetTypeID(value: CFRef) -> usize;
+        fn CFRelease(value: CFRef);
+    }
+
+    struct Owned(CFRef);
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            unsafe { CFRelease(self.0) };
+        }
+    }
+    const UTF8: u32 = 0x0800_0100;
+    fn attribute(element: &Owned, key: &CStr) -> Option<Owned> {
+        let key = unsafe { CFStringCreateWithCString(null(), key.as_ptr(), UTF8) };
+        if key.is_null() {
+            return None;
+        }
+        let key = Owned(key);
+        let mut value = null();
+        let status = unsafe { AXUIElementCopyAttributeValue(element.0, key.0, &mut value) };
+        (status == 0 && !value.is_null()).then(|| Owned(value))
+    }
+
+    if pid <= 0 || !unsafe { AXIsProcessTrusted() } {
+        return None;
+    }
+    let app = unsafe { AXUIElementCreateApplication(pid) };
+    if app.is_null() {
+        return None;
+    }
+    let app = Owned(app);
+    unsafe { AXUIElementSetMessagingTimeout(app.0, 0.1) };
+    let window = attribute(&app, c"AXFocusedWindow")?;
+    if unsafe { CFGetTypeID(window.0) != AXUIElementGetTypeID() } {
+        return None;
+    }
+    unsafe { AXUIElementSetMessagingTimeout(window.0, 0.1) };
+    let title = attribute(&window, c"AXTitle")?;
+    if unsafe { CFGetTypeID(title.0) != CFStringGetTypeID() } {
+        return None;
+    }
+    let length = unsafe { CFStringGetLength(title.0) };
+    if !(1..=4096).contains(&length) {
+        return None;
+    }
+    let mut buf = vec![0u8; length as usize * 3 + 1];
+    if !unsafe { CFStringGetCString(title.0, buf.as_mut_ptr().cast(), buf.len() as isize, UTF8) } {
+        return None;
+    }
+    let title: String = CStr::from_bytes_until_nul(&buf)
+        .ok()?
+        .to_str()
+        .ok()?
+        .split(|c: char| c.is_control() || c.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(160)
+        .collect();
+    (!title.is_empty()).then_some(title)
 }
 
 #[cfg(target_os = "windows")]

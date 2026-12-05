@@ -79,9 +79,15 @@ export function activityTargetDisplay(type: string, target: string, application?
     };
   }
   if (type === 'DOMAIN' || type === 'FEATURE') {
-    const image = favicon(host);
+    const address = favicon(host);
+    const image = address && type === 'DOMAIN'
+      ? '/api/activity/site-icons/' + encodeURIComponent(host)
+      : address;
     const initials = image ? host.replace(/^www\./, '').slice(0, 2).toUpperCase() : undefined;
-    return { label: target, icon: type === 'DOMAIN' ? 'language' : 'play_circle', image, initials };
+    return {
+      label: target, icon: type === 'DOMAIN' ? 'language' : 'play_circle', image, initials,
+      alternateImage: type === 'DOMAIN' ? address : undefined,
+    };
   }
   return { label: target, icon: 'lock_clock' };
 }

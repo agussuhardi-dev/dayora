@@ -33,6 +33,7 @@
 .bar-fill { height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--dayora-primary),color-mix(in srgb,var(--dayora-primary) 66%,white)); transform-origin:left; animation:fill .55s ease-out both; }
 .target-row,.timeline-row { display:flex; align-items:center; gap:9px; padding:10px 0; border-top:1px solid var(--feature-border); overflow-wrap:anywhere; }
 .target-row strong,.timeline-row>span:last-child { margin-inline-start:auto; white-space:nowrap; }
+.target-name { display:grid; gap:3px; min-width:0; }
 .timeline-row div { min-width:0; display:grid; gap:4px; flex:1; }.timeline-row div>span { font-size:.82rem; }
 .item-context { display:flex; flex-wrap:wrap; gap:4px 12px; }.timeline,.empty-card { margin-block:16px; }
 .empty-card { text-align:center; align-items:center; }.empty-card mat-icon { color:var(--dayora-primary); margin-bottom:8px; }

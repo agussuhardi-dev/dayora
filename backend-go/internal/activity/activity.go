@@ -1,7 +1,10 @@
 package activity
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"dev.agussuhardi.dayora/internal/identity"
 	"dev.agussuhardi.dayora/internal/postgres"
@@ -46,6 +50,7 @@ func (s Service) Routes(mux *http.ServeMux, auth *identity.Identity) {
 		"GET /api/activity/timeline":                           s.timeline,
 		"GET /api/activity/contexts":                           s.contexts,
 		"GET /api/activity/icons":                              s.icons,
+		"GET /api/activity/site-icons/{domain}":                s.siteIcon,
 		"GET /api/activity/devices/{id}/icons/missing":         s.missingIcons,
 		"PUT /api/activity/devices/{id}/icons":                 s.saveIcons,
 		"GET /api/activity/rules":                              s.rules,
@@ -79,6 +84,7 @@ type event struct {
 	Target      string      `json:"target"`
 	Application *string     `json:"application"`
 	AppName     *string     `json:"appName,omitempty"`
+	PageTitle   *string     `json:"pageTitle,omitempty"`
 	Category    string      `json:"category"`
 	StartedAt   time.Time   `json:"startedAt"`
 	EndedAt     *time.Time  `json:"endedAt"`
@@ -220,9 +226,23 @@ func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity
 				out.Ignored++
 				continue
 			}
-			tag, err := tx.Exec(ctx, `insert into activity_event(owner_id,device_id,id,kind,target_type,target,application,category,started_at,ended_at,app_name)
-				values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(owner_id,device_id,id) do nothing`,
-				a.Owner, id, e.ID, e.Kind, e.TargetType, e.Target, e.Application, e.Category, e.StartedAt, e.EndedAt, e.AppName)
+			if desktopAgent && e.Kind == "USAGE" {
+				duplicate, merged, err := compactAgentEvent(ctx, tx, a.Owner, id, e)
+				if err != nil {
+					return err
+				}
+				if duplicate {
+					out.Duplicates++
+					continue
+				}
+				if merged {
+					out.Stored++
+					continue
+				}
+			}
+			tag, err := tx.Exec(ctx, `insert into activity_event(owner_id,device_id,id,kind,target_type,target,application,category,started_at,ended_at,app_name,page_title)
+				values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) on conflict(owner_id,device_id,id) do nothing`,
+				a.Owner, id, e.ID, e.Kind, e.TargetType, e.Target, e.Application, e.Category, e.StartedAt, e.EndedAt, e.AppName, e.PageTitle)
 			if err != nil {
 				return err
 			}
@@ -246,6 +266,43 @@ func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity
 		return nil
 	})
 	reply(w, 200, out, err)
+}
+
+func compactAgentEvent(ctx context.Context, tx pgx.Tx, owner, device pgtype.UUID, e event) (duplicate, merged bool, err error) {
+	// The display name can change between client versions without changing the recorded interval.
+	identity := e
+	identity.AppName = nil
+	payload, err := json.Marshal(identity)
+	if err != nil {
+		return false, false, err
+	}
+	fingerprint := sha256.Sum256(payload)
+	tag, err := tx.Exec(ctx, `insert into activity_agent_receipt(owner_id,device_id,event_id,fingerprint)
+		values($1,$2,$3,$4) on conflict do nothing`, owner, device, e.ID, fingerprint[:])
+	if err != nil {
+		return false, false, err
+	}
+	if tag.RowsAffected() == 0 {
+		var existing []byte
+		err = tx.QueryRow(ctx, `select fingerprint from activity_agent_receipt
+			where owner_id=$1 and device_id=$2 and event_id=$3`, owner, device, e.ID).Scan(&existing)
+		if err == nil && !bytes.Equal(existing, fingerprint[:]) {
+			err = conflict
+		}
+		return err == nil, false, err
+	}
+	tag, err = tx.Exec(ctx, `update activity_event e set ended_at=$9,app_name=coalesce($10,app_name)
+		where e.owner_id=$1 and e.device_id=$2 and e.id=(
+			select p.id from activity_event p join activity_agent_receipt r
+			  on r.owner_id=p.owner_id and r.device_id=p.device_id and r.event_id=p.id
+			where p.owner_id=$1 and p.device_id=$2 and p.kind='USAGE' and p.ended_at=$8
+			  and p.target_type=$4 and p.target=$5 and p.application is not distinct from $6::text
+			  and p.category=$7 and p.page_title is not distinct from $11::text and $9::timestamptz<=p.started_at+interval '24 hours'
+			  and not exists (select 1 from activity_event existing where existing.owner_id=$1
+			    and existing.device_id=$2 and existing.id=$3)
+			order by p.started_at desc,p.id limit 1
+		)`, owner, device, e.ID, e.TargetType, e.Target, e.Application, e.Category, e.StartedAt, e.EndedAt, e.AppName, e.PageTitle)
+	return false, err == nil && tag.RowsAffected() > 0, err
 }
 
 func normalize(e *event, latest time.Time) error {
@@ -282,6 +339,19 @@ func normalize(e *event, latest time.Time) error {
 			return invalid
 		}
 		e.AppName = &name
+	}
+	if e.PageTitle != nil {
+		raw := *e.PageTitle
+		e.PageTitle = nil
+		if e.Kind == "USAGE" && (e.TargetType == "DOMAIN" || e.TargetType == "APP") {
+			title := []rune(strings.Join(strings.FieldsFunc(raw, func(r rune) bool {
+				return unicode.IsSpace(r) || unicode.IsControl(r)
+			}), " "))
+			if len(title) != 0 {
+				normalized := string(title[:min(len(title), 160)])
+				e.PageTitle = &normalized
+			}
+		}
 	}
 	if e.Category == "" {
 		e.Category = "OTHER"
@@ -392,16 +462,28 @@ func (s Service) purge(w http.ResponseWriter, r *http.Request, a identity.Sessio
 		if _, err := tx.Exec(ctx, `insert into activity_purge(owner_id,device_id,span) values($1,$2,tstzrange($3,$4,'[)'))`, a.Owner, id, from, to); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `delete from activity_event where owner_id=$1 and ($2::uuid is null or device_id=$2) and span && tstzrange($3,$4,'[)')`, a.Owner, id, from, to)
+		err := tx.QueryRow(ctx, `with removed as (
+			delete from activity_event where owner_id=$1 and ($2::uuid is null or device_id=$2)
+			  and span && tstzrange($3,$4,'[)') returning *
+		), remaining as (
+			insert into activity_event(owner_id,device_id,id,kind,target_type,target,application,category,started_at,ended_at,app_name,page_title)
+			select e.owner_id,e.device_id,gen_random_uuid(),e.kind,e.target_type,e.target,e.application,e.category,
+			  lower(p.span),upper(p.span),e.app_name,e.page_title
+			from removed e join activity_agent_receipt r on r.owner_id=e.owner_id and r.device_id=e.device_id and r.event_id=e.id
+			cross join lateral unnest(tstzmultirange(e.span)-tstzmultirange(tstzrange($3,$4,'[)'))) p(span)
+		) select count(*) from removed`, a.Owner, id, from, to).Scan(&deleted)
 		if err != nil {
 			return err
 		}
-		deleted = tag.RowsAffected()
 		if deleted == 0 {
 			return nil
 		}
 		_, err = tx.Exec(ctx, `delete from activity_app_icon i where owner_id=$1 and not exists(
 			select 1 from activity_event e where e.owner_id=i.owner_id and `+appTarget+`=i.target)`, a.Owner)
+		if err == nil {
+			_, err = tx.Exec(ctx, `delete from activity_site_icon i where owner_id=$1 and not exists(
+				select 1 from activity_event e where e.owner_id=i.owner_id and e.target_type='DOMAIN' and e.target=i.domain and e.kind='USAGE')`, a.Owner)
+		}
 		return err
 	})
 	reply(w, 200, map[string]int64{"deleted": deleted}, err)

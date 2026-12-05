@@ -29,10 +29,11 @@ func (d *durations) scan() []any {
 }
 
 type bucket struct {
-	Type  string    `json:"type"`
-	Key   string    `json:"key"`
-	Label *string   `json:"label,omitempty"`
-	Time  durations `json:"time"`
+	Type      string    `json:"type"`
+	Key       string    `json:"key"`
+	Label     *string   `json:"label,omitempty"`
+	PageTitle *string   `json:"pageTitle,omitempty"`
+	Time      durations `json:"time"`
 }
 type item struct {
 	event
@@ -107,7 +108,7 @@ func (s Service) timeline(w http.ResponseWriter, r *http.Request, a identity.Ses
 		return
 	}
 	data, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (out item, err error) {
-		err = row.Scan(append([]any{&out.ID, &out.DeviceID, &out.Kind, &out.TargetType, &out.Target, &out.Application, &out.Category, &out.StartedAt, &out.EndedAt, &out.AppName}, out.Time.scan()...)...)
+		err = row.Scan(append([]any{&out.ID, &out.DeviceID, &out.Kind, &out.TargetType, &out.Target, &out.Application, &out.Category, &out.StartedAt, &out.EndedAt, &out.AppName, &out.PageTitle}, out.Time.scan()...)...)
 		return
 	})
 	var next *string
@@ -164,7 +165,7 @@ func (s Service) report(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		return
 	}
 	buckets, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (b bucket, err error) {
-		err = row.Scan(append([]any{&b.Type, &b.Key, &b.Label}, b.Time.scan()...)...)
+		err = row.Scan(append([]any{&b.Type, &b.Key, &b.Label, &b.PageTitle}, b.Time.scan()...)...)
 		return
 	})
 	if err != nil {

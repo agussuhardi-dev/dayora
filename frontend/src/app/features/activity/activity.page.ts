@@ -58,6 +58,8 @@ export class ActivityPage {
   readonly loading=signal(false);
   readonly loadingMore=signal(false);
   readonly reportError=signal('');
+  readonly timelineError=signal('');
+  private timelineExpanded=false;
   readonly devicesError=signal('');
   readonly filtersOpen=signal(false);
   readonly showIdle=signal(false);
@@ -273,10 +275,19 @@ export class ActivityPage {
     if(!query || !report || this.loading() || !this.overviewOpen() || document.hidden)return;
     const {deviceId,category}=query;
     try{
-      const next=await firstValueFrom(this.api.report({
-        from:report.from,to:report.to,...(deviceId?{deviceId}:{}),...(category?{category}:{})
-      },report.timezone,true).pipe(takeUntilDestroyed(this.destroy)));
-      if(generation===this.generation)this.report.set(next);
+      const result=await firstValueFrom(forkJoin({
+        report:this.api.report({
+          from:report.from,to:report.to,...(deviceId?{deviceId}:{}),...(category?{category}:{})
+        },report.timezone,true).pipe(catchError(()=>of(null))),
+        timeline:this.timelineExpanded || this.loadingMore()
+          ? of(null) : this.api.timeline(query).pipe(catchError(()=>of(null))),
+      }).pipe(takeUntilDestroyed(this.destroy)));
+      if(generation!==this.generation)return;
+      if(result.report)this.report.set(result.report);
+      if(result.timeline && !this.timelineExpanded && !this.loadingMore()){
+        this.timelineItems.set(result.timeline.items);this.next.set(result.timeline.nextCursor);
+        this.timelineError.set('');
+      }
     }catch{ /* Keep the last report and retry on the next interval. */ }
   }
 
@@ -308,16 +319,18 @@ export class ActivityPage {
     const end=new Date(to.getFullYear(),to.getMonth(),to.getDate()+1);
     const timelineQuery={...query,from:start.toISOString(),to:end.toISOString(),respectPrivacy:true};
     const generation=++this.generation;
-    this.loading.set(true);this.loadingMore.set(false);this.reportError.set('');
+    this.loading.set(true);this.loadingMore.set(false);this.reportError.set('');this.timelineError.set('');
+    this.timelineExpanded=false;
     try{
       const result=await firstValueFrom(forkJoin({
         report:this.api.report({...query,from:this.dateKey(from),to:this.dateKey(to)},this.timezone,true),
-        timeline:this.api.timeline(timelineQuery)
+        timeline:this.api.timeline(timelineQuery).pipe(catchError(()=>of(null)))
       }).pipe(takeUntilDestroyed(this.destroy)));
       if(generation!==this.generation)return;
       this.currentQuery=timelineQuery;
       this.appliedFilters.set(query);
-      this.report.set(result.report);this.timelineItems.set(result.timeline.items);this.next.set(result.timeline.nextCursor);
+      this.report.set(result.report);this.timelineItems.set(result.timeline?.items ?? []);this.next.set(result.timeline?.nextCursor ?? null);
+      if(!result.timeline)this.timelineError.set('Could not load the device timeline. Refresh Activity to retry.');
     }catch{
       if(generation===this.generation){
         this.currentQuery=undefined;this.report.set(null);this.timelineItems.set([]);this.next.set(null);
@@ -332,7 +345,10 @@ export class ActivityPage {
     this.loadingMore.set(true);this.reportError.set('');
     try{
       const result=await firstValueFrom(this.api.timeline(query,after).pipe(takeUntilDestroyed(this.destroy)));
-      if(generation===this.generation){this.timelineItems.update(items=>[...items,...result.items]);this.next.set(result.nextCursor);}
+      if(generation===this.generation){
+        this.timelineExpanded=true;
+        this.timelineItems.update(items=>[...items,...result.items]);this.next.set(result.nextCursor);
+      }
     }catch{if(generation===this.generation)this.reportError.set('Could not load the next page. Try again.');}
     finally{if(generation===this.generation)this.loadingMore.set(false);}
   }

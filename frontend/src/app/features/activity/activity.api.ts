@@ -9,14 +9,14 @@ export interface DesktopAgent { id: string; name: string; platform: DesktopPlatf
 export interface AgentCredential { deviceId: string; token: string }
 export interface ActivityDevice { id:string; name:string; platform:string; syncEnabled:boolean; lastRecordedAt?:string|null }
 export interface ActivityTime { totalMillis:number; focusMillis:number; habitMillis:number; outsideTimerMillis:number; blockedAttempts:number }
-export interface ActivityBucket { type:string; key:string; label?:string; time:ActivityTime }
+export interface ActivityBucket { type:string; key:string; label?:string; pageTitle?:string; time:ActivityTime }
 export interface ActivityReport {
   from:string; to:string; timezone:string; total:ActivityTime;
   devices:ActivityBucket[]; targets:ActivityBucket[]; categories:ActivityBucket[]; days:ActivityBucket[]; states:ActivityBucket[];
 }
 export interface ActivityItem {
   id:string; deviceId:string; kind:'USAGE'|'BLOCKED'|'STATE'; targetType:TargetType|'DEVICE';
-  target:string; application:string|null; appName?:string; category:ActivityCategory;
+  target:string; application:string|null; appName?:string; pageTitle?:string; category:ActivityCategory;
   startedAt:string; endedAt:string|null; time:ActivityTime;
 }
 export interface ActivityTimeline { items:ActivityItem[]; nextCursor:string|null }
@@ -25,7 +25,7 @@ export interface ActivityCoverage {
   unknownMillis:number; remainingMillis:number; gaps:{from:string;to:string}[];
   startsAt?:string; endsAt?:string; elapsedUntil?:string; details?:ActivityDayInterval[];
 }
-export interface ActivityDayInterval {kind:string;key:string;label:string;device:string|null;from:string;to:string}
+export interface ActivityDayInterval {kind:string;key:string;label:string;device:string|null;from:string;to:string;mode?:'NORMAL'|'POMODORO'|null;pageTitle?:string|null}
 export interface ActivityAppIcon { target: string; png: string }
 export interface ActivityTimerContext {
   context:'FOCUS'|'HABIT'; id:string; workspaceId:string|null; from:string; to:string;

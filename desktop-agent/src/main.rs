@@ -39,6 +39,8 @@ fn queue(path: &Path) -> Result<Connection> {
         "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS destination (slot INTEGER PRIMARY KEY CHECK (slot = 1), value TEXT NOT NULL);",
     )?;
+    #[cfg(target_os = "macos")]
+    db.execute_batch("CREATE TABLE IF NOT EXISTS app_icons (target TEXT PRIMARY KEY, png TEXT NOT NULL, synced_at INTEGER)")?;
     Ok(db)
 }
 
@@ -90,6 +92,92 @@ fn enqueue(db: &Connection, event: recorder::Event) -> Result<()> {
         "INSERT INTO events VALUES (?1, ?2)",
         params![event.id.to_string(), serde_json::to_string(&event)?],
     )?;
+    #[cfg(target_os = "macos")]
+    if let Some((target, bundle)) = event.icon_identity() {
+        if let Err(error) = cache_app_icon(db, target, bundle) {
+            eprintln!("Could not queue an app icon: {error}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn cache_app_icon(db: &Connection, target: &str, bundle: &str) -> Result<()> {
+    db.execute(
+        "UPDATE app_icons SET synced_at=NULL WHERE target=?1 AND synced_at < unixepoch()-86400",
+        [target],
+    )?;
+    let cached: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM app_icons WHERE target=?1)",
+        [target],
+        |row| row.get(0),
+    )?;
+    if cached {
+        return Ok(());
+    }
+    let current = env::current_exe()?;
+    let Some(contents) = current.parent().and_then(Path::parent) else {
+        return Ok(());
+    };
+    let helper = contents.join("MacOS/DayoraAgent");
+    if !helper.is_file() {
+        return Ok(());
+    }
+    let output = std::process::Command::new(helper)
+        .args(["--app-icon", bundle])
+        .output()?;
+    if output.status.success() && output.stdout.len() <= 22_000 {
+        let png = std::str::from_utf8(&output.stdout)?.trim();
+        if !png.is_empty() {
+            db.execute(
+                "INSERT OR IGNORE INTO app_icons(target,png) VALUES (?1,?2)",
+                params![target, png],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn pending_app_icons(db: &Connection) -> Result<Vec<(String, String)>> {
+    let mut statement = db.prepare(
+        "SELECT target,png FROM app_icons WHERE synced_at IS NULL ORDER BY rowid LIMIT 20",
+    )?;
+    let pending = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(pending)
+}
+
+#[cfg(target_os = "macos")]
+fn upload_app_icons(
+    db: &Connection,
+    client: &Client,
+    endpoint: &Url,
+    token: &str,
+    pending: Vec<(String, String)>,
+) -> Result<()> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let icons: Vec<_> = pending
+        .iter()
+        .map(|(target, png)| serde_json::json!({ "target":target, "png":png }))
+        .collect();
+    client
+        .put(endpoint.join("icons")?)
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "icons": icons }))
+        .send()?
+        .error_for_status()?;
+    for (target, _) in pending {
+        db.execute(
+            "UPDATE app_icons SET synced_at=unixepoch() WHERE target=?1",
+            [target],
+        )?;
+    }
     Ok(())
 }
 
@@ -153,8 +241,18 @@ fn record(path: &Path, credentials: Option<(Url, String)>) -> Result<()> {
                             eprintln!("Could not cache recording exclusions: {error}");
                         }
                     }
-                    if let Err(error) = upload(&mut db, &endpoint, &token) {
-                        eprintln!("Sync pending: {error}");
+                    #[cfg(target_os = "macos")]
+                    let pending_icons = pending_app_icons(&db);
+                    match upload(&mut db, &endpoint, &token) {
+                        Err(error) => eprintln!("Sync pending: {error}"),
+                        Ok(()) => {
+                            #[cfg(target_os = "macos")]
+                            if let Err(error) = pending_icons.and_then(|icons| {
+                                upload_app_icons(&db, &client, &endpoint, &token, icons)
+                            }) {
+                                eprintln!("App icon sync pending: {error}");
+                            }
+                        }
                     }
                 }
                 for _ in 0..30 {
@@ -185,6 +283,7 @@ fn capture(
 ) -> Result<()> {
     let mut recorder = recorder::Recorder::default();
     let mut previous = None;
+    let mut previous_state = None;
     #[cfg(target_os = "macos")]
     let mut browser = browser::Sampler::default();
     while running.load(Ordering::Relaxed) {
@@ -197,7 +296,7 @@ fn capture(
         }
         let tick = Instant::now();
         let now = Utc::now();
-        let event = {
+        let (event, state) = {
             let rules = policy.read().unwrap();
             let excluded = matches!(&observation, platform::Observation::App(app)
                 if rules.as_ref().is_some_and(|rules| rules.apps.contains(&app.target)));
@@ -209,8 +308,14 @@ fn capture(
                     _ => None,
                 };
                 match (observation, browser.sample(active_browser, tick)) {
-                    (platform::Observation::App(app), Some(domain)) => {
-                        platform::Observation::Site { app, domain }
+                    (platform::Observation::App(app), Some((domain, title))) => {
+                        platform::Observation::Site { app, domain, title }
+                    }
+                    (platform::Observation::App(mut app), _)
+                        if !excluded && rules.is_some() && app.browser.is_none() =>
+                    {
+                        app.window_title = platform::window_title(app.pid);
+                        platform::Observation::App(app)
                     }
                     (observation, _) => observation,
                 }
@@ -219,16 +324,30 @@ fn capture(
             let excluded = excluded
                 || matches!((&observation, rules.as_ref()),
                 (platform::Observation::Site { domain, .. }, Some(rules)) if rules.domains.contains(domain));
-            if excluded {
-                recorder.sample(platform::Observation::Idle, now, tick)
+            let state = if excluded {
+                "foreground activity excluded by Privacy"
             } else {
-                recorder.sample(observation, now, tick)
-            }
+                match observation {
+                    platform::Observation::Idle => "waiting for an active screen",
+                    platform::Observation::Unavailable(_) => "waiting for a foreground application",
+                    _ => "recording foreground activity",
+                }
+            };
+            let recorded = if excluded {
+                platform::Observation::Idle
+            } else {
+                observation
+            };
+            (recorder.sample(recorded, now, tick), state)
         };
+        if previous_state != Some(state) {
+            println!("Recorder: {state}");
+            previous_state = Some(state);
+        }
         if let Some(event) = event {
             enqueue(db, event)?;
         }
-        thread::sleep(Duration::from_secs(1));
+        platform::wait_for_next_sample();
     }
     if let Some(event) = recorder.finish() {
         enqueue(db, event)?;

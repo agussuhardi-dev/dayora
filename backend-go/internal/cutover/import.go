@@ -95,7 +95,7 @@ func name(table string) string { return pgx.Identifier{"public", table}.Sanitize
 
 func copyTable(ctx context.Context, src, dst pgx.Tx, table string) error {
 	rows, err := dst.Query(ctx, `select column_name from information_schema.columns where table_schema='public' and table_name=$1
-		and is_generated='NEVER' and not (table_name='activity_event' and column_name='app_name')
+		and is_generated='NEVER' and not (table_name='activity_event' and column_name in ('app_name','page_title'))
 		order by ordinal_position`, table)
 	if err != nil {
 		return err

@@ -20,6 +20,7 @@ func (s Service) agentRoutes(mux *http.ServeMux, auth *identity.Identity) {
 	mux.HandleFunc("POST /api/activity/agents", auth.Require(s.createAgent))
 	mux.HandleFunc("DELETE /api/activity/agents/{id}", auth.Require(s.revokeAgent))
 	mux.HandleFunc("POST /api/activity/agents/{id}/events", s.agentAuth(s.ingestAgent))
+	mux.HandleFunc("PUT /api/activity/agents/{id}/icons", s.agentAuth(s.saveAgentIcons))
 	mux.HandleFunc("GET /api/activity/agents/{id}/exclusions", s.agentAuth(s.exclusions))
 	mux.HandleFunc("DELETE /api/activity/agents/{id}/connection", s.agentAuth(s.revokeAgent))
 	mux.HandleFunc("GET /api/activity/agents/{id}/connection", s.agentAuth(func(w http.ResponseWriter, _ *http.Request, _ identity.Session) {

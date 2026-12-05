@@ -46,9 +46,9 @@ func (s Service) icons(w http.ResponseWriter, r *http.Request, a identity.Sessio
 	reply(w, 200, items, err)
 }
 
-func requireIconDevice(ctx context.Context, db queryer, owner, id pgtype.UUID) error {
+func requireIconDevice(ctx context.Context, db queryer, owner, id pgtype.UUID, platform string) error {
 	d, err := findDevice(ctx, db, owner, id)
-	if err == nil && (!d.SyncEnabled || d.Platform != "ANDROID") {
+	if err == nil && (!d.SyncEnabled || d.Platform != platform) {
 		return conflict
 	}
 	return err
@@ -68,7 +68,7 @@ func (s Service) missingIcons(w http.ResponseWriter, r *http.Request, a identity
 		}
 	}
 	ctx := r.Context()
-	if err := requireIconDevice(ctx, s.DB, a.Owner, id); err != nil {
+	if err := requireIconDevice(ctx, s.DB, a.Owner, id, "ANDROID"); err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
@@ -83,6 +83,14 @@ func (s Service) missingIcons(w http.ResponseWriter, r *http.Request, a identity
 	reply(w, 200, items, err)
 }
 func (s Service) saveIcons(w http.ResponseWriter, r *http.Request, a identity.Session) {
+	s.saveDeviceIcons(w, r, a, "ANDROID")
+}
+
+func (s Service) saveAgentIcons(w http.ResponseWriter, r *http.Request, a identity.Session) {
+	s.saveDeviceIcons(w, r, a, "MACOS")
+}
+
+func (s Service) saveDeviceIcons(w http.ResponseWriter, r *http.Request, a identity.Session, platform string) {
 	id, err := pathID(r)
 	var in struct{ Icons []icon }
 	if err != nil || web.Decode(w, r, &in, 1<<20) != nil || len(in.Icons) < 1 || len(in.Icons) > 40 {
@@ -91,7 +99,7 @@ func (s Service) saveIcons(w http.ResponseWriter, r *http.Request, a identity.Se
 	}
 	ctx := r.Context()
 	err = s.lock(ctx, a.Owner, func(tx pgx.Tx) error {
-		if err := requireIconDevice(ctx, tx, a.Owner, id); err != nil {
+		if err := requireIconDevice(ctx, tx, a.Owner, id, platform); err != nil {
 			return err
 		}
 		for _, i := range in.Icons {

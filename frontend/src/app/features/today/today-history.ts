@@ -89,10 +89,13 @@ export function todayHistoryRows(
     const seconds = Math.floor(item.time.totalMillis / 1000);
     const key = activityAppIconTarget(item.targetType, item.target);
     const display = state ? undefined : activityTargetDisplay(item.targetType, item.target, item.application, key ? appIcons.get(key) : undefined);
+    const appName = item.targetType === 'APP' ? item.appName : undefined;
     rows.push({ id: `activity:${item.deviceId}:${item.id}`, kind: 'Activity',
       icon: blocked ? 'block' : display?.icon ?? 'lock', image: display?.image,
-      title: state ? (item.target === 'locked' ? 'Device locked' : item.target === 'idle' ? 'Device idle' : 'Tracking paused') : item.target,
-      detail: blocked ? 'Blocked attempt' : state ? 'Device state' : item.targetType === 'DOMAIN' ? 'Website use' : 'App use',
+      title: state ? (item.target === 'locked' ? 'Device locked' : item.target === 'idle' ? 'Device idle' : 'Tracking paused')
+        : item.pageTitle || appName || display?.label || item.target,
+      detail: blocked ? 'Blocked attempt' : state ? 'Device state'
+        : item.targetType === 'DOMAIN' ? (item.pageTitle ? item.target : 'Website use') : (item.pageTitle && appName) || 'App use',
       at, seconds: !blocked && !state ? seconds : undefined });
   }
   for (const entry of manual) {

@@ -53,7 +53,7 @@
             </mat-option>
           }
         </mat-select>
-        <mat-hint>Hide apps from the rankings and timeline in this browser.</mat-hint>
+        <mat-hint>Hide apps from rankings and the device timeline in this browser.</mat-hint>
       </mat-form-field>
       <div><mat-checkbox [checked]="showIdle()" (change)="showIdle.set($event.checked)">Show idle status in timeline</mat-checkbox></div>
       }
@@ -61,11 +61,11 @@
       @if(reportError()){<p class="activity-alert" role="alert">{{reportError()}}</p>}
       @if(loading()){<mat-progress-bar mode="indeterminate" aria-label="Loading Activity"/>}
       @else if(report();as result){
-        <app-activity-coverage [date]="result.to" [timezone]="result.timezone" />
+        <app-activity-coverage [date]="result.to" [timezone]="result.timezone" [detailed]="true" />
         <div class="metric-grid">
           <mat-card class="metric" appearance="outlined"><mat-icon>timelapse</mat-icon><span>Screen time</span><strong>{{format(result.total.totalMillis)}}</strong></mat-card>
-          <mat-card class="metric" appearance="outlined"><mat-icon>center_focus_strong</mat-icon><span>During Focus</span><strong>{{format(result.total.focusMillis)}}</strong></mat-card>
-          <mat-card class="metric" appearance="outlined"><mat-icon>repeat</mat-icon><span>During Habit</span><strong>{{format(result.total.habitMillis)}}</strong></mat-card>
+          <mat-card class="metric" appearance="outlined"><mat-icon>center_focus_strong</mat-icon><span>Screen time during Focus</span><strong>{{format(result.total.focusMillis)}}</strong></mat-card>
+          <mat-card class="metric" appearance="outlined"><mat-icon>repeat</mat-icon><span>Screen time during Habit</span><strong>{{format(result.total.habitMillis)}}</strong></mat-card>
           <mat-card class="metric" appearance="outlined"><mat-icon>schedule</mat-icon><span>Outside timers</span><strong>{{format(result.total.outsideTimerMillis)}}</strong></mat-card>
         </div>
         @if(hasHiddenActivity()){
@@ -73,7 +73,7 @@
         }
         @if(!result.total.totalMillis && !result.total.blockedAttempts && !timeline().length){
           <mat-card appearance="outlined" class="empty-card">
-            <mat-icon>monitoring</mat-icon><h2>No activity in this range</h2>
+            <mat-icon>monitoring</mat-icon><h2>No synced device usage in this range</h2>
             <p>Connect a desktop agent or enable Activity sync on Android to see device activity here.</p>
           </mat-card>
         }
@@ -107,7 +107,11 @@
               <div class="target-usage">
                 <div class="target-row">
                   <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage" [initials]="display.initials" [fallback]="display.icon" />
-                  <span [title]="target.key">{{display.label}}</span><strong>{{format(target.time.totalMillis)}}</strong>
+                  <div class="target-name">
+                    <span [title]="target.key">{{display.label}}</span>
+                    @if(target.pageTitle){<small class="muted">{{target.type === 'APP' ? 'Latest window' : 'Latest page'}}: {{target.pageTitle}}</small>}
+                  </div>
+                  <strong>{{format(target.time.totalMillis)}}</strong>
                 </div>
                 <div class="target-meter">
                   <div class="bar-track" aria-hidden="true"><div class="bar-fill" [style.width.%]="share(target.time.totalMillis)"></div></div>
@@ -141,13 +145,15 @@
           </mat-card>
         </div>
         <mat-card class="timeline" appearance="outlined">
-          <h2>Timeline</h2>
+          <h2>Device timeline</h2>
+          @if(timelineError()){<p class="activity-alert" role="alert">{{timelineError()}}</p>}
           @for(item of timeline();track item.deviceId+item.id){
             @let display = targetDisplay(item.targetType,item.target,item.application,item.targetType==='APP' ? item.appName : undefined);
             <article class="timeline-row">
               <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage" [initials]="item.kind==='BLOCKED' ? undefined : display.initials" [fallback]="item.kind==='BLOCKED'?'block':display.icon" />
               <div>
-                <strong [title]="item.target">{{display.label}}</strong>
+                <strong [title]="item.target">{{item.pageTitle || display.label}}</strong>
+                @if(item.pageTitle){<span>{{display.label}}</span>}
                 <span>
                   {{deviceName(item.deviceId)}} · {{item.startedAt | date:'MMM d, HH:mm'}}
                   @if(item.endedAt && item.kind==='USAGE'){ – {{item.endedAt | date:'HH:mm'}} }

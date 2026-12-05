@@ -16,8 +16,23 @@ pub struct Event {
     application: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     app_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page_title: Option<String>,
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    bundle_id: Option<String>,
     started_at: DateTime<Utc>,
     ended_at: DateTime<Utc>,
+}
+
+#[cfg(target_os = "macos")]
+impl Event {
+    pub fn icon_identity(&self) -> Option<(&str, &str)> {
+        Some((
+            self.application.as_deref().unwrap_or(&self.target),
+            self.bundle_id.as_deref()?,
+        ))
+    }
 }
 
 struct Span {
@@ -85,10 +100,18 @@ impl Span {
         if (self.confirmed - self.start).num_milliseconds() < 1 {
             return None;
         }
-        let (target_type, target, application, app_name) = match self.observation {
-            Observation::App(app) => ("APP", app.target, None, app.name),
+        let (target_type, target, application, app, page_title) = match self.observation {
+            Observation::App(app) => {
+                #[cfg(any(target_os = "macos", test))]
+                let title = app.window_title.clone();
+                #[cfg(not(any(target_os = "macos", test)))]
+                let title = None;
+                ("APP", app.target.clone(), None, app, title)
+            }
             #[cfg(any(target_os = "macos", test))]
-            Observation::Site { app, domain } => ("DOMAIN", domain, Some(app.target), app.name),
+            Observation::Site { app, domain, title } => {
+                ("DOMAIN", domain, Some(app.target.clone()), app, title)
+            }
             Observation::Idle | Observation::Unavailable(_) => return None,
         };
         Some(Event {
@@ -97,7 +120,10 @@ impl Span {
             target_type,
             target,
             application,
-            app_name,
+            app_name: app.name,
+            page_title,
+            #[cfg(target_os = "macos")]
+            bundle_id: app.bundle_id,
             started_at: self.start,
             ended_at: self.confirmed,
         })
@@ -110,6 +136,37 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn switching_preview_documents_keeps_the_app_identity() {
+        let mut recorder = Recorder::default();
+        let now = Utc::now();
+        let tick = Instant::now();
+        let mut app = crate::platform::App::new("macos.bundle.sha256.preview".into());
+        app.name = Some("Preview".into());
+        app.window_title = Some("First.pdf".into());
+        recorder.sample(Observation::App(app.clone()), now, tick);
+        app.window_title = Some("Second.pdf".into());
+        let next = Observation::App(app);
+        let first = recorder
+            .sample(
+                next.clone(),
+                now + chrono::Duration::seconds(1),
+                tick + Duration::from_secs(1),
+            )
+            .unwrap();
+        recorder.sample(
+            next,
+            now + chrono::Duration::seconds(2),
+            tick + Duration::from_secs(2),
+        );
+        let second = recorder.finish().unwrap();
+        assert_eq!(first.target, second.target);
+        assert_eq!(first.target_type, "APP");
+        assert_eq!(first.app_name.as_deref(), Some("Preview"));
+        assert_eq!(first.page_title.as_deref(), Some("First.pdf"));
+        assert_eq!(second.page_title.as_deref(), Some("Second.pdf"));
+    }
+
+    #[test]
     fn a_browser_switch_to_a_domain_records_a_distinct_interval() {
         let mut recorder = Recorder::default();
         let now = Utc::now();
@@ -120,6 +177,7 @@ mod tests {
         let site = Observation::Site {
             app,
             domain: "example.com".into(),
+            title: Some("Example article".into()),
         };
         let second = chrono::Duration::seconds(1);
         recorder.sample(browser.clone(), now, tick);
@@ -142,6 +200,7 @@ mod tests {
             Some("macos.bundle.id.com.google.chrome")
         );
         assert_eq!(site_event.app_name.as_deref(), Some("Google Chrome"));
+        assert_eq!(site_event.page_title.as_deref(), Some("Example article"));
     }
 
     #[test]

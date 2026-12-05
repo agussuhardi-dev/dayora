@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -194,7 +198,7 @@ func TestFreshDatabaseAndHTTP(t *testing.T) {
 		select gen_random_uuid(), id, owner_id, '2024-12-03T08:00:00Z', '2024-12-03T08:01:00Z'
 		from habit where owner_id=$1 and preset_key='SLEEP'`, account.ID)
 	var namedHabits struct {
-		Details []struct{ Kind, Key, Label string }
+		Details []struct{ Kind, Key, Label, Mode string }
 	}
 	decode(t, first.call("GET", "/api/activity/coverage?date=2024-12-03&timezone=UTC&detail=true", "", "", 200), &namedHabits)
 	var sleepID, sleepName string
@@ -218,7 +222,7 @@ func TestFreshDatabaseAndHTTP(t *testing.T) {
 		select owner_id,workspace_id,id,started_at,ended_at,ended_at from linked`, account.ID, sleepID)
 	decode(t, first.call("GET", "/api/activity/coverage?date=2024-12-03&timezone=UTC&detail=true", "", "", 200), &namedHabits)
 	if len(namedHabits.Details) != 5 || namedHabits.Details[3].Kind != "FOCUS" ||
-		namedHabits.Details[3].Label != "Focus · "+sleepName {
+		namedHabits.Details[3].Label != "Focus · "+sleepName || namedHabits.Details[3].Mode != "POMODORO" {
 		t.Fatalf("named focus coverage = %+v", namedHabits)
 	}
 
@@ -379,8 +383,39 @@ func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, event
 	if receipt := upload(device+"/events", 200); receipt.Duplicates != 1 {
 		t.Fatalf("desktop agent retry = %+v", receipt)
 	}
+	var iconPNG bytes.Buffer
+	if err := png.Encode(&iconPNG, image.NewRGBA(image.Rect(0, 0, 48, 48))); err != nil {
+		t.Fatal(err)
+	}
+	const appKey = "macos.bundle.id.com.dayora.test"
+	iconsJSON, err := json.Marshal(map[string]any{"icons": []map[string]any{{"target": appKey, "png": iconPNG.Bytes()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	iconRequest, err := http.NewRequestWithContext(t.Context(), "PUT", browser.url+device+"/icons", bytes.NewReader(iconsJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	iconRequest.Header.Set("Authorization", "Bearer "+credential.Token)
+	iconRequest.Header.Set("Content-Type", "application/json")
+	iconResult, err := http.DefaultClient.Do(iconRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iconResult.Body.Close()
+	if iconResult.StatusCode != 204 {
+		t.Fatalf("agent app icon upload returned %d", iconResult.StatusCode)
+	}
+	var icons []struct {
+		Target string
+		PNG    []byte
+	}
+	decode(t, browser.call("GET", "/api/activity/icons?targets="+appKey, "", "", 200), &icons)
+	if len(icons) != 1 || icons[0].Target != appKey || len(icons[0].PNG) == 0 {
+		t.Fatalf("stored agent app icons = %d", len(icons))
+	}
 	checkAgentRequest("GET", device+"/exclusions", http.StatusOK)
-	payload = `{"events":[{"id":"` + eventID + `","kind":"USAGE","targetType":"DOMAIN","target":"example.com","application":"macos.bundle.id.com.google.chrome","appName":"Google Chrome","startedAt":"2026-12-03T10:00:20Z","endedAt":"2026-12-03T10:01:20Z"}]}`
+	payload = `{"events":[{"id":"` + eventID + `","kind":"USAGE","targetType":"DOMAIN","target":"example.com","application":"macos.bundle.id.com.google.chrome","appName":"Google Chrome","pageTitle":"Example article","startedAt":"2026-12-03T10:00:20Z","endedAt":"2026-12-03T10:01:20Z"}]}`
 	upload(device+"/events", 409) // The existing app event has the same ID but different content.
 	var siteID string
 	if err := pool.QueryRow(t.Context(), "select gen_random_uuid()::text").Scan(&siteID); err != nil {
@@ -390,26 +425,33 @@ func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, event
 	if receipt := upload(device+"/events", 200); receipt.Stored != 1 {
 		t.Fatalf("desktop site upload = %+v", receipt)
 	}
+	execSQL(t, pool, t.Context(), `insert into activity_site_icon(owner_id,domain,media_type,image)
+		select owner_id,'example.com','image/png',decode('89504e470d0a1a0a','hex') from activity_device where id=$1`, credential.DeviceID)
+	if icon := browser.call("GET", "/api/activity/site-icons/example.com", "", "", 200); len(icon) != 8 {
+		t.Fatalf("cached favicon length = %d", len(icon))
+	}
+	browser.call("GET", "/api/activity/site-icons/no-record.example", "", "", 404)
 	var sites struct {
-		Items []struct{ Target, Application, AppName string }
+		Items []struct{ Target, Application, AppName, PageTitle string }
 	}
 	decode(t, browser.call("GET", "/api/activity/timeline?from=2026-12-03T09:00:00Z&to=2026-12-03T11:00:00Z", "", "", 200), &sites)
 	if len(sites.Items) != 2 || sites.Items[0].Target != "example.com" || sites.Items[0].AppName != "Google Chrome" ||
-		sites.Items[0].Application != "macos.bundle.id.com.google.chrome" {
+		sites.Items[0].Application != "macos.bundle.id.com.google.chrome" || sites.Items[0].PageTitle != "Example article" {
 		t.Fatalf("desktop site timeline = %+v", sites)
 	}
 	var coverage struct {
 		ScreenMillis int64
-		Details      []struct{ Kind, Key, Label, Device string }
+		Details      []struct{ Kind, Key, Label, Device, PageTitle string }
 	}
 	decode(t, browser.call("GET", "/api/activity/coverage?date=2026-12-03&timezone=UTC&detail=true", "", "", 200), &coverage)
 	if coverage.ScreenMillis != 80000 || len(coverage.Details) != 4 ||
 		coverage.Details[1].Label != "Example game" || coverage.Details[2].Key != "example.com" ||
-		coverage.Details[3].Kind != "UNKNOWN" {
+		coverage.Details[2].PageTitle != "Example article" || coverage.Details[3].Kind != "UNKNOWN" {
 		t.Fatalf("desktop coverage with overlapping usage = %+v", coverage)
 	}
 	browser.call("POST", "/api/activity/exclusions",
 		`{"targetType":"APP","target":"macos.bundle.id.com.google.chrome"}`, "application/json", 200)
+	browser.call("GET", "/api/activity/site-icons/example.com", "", "", 404)
 	checkTrendUsage := func(expected int64) {
 		t.Helper()
 		var daily []struct{ UsageMillis int64 }
@@ -478,6 +520,87 @@ func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, event
 		}) {
 			t.Fatalf("missing last recorded activity for %s: %+v", platform, sources)
 		}
+	}
+	window := "?from=2026-12-03T11:00:00Z&to=2026-12-03T12:00:00Z&deviceId=" + credential.DeviceID
+	sendChrome := func(start, end string) string {
+		var chunkID string
+		if err := pool.QueryRow(t.Context(), "select gen_random_uuid()::text").Scan(&chunkID); err != nil {
+			t.Fatal(err)
+		}
+		payload = `{"events":[{"id":"` + chunkID + `","kind":"USAGE","targetType":"APP","target":"macos.bundle.id.com.google.chrome","startedAt":"` + start + `","endedAt":"` + end + `"}]}`
+		if receipt := upload(device+"/events", 200); receipt.Stored != 1 {
+			t.Fatalf("desktop checkpoint = %+v", receipt)
+		}
+		return payload
+	}
+	firstChunk := sendChrome("2026-12-03T11:00:00Z", "2026-12-03T11:00:10Z")
+	secondChunk := sendChrome("2026-12-03T11:00:10Z", "2026-12-03T11:00:20Z")
+	sendChrome("2026-12-03T11:00:25Z", "2026-12-03T11:00:35Z")
+	for _, retry := range []string{firstChunk, secondChunk} {
+		payload = retry
+		if receipt := upload(device+"/events", 200); receipt.Duplicates != 1 {
+			t.Fatalf("desktop checkpoint retry = %+v", receipt)
+		}
+	}
+	var compacted struct {
+		Items []struct{ Time struct{ TotalMillis int64 } }
+	}
+	decode(t, browser.call("GET", "/api/activity/timeline"+window, "", "", 200), &compacted)
+	if len(compacted.Items) != 2 || compacted.Items[0].Time.TotalMillis != 10000 || compacted.Items[1].Time.TotalMillis != 20000 {
+		t.Fatalf("compacted Activity = %+v", compacted)
+	}
+	browser.call("DELETE", "/api/activity/history?from=2026-12-03T11:00:05Z&to=2026-12-03T11:00:15Z&deviceId="+credential.DeviceID, "", "", 200)
+	decode(t, browser.call("GET", "/api/activity/timeline"+window, "", "", 200), &compacted)
+	if len(compacted.Items) != 3 || compacted.Items[1].Time.TotalMillis != 5000 || compacted.Items[2].Time.TotalMillis != 5000 {
+		t.Fatalf("compacted Activity after partial purge = %+v", compacted)
+	}
+	for index, title := range []string{"Article one", "Article two"} {
+		var chunkID string
+		if err := pool.QueryRow(t.Context(), "select gen_random_uuid()::text").Scan(&chunkID); err != nil {
+			t.Fatal(err)
+		}
+		payload = fmt.Sprintf(`{"events":[{"id":"%s","kind":"USAGE","targetType":"DOMAIN",
+			"target":"example.com","application":"macos.bundle.id.com.google.chrome","pageTitle":"%s",
+			"startedAt":"2026-12-03T12:00:%d0Z","endedAt":"2026-12-03T12:00:%d0Z"}]}`, chunkID, title, index, index+1)
+		if receipt := upload(device+"/events", 200); receipt.Stored != 1 {
+			t.Fatalf("page title checkpoint = %+v", receipt)
+		}
+	}
+	decode(t, browser.call("GET", "/api/activity/timeline?from=2026-12-03T12:00:00Z&to=2026-12-03T12:30:00Z", "", "", 200), &sites)
+	if len(sites.Items) != 2 || sites.Items[0].PageTitle != "Article two" || sites.Items[1].PageTitle != "Article one" {
+		t.Fatalf("distinct titles in Activity = %+v", sites)
+	}
+	const preview = "macos.bundle.id.com.apple.preview"
+	for index, title := range []string{"First.pdf", "Second.pdf"} {
+		var chunkID string
+		if err := pool.QueryRow(t.Context(), "select gen_random_uuid()::text").Scan(&chunkID); err != nil {
+			t.Fatal(err)
+		}
+		payload = fmt.Sprintf(`{"events":[{"id":"%s","kind":"USAGE","targetType":"APP","target":"%s",
+			"appName":"Preview","pageTitle":"%s","startedAt":"2026-12-03T12:30:%d0Z","endedAt":"2026-12-03T12:30:%d0Z"}]}`,
+			chunkID, preview, title, index, index+1)
+		if receipt := upload(device+"/events", 200); receipt.Stored != 1 {
+			t.Fatalf("window title checkpoint = %+v", receipt)
+		}
+	}
+	decode(t, browser.call("GET", "/api/activity/timeline?from=2026-12-03T12:30:00Z&to=2026-12-03T13:00:00Z", "", "", 200), &sites)
+	if len(sites.Items) != 2 || sites.Items[0].AppName != "Preview" ||
+		sites.Items[0].PageTitle != "Second.pdf" || sites.Items[1].PageTitle != "First.pdf" {
+		t.Fatalf("distinct Preview titles in Activity = %+v", sites)
+	}
+	var latestReport struct {
+		Targets []struct{ Key, PageTitle string }
+	}
+	decode(t, browser.call("GET", "/api/activity/report?from=2026-12-03&to=2026-12-03&timezone=UTC", "", "", 200), &latestReport)
+	if !slices.ContainsFunc(latestReport.Targets, func(target struct{ Key, PageTitle string }) bool {
+		return target.Key == "example.com" && target.PageTitle == "Article two"
+	}) {
+		t.Fatalf("latest page title in Activity report = %+v", latestReport)
+	}
+	if !slices.ContainsFunc(latestReport.Targets, func(target struct{ Key, PageTitle string }) bool {
+		return target.Key == preview && target.PageTitle == "Second.pdf"
+	}) {
+		t.Fatalf("latest Preview title in Activity report = %+v", latestReport)
 	}
 	checkAgentRequest("DELETE", agents+"/"+eventID+"/connection", http.StatusUnauthorized)
 	checkAgentRequest("DELETE", device+"/connection", http.StatusNoContent)

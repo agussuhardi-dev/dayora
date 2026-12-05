@@ -2,7 +2,7 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatSelectHarness } from '@angular/material/select/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { LocalStore } from '../../local-store';
 import { ActivityApi, ActivityItem, ActivityReport, ActivityTime } from './activity.api';
 import { ActivityPage } from './activity.page';
@@ -11,14 +11,20 @@ import { ActivityTargetIcon, activityTargetDisplay } from './activity-target-ico
 describe('ActivityPage',()=>{
   const coverage={dayMillis:86400000,screenMillis:3600000,timerMillis:0,manualMillis:0,
     unknownMillis:3600000,remainingMillis:79200000,
-    gaps:[{from:'2026-12-03T01:00:00Z',to:'2026-12-03T02:00:00Z'}]};
+    gaps:[{from:'2026-12-03T01:00:00Z',to:'2026-12-03T02:00:00Z'}],
+    startsAt:'2026-12-03T00:00:00Z', endsAt:'2026-12-04T00:00:00Z', elapsedUntil:'2026-12-03T02:00:00Z',
+    details:[
+      {kind:'FOCUS',key:'task:report',label:'Focus · Write report',device:null,from:'2026-12-03T00:00:00Z',to:'2026-12-03T00:25:00Z',mode:'POMODORO'},
+      {kind:'HABIT',key:'reading',label:'Read',device:null,from:'2026-12-03T00:25:00Z',to:'2026-12-03T01:00:00Z'},
+      {kind:'FOCUS',key:'task:review',label:'Focus · Review notes',device:null,from:'2026-12-03T01:00:00Z',to:'2026-12-03T01:15:00Z',mode:'NORMAL'},
+    ]};
 
   it('renders account time and follows the timeline cursor',async()=>{
     const time:ActivityTime={totalMillis:80000,focusMillis:20000,habitMillis:30000,outsideTimerMillis:30000,blockedAttempts:1};
     const report:ActivityReport={from:'2026-12-02',to:'2026-12-03',timezone:'UTC',total:time,
       devices:[{type:'DEVICE',key:'phone',time}],targets:[
         {type:'APP',key:'com.sample.reader',time:{...time,totalMillis:20000}},
-        {type:'DOMAIN',key:'example.com',time},
+        {type:'DOMAIN',key:'example.com',pageTitle:'Example article',time},
         {type:'APP',key:'com.sample.blocked',time:{...time,totalMillis:0}},
       ],categories:[],
       days:[{type:'DAY',key:'2026-12-03',time}],states:[]};
@@ -42,8 +48,12 @@ describe('ActivityPage',()=>{
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('1m 20s');
-    expect(api.coverage).toHaveBeenCalledWith(report.to,report.timezone);
-    expect(fixture.nativeElement.textContent).toContain('Unaccounted intervals (1)');
+    expect(api.coverage).toHaveBeenCalledWith(report.to,report.timezone,true);
+    const dayTimeline=fixture.nativeElement.querySelector('.timeline-table');
+    expect(dayTimeline.textContent).toContain('Focus · Write report');
+    expect(dayTimeline.textContent).toContain('Pomodoro');
+    expect(dayTimeline.textContent).toContain('Count Up');
+    expect(dayTimeline.textContent).toContain('Read');
     const tabs = [...fixture.nativeElement.querySelectorAll('[role="tab"]')]
       .map(tab => (tab as HTMLElement).textContent?.trim());
     expect(tabs).toEqual(['Overview', 'Desktop agents', 'Privacy']);
@@ -53,7 +63,8 @@ describe('ActivityPage',()=>{
     expect(sources.textContent).toContain('No matching usage in this range');
     expect(sources.textContent).toContain('Sync to account is off');
     expect(fixture.componentInstance.topTargets().map(target=>target.key)).toEqual(['example.com','com.sample.reader']);
-    expect(fixture.nativeElement.querySelector('.target-row img[src="https://example.com/favicon.ico"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.target-row img[src="/api/activity/site-icons/example.com"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.target-usage').textContent).toContain('Latest page: Example article');
     expect(fixture.nativeElement.querySelector('.target-row img[src="data:image/png;base64,aWNvbg=="]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.timeline-row img[src="data:image/png;base64,aWNvbg=="]')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('80%');
@@ -63,6 +74,11 @@ describe('ActivityPage',()=>{
     expect(api.timeline).toHaveBeenLastCalledWith(expect.objectContaining({from:expect.any(String)}),'second');
     expect(fixture.nativeElement.textContent).toContain('com.sample.notes');
     expect(fixture.nativeElement.querySelector('.timeline-row:last-of-type .initials').textContent).toBe('NO');
+    api.timeline.mockReturnValueOnce(throwError(()=>new Error('Timeline unavailable')));
+    await fixture.componentInstance.load();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Could not load the device timeline');
+    expect(fixture.componentInstance.topTargets().map(target=>target.key)).toEqual(['example.com','com.sample.reader']);
   });
 
   it('hides desktop apps across timeline pages and saves changes per account',async()=>{
@@ -133,6 +149,8 @@ describe('Activity target icons', () => {
     expect(activityTargetDisplay('FEATURE', 'com.google.android.youtube/shorts').image)
       .toBe('icons/activity/com.google.android.youtube.webp');
     expect(activityTargetDisplay('DOMAIN', 'news.example.com', 'com.android.chrome').image)
+      .toBe('/api/activity/site-icons/news.example.com');
+    expect(activityTargetDisplay('DOMAIN', 'news.example.com').alternateImage)
       .toBe('https://news.example.com/favicon.ico');
     expect(activityTargetDisplay('FEATURE', 'youtube.com/shorts').image).toBe('https://youtube.com/favicon.ico');
     expect(activityTargetDisplay('APP', 'com.sample.reader').image).toBeUndefined();

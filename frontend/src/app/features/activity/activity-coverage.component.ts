@@ -50,9 +50,12 @@ const activityTypes: Record<string, {label:string; icon:string}> = {
             @for(row of visibleRows().slice(0, gapLimit()); track $index){
               @let type = activityTypes[row.kind];
               <tr [attr.data-kind]="row.kind"><td>{{time(row.from)}} – {{time(row.to)}}</td>
-                <td><div class="activity-label"><span>{{row.label}}</span>
+                <td><div class="activity-label"><span>{{row.pageTitle || row.label}}</span>
+                  @if(row.pageTitle){<small class="activity-domain">{{row.label}}</small>}
                   @if(type){
-                    <span class="kind-label"><mat-icon aria-hidden="true">{{type.icon}}</mat-icon>{{type.label}}</span>
+                    <span class="kind-label"><mat-icon aria-hidden="true">{{type.icon}}</mat-icon>
+                      {{row.mode==='POMODORO' ? 'Pomodoro' : row.mode==='NORMAL' ? 'Count Up' : type.label}}
+                    </span>
                   }
                 </div></td><td>{{row.device || '–'}}</td>
                 <td>{{duration(row.millis)}}</td><td>{{row.millis / (dayDetail.end-dayDetail.start) | percent:'1.0-2'}}</td></tr>
@@ -147,6 +150,7 @@ const activityTypes: Record<string, {label:string; icon:string}> = {
     tr[data-kind] td:first-child { border-inline-start:3px solid var(--kind-accent); }
     .activity-label { display:flex; align-items:center; flex-wrap:wrap; gap:5px 10px; min-width:11rem; }
     .activity-label > span:first-child { font-weight:600; overflow-wrap:anywhere; }
+    .activity-domain { color:var(--dayora-muted); overflow-wrap:anywhere; }
     .kind-label { display:inline-flex; align-items:center; gap:4px; padding:2px 6px; border:1px solid color-mix(in srgb,var(--kind-accent) 28%,transparent);
       border-radius:6px; color:var(--kind-accent); white-space:nowrap; font-size:.75rem; }
     .kind-label mat-icon, dt mat-icon { width:16px; height:16px; font-size:16px; color:var(--kind-accent); }
