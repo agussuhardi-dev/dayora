@@ -46,6 +46,50 @@ internal fun usageSpans(signals: List<UsageSignal>, from: Long, to: Long): List<
     update(to, emptySet())
 }.sortedBy { it.start }
 
+internal fun fillConfirmedForegroundGaps(
+    observed: List<UsageSpan>, confirmed: List<UsageSpan>, from: Long, to: Long
+): List<UsageSpan> {
+    if (confirmed.isEmpty()) return observed
+    val occupied = mutableListOf<LongRange>()
+    for (span in observed.sortedBy { it.start }) {
+        val range = span.start until span.end
+        if (range.isEmpty()) continue
+        val last = occupied.lastOrNull()
+        if (last != null && range.first <= last.last + 1) {
+            occupied[occupied.lastIndex] = last.first..maxOf(last.last, range.last)
+        } else {
+            occupied.add(range)
+        }
+    }
+    val extra = mutableListOf<UsageSpan>()
+    fun addConfirmed(span: UsageSpan) {
+        val previous = extra.lastOrNull()
+        if (previous != null && previous.target == span.target && previous.end == span.start) {
+            extra[extra.lastIndex] = previous.copy(end=span.end)
+        } else {
+            extra.add(span)
+        }
+    }
+    var index = 0
+    var confirmedThrough = from
+    for (span in confirmed.sortedBy { it.start }) {
+        var cursor = maxOf(confirmedThrough, span.start)
+        val end = minOf(to, span.end)
+        if (cursor >= end) continue
+        while (index < occupied.size && occupied[index].last < cursor) index++
+        while (index < occupied.size && occupied[index].first < end) {
+            val taken = occupied[index]
+            if (cursor < taken.first) addConfirmed(span.copy(start=cursor,end=taken.first))
+            cursor = maxOf(cursor, taken.last + 1)
+            if (cursor >= end) break
+            index++
+        }
+        if (cursor < end) addConfirmed(span.copy(start=cursor,end=end))
+        confirmedThrough = end
+    }
+    return (observed + extra).sortedBy { it.start }
+}
+
 internal fun splitUsageSpan(span: UsageSpan, syncSince: Long): Sequence<UsageSpan> = sequence {
     val day = Duration.ofDays(1).toMillis()
     var start = span.start

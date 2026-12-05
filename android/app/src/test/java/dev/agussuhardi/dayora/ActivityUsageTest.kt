@@ -95,6 +95,18 @@ class ActivityUsageTest {
         )
     }
 
+    @Test fun confirmedForegroundOnlyFillsGapsWithoutCoveringLockedTimeOrOtherApps() {
+        val observed = listOf(
+            UsageSpan(10,20,"reader"), UsageSpan(30,40,"locked",true), UsageSpan(45,52,"notes"),
+        )
+        val confirmed = listOf(UsageSpan(5,28,"reader"), UsageSpan(29,55,"reader"))
+        assertEquals(listOf(
+            UsageSpan(10,20,"reader"), UsageSpan(20,28,"reader"), UsageSpan(29,30,"reader"),
+            UsageSpan(30,40,"locked",true), UsageSpan(40,45,"reader"), UsageSpan(45,52,"notes"),
+            UsageSpan(52,55,"reader"),
+        ), fillConfirmedForegroundGaps(observed,confirmed,10,60))
+    }
+
     @Test fun splitsAtSyncOptInAndAtTheServerMaximumWithoutLosingTime() {
         val day = 86_400_000L
         val span = UsageSpan(100, day + 300, "com.google.android.youtube")

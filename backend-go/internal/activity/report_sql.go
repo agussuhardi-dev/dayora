@@ -8,7 +8,7 @@ const ExcludedEventSQL = `exists (
         )`
 
 const contextSQL = `with query as (
-        select $1::uuid owner, $2::uuid device, $3::text category, tstzrange($4,$5,'[)') bounds
+        select $1::uuid owner, $2::uuid[] devices, $3::text category, tstzrange($4,$5,'[)') bounds
       ), context as (
         select
           coalesce((select range_agg(tstzrange(p.started_at,least(p.expires_at,coalesce(p.ended_at,now())), '[)')
@@ -22,7 +22,7 @@ const contextSQL = `with query as (
       ), selected as (
         select e.*, e.span * q.bounds clipped
         from activity_event e cross join query q
-        where e.owner_id=q.owner and (q.device is null or e.device_id=q.device)
+        where e.owner_id=q.owner and (q.devices is null or e.device_id=any(q.devices))
           and (q.category is null or e.category=q.category or e.kind='STATE') and e.span && q.bounds
       ), inactive as (
         select device_id,range_agg(clipped) spans from selected where kind='STATE' group by device_id
@@ -59,6 +59,10 @@ const reportSQL = contextSQL + `
           select 'DEVICE',device_id::text,range_agg(usage),count(*) filter(where kind='BLOCKED'),null
           from visible where kind<>'STATE' group by device_id
           union all
+          select 'DEVICE_GROUP',m.group_id::text,range_agg(e.usage),count(*) filter(where e.kind='BLOCKED'),null
+          from visible e join activity_device_group_member m using(owner_id,device_id)
+          where e.kind<>'STATE' group by m.group_id
+          union all
           select target_type,target,range_agg(usage),count(*) filter(where kind='BLOCKED'),max(app_name) filter(where target_type='APP')
           from visible where kind<>'STATE' group by target_type,target
           union all
@@ -91,12 +95,12 @@ const coverageSQL = contextSQL + `
         from query q cross join context c
       ), detail as (
         select e.target_type kind,e.target key,coalesce(case when e.target_type='APP' then e.app_name end,e.target) label,
-          d.name device,lower(p.span) starts,upper(p.span) ends,null::text mode,e.page_title
+          d.name device,lower(p.span) starts,upper(p.span) ends,null::text mode,e.page_title,d.id::text device_id,e.application
         from visible e join activity_device d on d.owner_id=e.owner_id and d.id=e.device_id
         cross join lateral unnest(e.usage) p(span)
         where $6::boolean
         union all
-        select 'HABIT',t.habit_id::text,h.name,null,lower(p.span),upper(p.span),null,null
+        select 'HABIT',t.habit_id::text,h.name,null,lower(p.span),upper(p.span),null,null,null,null
         from query q join habit_timer t on t.owner_id=q.owner
         join habit h on h.owner_id=t.owner_id and h.id=t.habit_id
         cross join lateral (select tstzrange(t.started_at,coalesce(t.ended_at,now()),'[)') * q.bounds span) p
@@ -106,7 +110,7 @@ const coverageSQL = contextSQL + `
         select 'FOCUS',case when f.task_id is not null then 'task:' || f.task_id::text
           when f.habit_id is not null then 'habit:' || f.habit_id::text else 'unnamed' end,
           coalesce('Focus · ' || t.title,'Focus · ' || h.name,'Focus without a linked activity'),
-          null,lower(p.span),upper(p.span),f.mode,null
+          null,lower(p.span),upper(p.span),f.mode,null,null,null
         from query q join activity_focus_period fp on fp.owner_id=q.owner
         join focus_session f on f.owner_id=fp.owner_id and f.id=fp.session_id
         left join task t on t.owner_id=f.owner_id and t.id=f.task_id
@@ -115,7 +119,7 @@ const coverageSQL = contextSQL + `
         where $6::boolean and fp.started_at<upper(q.bounds)
           and least(fp.expires_at,coalesce(fp.ended_at,now()))>greatest(fp.started_at,lower(q.bounds)) and not isempty(p.span)
         union all
-        select part.kind,part.kind,part.label,null,lower(p.span),upper(p.span),null,null
+        select part.kind,part.kind,part.label,null,lower(p.span),upper(p.span),null,null,null,null
         from source s cross join lateral (values
           ('MANUAL','Manual time',s.manual-(s.screen+s.timers)),
           ('UNKNOWN','Past time without records',s.elapsed-(s.screen+s.timers+s.manual))
@@ -125,8 +129,8 @@ const coverageSQL = contextSQL + `
       select activity_millis(screen), activity_millis(timers-screen), activity_millis(manual-(screen+timers)),
         coalesce((select jsonb_agg(jsonb_build_object('from',lower(gap),'to',upper(gap)) order by lower(gap))
           from unnest(elapsed-(screen+timers+manual)) g(gap)), '[]'::jsonb),
-        coalesce((select jsonb_agg(jsonb_build_object('kind',kind,'key',key,'label',label,'device',device,
-          'from',starts,'to',ends,'mode',mode,'pageTitle',page_title) order by starts,ends,kind,key,device) from detail), '[]'::jsonb)
+        coalesce((select jsonb_agg(jsonb_build_object('kind',kind,'key',key,'label',label,'device',device,'deviceId',device_id,'application',application,
+          'from',starts,'to',ends,'mode',mode,'pageTitle',page_title) order by starts,ends,kind,key,device,device_id) from detail), '[]'::jsonb)
       from source`
 
 const contextsSQL = `with scope as (select $1::uuid owner, $2::timestamptz lo, $3::timestamptz hi), spans as (

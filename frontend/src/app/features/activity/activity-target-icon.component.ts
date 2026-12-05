@@ -47,6 +47,14 @@ const additionalAppLabels = new Map([
   ['macos.bundle.sha256.f238a5c8b2b01acfd4bd9f4f9fc9b4b5f68022f0a8de410d935997afdd1380d0', 'Visual Studio Code'],
 ]);
 
+const appAssetAliases = new Map([
+  ['app.morphe.android.youtube', 'com.google.android.youtube'],
+  ['com.zhiliaoapp.musically', 'com.ss.android.ugc.trill'],
+  ['macos.bundle.id.com.google.chrome', 'com.android.chrome'],
+  ['macos.bundle.sha256.f3d365f50a793bdc7059f876d5db40c2d5bc8a7a5c0e461368ab3b81a2186e92', 'com.android.chrome'],
+  ['macos.bundle.id.org.mozilla.firefox', 'org.mozilla.firefox'],
+]);
+
 function favicon(host: string): string | undefined {
   const suffix = host.split('.').at(-1) ?? '';
   if (host.length > 253 || internalSuffixes.has(suffix) ||
@@ -64,12 +72,12 @@ export function activityTargetDisplay(type: string, target: string, application?
   const [host, feature] = key.split('/', 2);
   const packageName = type === 'FEATURE' ? host : key;
   const packagedLabel = appLabels.get(packageName);
-  const appLabel = packagedLabel ?? additionalAppLabels.get(packageName);
+  const alias = appAssetAliases.get(packageName);
+  const appLabel = packagedLabel ?? additionalAppLabels.get(packageName) ?? (alias ? appLabels.get(alias) : undefined);
   if (type === 'APP' || (type === 'FEATURE' && (png || appLabel || host === application?.toLowerCase()))) {
     const label = appLabel ?? (type === 'APP' ? target : host);
-    const assetPackage = packageName === 'com.zhiliaoapp.musically' ? 'com.ss.android.ugc.trill' : packageName;
-    const asset = packageName === 'app.morphe.android.youtube' ? 'icons/activity/com.google.android.youtube.webp'
-      : packagedLabel ? 'icons/activity/' + assetPackage + '.webp' : undefined;
+    const assetPackage = alias ?? (packagedLabel ? packageName : undefined);
+    const asset = assetPackage ? 'icons/activity/' + assetPackage + '.webp' : undefined;
     return {
       label: feature ? label + ' · ' + feature.replace(/[-_]/g, ' ') : label,
       icon: type === 'APP' ? 'apps' : 'play_circle',

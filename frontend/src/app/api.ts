@@ -3,6 +3,7 @@ import { HttpClient, HttpContext, HttpContextToken, HttpErrorResponse, HttpInter
 import { ActivatedRouteSnapshot, Router, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { Observable, TimeoutError, catchError, map, of, retry, throwError, tap, switchMap, timeout, timer } from 'rxjs';
 import { LocalStore } from './local-store';
+import type { ActivityFilters } from './features/activity/activity.api';
 
 const CHECKING_SESSION = new HttpContextToken(() => false);
 const VERIFYING_PUSH = new HttpContextToken(() => false);
@@ -82,8 +83,8 @@ export interface AndroidSignInStatus { deviceName: string; confirmation: string;
   }
   signOutDevice(id:string){return this.http.delete<void>(`/api/auth/sessions/${encodeURIComponent(id)}`);}
   signOutOtherDevices(){return this.http.delete<{count:number}>('/api/auth/sessions/others');}
-  analyticsSummary(from:string,to:string,timezone:string,workspaceId:string){ return this.http.get<AnalyticsSummary>('/api/analytics/summary',{params:{from,to,timezone,workspaceId}}); }
-  analyticsDaily(from:string,to:string,timezone:string,workspaceId:string){ return this.http.get<AnalyticsDay[]>('/api/analytics/daily',{params:{from,to,timezone,workspaceId}}); }
+  analyticsSummary(from:string,to:string,timezone:string,workspaceId:string,filters:ActivityFilters={}){ return this.http.get<AnalyticsSummary>('/api/analytics/summary',{params:{from,to,timezone,workspaceId,...filters}}); }
+  analyticsDaily(from:string,to:string,timezone:string,workspaceId:string,filters:ActivityFilters={}){ return this.http.get<AnalyticsDay[]>('/api/analytics/daily',{params:{from,to,timezone,workspaceId,...filters}}); }
   timeEntries(from:string,to:string,workspaceId:string){return this.http.get<TimeEntry[]>('/api/time-entries',{params:{from,to,workspaceId}});}
   createTimeEntry(value:TimeEntryInput){return this.http.post<TimeEntry>('/api/time-entries',value);}
   updateTimeEntry(entry:TimeEntry,value:TimeEntryInput){return this.http.put<TimeEntry>(`/api/time-entries/${encodeURIComponent(entry.id)}`,value,{params:{baseRevision:entry.revision}});}

@@ -66,6 +66,14 @@ func (h Handler) report(ctx context.Context, r *http.Request, owner pgtype.UUID,
 		return nil, errInvalid
 	}
 
+	device, category, err := activity.ReadReportFilter(ctx, h.DB, owner, r)
+	if activity.InvalidReportFilter(err) {
+		return nil, errInvalid
+	}
+	if err != nil {
+		return nil, err
+	}
+
 	var workspace pgtype.UUID
 	if value := q.Get("workspaceId"); value != "" {
 		if err := workspace.Scan(value); err != nil {
@@ -98,7 +106,7 @@ func (h Handler) report(ctx context.Context, r *http.Request, owner pgtype.UUID,
 		starts = append(starts, civil.StartOfDay(date, zone))
 		ends = append(ends, civil.StartOfDay(endDates[i].AddDate(0, 0, 1), zone))
 	}
-	rows, err := h.DB.Query(ctx, reportSQL, owner, workspace, from, to, starts, ends)
+	rows, err := h.DB.Query(ctx, reportSQL, owner, workspace, from, to, starts, ends, device, category)
 	if err != nil {
 		return nil, err
 	}
@@ -162,6 +170,8 @@ with periods as (
 	select e.kind, e.device_id, e.span * b.span span
 	from activity_event e cross join bounds b
 	where e.owner_id = $1 and e.kind in ('USAGE', 'STATE') and e.span && b.span
+	  and ($7::uuid[] is null or e.device_id=any($7))
+	  and ($8::text is null or e.category=$8 or e.kind='STATE')
 	  and not ` + activity.ExcludedEventSQL + `
 ), inactive as (
 	select device_id, range_agg(span) spans from activity where kind = 'STATE' group by device_id

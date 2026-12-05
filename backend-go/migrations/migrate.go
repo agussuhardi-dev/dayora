@@ -50,7 +50,10 @@ var activitySiteIcons string
 //go:embed 000013_activity_page_title.sql
 var activityPageTitle string
 
-var scripts = []string{initial, pushJobs, iosPush, iosSleep, focusPushWakeup, habitTemplates, activityAgents, activityAgentPresence, androidQRSignIn, activityAppNames, activityAgentReceipts, activitySiteIcons, activityPageTitle}
+//go:embed 000014_activity_device_groups.sql
+var activityDeviceGroups string
+
+var scripts = []string{initial, pushJobs, iosPush, iosSleep, focusPushWakeup, habitTemplates, activityAgents, activityAgentPresence, androidQRSignIn, activityAppNames, activityAgentReceipts, activitySiteIcons, activityPageTitle, activityDeviceGroups}
 
 // RestoreHabitTemplates reapplies the Go catalog additions after a Spring import.
 func RestoreHabitTemplates(ctx context.Context, tx pgx.Tx) error {

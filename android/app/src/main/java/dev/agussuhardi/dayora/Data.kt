@@ -47,8 +47,8 @@ data class Record(val owner:String,val kind:String,val id:String,val json:String
  @Query("SELECT * FROM Operation WHERE owner=:owner ORDER BY rowid") suspend fun queue(owner:String):List<Operation>
  @Query("DELETE FROM Operation WHERE id=:id") suspend fun remove(id:String)
  @Query("UPDATE Operation SET state=:state WHERE id=:id") suspend fun state(id:String,state:String)
- @Query("DELETE FROM Record WHERE owner=:owner AND kind='activity-browser' AND CAST(id AS INTEGER) <= :through - 7000")
- suspend fun deleteBrowserBefore(owner:String,through:Long)
+ @Query("DELETE FROM Record WHERE owner=:owner AND kind IN ('activity-browser','activity-foreground') AND CAST(id AS INTEGER) <= :through")
+ suspend fun deleteActivitySamplesBefore(owner:String,through:Long)
  @Query("DELETE FROM Record WHERE owner=:owner AND kind=:kind AND id=:id") suspend fun delete(owner:String,kind:String,id:String)
 }
 @androidx.room.Database(entities=[Record::class,Operation::class],version=1,exportSchema=false) abstract class Database:RoomDatabase(){abstract fun store():Store}

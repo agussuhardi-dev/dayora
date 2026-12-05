@@ -16,10 +16,10 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatTabsModule } from '@angular/material/tabs';
 import { catchError, exhaustMap, firstValueFrom, forkJoin, of, timer } from 'rxjs';
 import { InvalidationService } from '../../invalidation.service';
-import { LocalStore } from '../../local-store';
+import { ActivityHiddenApps } from './activity-hidden-apps';
 import { ActivityTargetIcon, activityAppIconTarget, activityTargetDisplay } from './activity-target-icon.component';
 import { ActivityCoverageComponent } from './activity-coverage.component';
-import { ActivityApi, ActivityCategory, ActivityDevice, ActivityExclusion, AgentCredential, DesktopAgent, DesktopPlatform, ActivityItem, ActivityReport, TargetType } from './activity.api';
+import { activityCategories, ActivityApi, ActivityCategory, ActivityFilters, loadActivityAppIcons, ActivityDevice, ActivityDeviceGroup, ActivityExclusion, AgentCredential, DesktopAgent, DesktopPlatform, ActivityItem, ActivityReport, TargetType } from './activity.api';
 
 const knownAppLabels = new Map([
   ['macos.bundle.id.com.apple.finder', 'Finder'],
@@ -37,21 +37,48 @@ export class ActivityPage {
   private readonly api=inject(ActivityApi);
   private readonly destroy=inject(DestroyRef);
   private readonly timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-  private readonly owner=inject(LocalStore).owner;
-  private readonly hiddenAppsKey=computed(()=>{
-    const owner=this.owner();
-    return owner ? `dayora-activity-hidden-apps:${owner}` : null;
-  });
+  private readonly hiddenAppsPreference=inject(ActivityHiddenApps);
   private generation=0;
-  private currentQuery?:{from:string;to:string;deviceId?:string;category?:ActivityCategory;respectPrivacy:boolean};
-  readonly categories:ActivityCategory[]=['WORK','STUDY','COMMUNICATION','SOCIAL','ENTERTAINMENT','OTHER'];
+  private currentQuery?:ActivityFilters & {from:string;to:string;respectPrivacy:boolean};
+  readonly categories=activityCategories;
   from:Date|null=null;
   to:Date|null=null;
   category:ActivityCategory|''='';
   device='';
   readonly devices=signal<ActivityDevice[]>([]);
-  readonly appliedFilters=signal<{deviceId?:string;category?:ActivityCategory}>({});
+  readonly appliedFilters=signal<ActivityFilters>({});
+  readonly deviceGroups=signal<ActivityDeviceGroup[]>([]);
+  readonly deviceGroupsError=signal('');
+  readonly groupingBusy=signal(false);
+  groupId: string | null=null;
+  groupName='';
+  groupMembers: string[]=[];
+  readonly groupedDevices=computed(()=>new Map(this.deviceGroups().flatMap(group =>
+    group.deviceIds.map(id=>[id,group] as const))));
+  readonly deviceOptions=computed(()=>{
+    const devices=this.devices();
+    const groups=this.deviceGroups().map(group=>{
+      const members=devices.filter(device=>group.deviceIds.includes(device.id));
+      const platforms=[...new Set(members.map(device=>device.platform))];
+      const lastRecordedAt=members.map(device=>device.lastRecordedAt ?? '').sort().at(-1) || null;
+      return {id:group.id,name:group.name,platform:platforms.length===1?platforms[0]:'GROUP',
+        syncEnabled:members.some(device=>device.syncEnabled),lastRecordedAt,memberCount:group.deviceIds.length};
+    });
+    return [...groups,...devices.filter(device=>!this.groupedDevices().has(device.id))
+      .map(device=>({...device,memberCount:0}))].sort((a,b)=>a.name.localeCompare(b.name));
+  });
+  readonly coverageScope=computed(()=>{
+    const {category}=this.appliedFilters();
+    const scope=this.appliedDevice();
+    return [scope ? this.deviceName(scope) : 'All devices', category].filter(Boolean).join(' · ');
+  });
+  readonly appliedDevice=computed(()=>this.appliedFilters().deviceGroupId ?? this.appliedFilters().deviceId ?? '');
+  readonly selectedDeviceOption=computed(()=>this.deviceOptions().find(device=>device.id===this.appliedDevice()));
   readonly report=signal<ActivityReport|null>(null);
+  readonly coverageRevision=signal(0);
+  readonly timelineRange=signal(false);
+  readonly combinedDeviceMillis=computed(()=>this.usageSources()
+    .reduce((sum, device) => sum + device.milliseconds, 0));
   private readonly timelineItems=signal<ActivityItem[]>([]);
   readonly next=signal<string|null>(null);
   private readonly appIcons = signal(new Map<string, string>());
@@ -63,17 +90,8 @@ export class ActivityPage {
   readonly devicesError=signal('');
   readonly filtersOpen=signal(false);
   readonly showIdle=signal(false);
-  readonly hiddenApps=linkedSignal(()=>{
-    const key=this.hiddenAppsKey();
-    if(key){
-      try{
-        const saved:unknown=JSON.parse(localStorage.getItem(key) ?? 'null');
-        if(Array.isArray(saved) && saved.every(id=>typeof id==='string')) return saved as string[];
-      }catch{ /* Use the defaults when the preference cannot be read. */ }
-    }
-    return [];
-  });
-  private readonly hiddenAppIds=computed(()=>new Set(this.hiddenApps()));
+  readonly hiddenApps=this.hiddenAppsPreference.apps;
+  private readonly hiddenAppIds=this.hiddenAppsPreference.ids;
   readonly hiddenAppOptions=computed(()=>{
     const labels=new Map(knownAppLabels);
     for(const id of this.hiddenApps()) if(!labels.has(id)) labels.set(id,activityTargetDisplay('APP',id).label);
@@ -107,11 +125,11 @@ export class ActivityPage {
   readonly usageSources=computed(()=>{
     const report=this.report();
     if(!report)return [];
-    const {deviceId}=this.appliedFilters();
-    const durations=new Map(report.devices.map(bucket=>[bucket.key,bucket.time.totalMillis]));
-    return this.devices().filter(device=>!deviceId || device.id===deviceId).map(device=>({
-      ...device,
-      milliseconds:durations.get(device.id) ?? 0,
+    const scope=this.appliedDevice();
+    const durations=new Map([...report.devices,...(report.deviceGroups ?? [])]
+      .map(bucket=>[bucket.key,bucket.time.totalMillis]));
+    return this.deviceOptions().filter(device=>!scope || device.id===scope).map(device=>({
+      ...device, milliseconds:durations.get(device.id) ?? 0,
     }));
   });
   readonly agentsTabOpen = signal(false);
@@ -165,11 +183,7 @@ export class ActivityPage {
   }
 
   setHiddenApps(ids: string[]) {
-    const key=this.hiddenAppsKey();
-    this.hiddenApps.set(ids);
-    if(key){
-      try{localStorage.setItem(key,JSON.stringify(ids));}catch{ /* Keep the preference for this visit. */ }
-    }
+    this.hiddenAppsPreference.set(ids);
   }
 
   async connectAgent() {
@@ -246,21 +260,12 @@ export class ActivityPage {
       };
       for (const row of this.topTargets()) add(row.type, row.key);
       for (const row of this.timeline()) add(row.targetType, row.target);
-      const keys = [...targets];
-      if (!keys.length) {
-        this.appIcons.set(new Map());
-        return;
-      }
-      const batches = [];
-      for (let index = 0; index < keys.length; index += 20) {
-        batches.push(this.api.appIcons(keys.slice(index, index + 20)).pipe(catchError(() => of([]))));
-      }
-      const request = forkJoin(batches).subscribe(results =>
-        this.appIcons.set(new Map(results.flat().map(icon => [icon.target, icon.png]))));
+      const request = loadActivityAppIcons(this.api, [...targets]).subscribe(icons => this.appIcons.set(icons));
       onCleanup(() => request.unsubscribe());
     });
     this.setRange(7);
     void this.loadDevices();
+    void this.loadDeviceGroups();
     inject(InvalidationService).invalidated.pipe(takeUntilDestroyed(this.destroy)).subscribe(()=>{
       void this.loadDevices();
     });
@@ -273,17 +278,20 @@ export class ActivityPage {
   private async refreshSummary(){
     const query=this.currentQuery, report=this.report(), generation=this.generation;
     if(!query || !report || this.loading() || !this.overviewOpen() || document.hidden)return;
-    const {deviceId,category}=query;
+    const filters=this.appliedFilters();
     try{
       const result=await firstValueFrom(forkJoin({
         report:this.api.report({
-          from:report.from,to:report.to,...(deviceId?{deviceId}:{}),...(category?{category}:{})
+          from:report.from,to:report.to,...filters
         },report.timezone,true).pipe(catchError(()=>of(null))),
         timeline:this.timelineExpanded || this.loadingMore()
           ? of(null) : this.api.timeline(query).pipe(catchError(()=>of(null))),
       }).pipe(takeUntilDestroyed(this.destroy)));
       if(generation!==this.generation)return;
-      if(result.report)this.report.set(result.report);
+      if(result.report){
+        this.report.set(result.report);
+        this.coverageRevision.update(revision=>revision+1);
+      }
       if(result.timeline && !this.timelineExpanded && !this.loadingMore()){
         this.timelineItems.set(result.timeline.items);this.next.set(result.timeline.nextCursor);
         this.timelineError.set('');
@@ -308,13 +316,28 @@ export class ActivityPage {
     void this.load();
   }
 
+  async setTimelineDevice(deviceId: string, reload = false) {
+    const report = this.report();
+    const filters = this.appliedFilters();
+    if (!report || this.loading() || (!reload && deviceId === this.appliedDevice())) return;
+    this.device = deviceId;
+    this.category = filters.category ?? '';
+    this.from = new Date(report.from + 'T00:00:00');
+    this.to = new Date(report.to + 'T00:00:00');
+    await this.load();
+  }
+
   async load(){
     const from=this.from,to=this.to;
     if(!from||!to||!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||this.dateKey(from)>this.dateKey(to)
         ||Date.UTC(to.getFullYear(),to.getMonth(),to.getDate())-Date.UTC(from.getFullYear(),from.getMonth(),from.getDate())>=92*86400000){
       this.reportError.set('Choose a valid range of up to 92 days.');return;
     }
-    const query={...(this.device?{deviceId:this.device}:{}),...(this.category?{category:this.category}:{})};
+    const query:ActivityFilters={
+      ...(this.device ? (this.deviceGroups().some(group=>group.id===this.device)
+        ? {deviceGroupId:this.device} : {deviceId:this.device}) : {}),
+      ...(this.category ? {category:this.category} : {}),
+    };
     const start=new Date(from.getFullYear(),from.getMonth(),from.getDate());
     const end=new Date(to.getFullYear(),to.getMonth(),to.getDate()+1);
     const timelineQuery={...query,from:start.toISOString(),to:end.toISOString(),respectPrivacy:true};
@@ -330,6 +353,7 @@ export class ActivityPage {
       this.currentQuery=timelineQuery;
       this.appliedFilters.set(query);
       this.report.set(result.report);this.timelineItems.set(result.timeline?.items ?? []);this.next.set(result.timeline?.nextCursor ?? null);
+      this.coverageRevision.update(revision=>revision+1);
       if(!result.timeline)this.timelineError.set('Could not load the device timeline. Refresh Activity to retry.');
     }catch{
       if(generation===this.generation){
@@ -360,7 +384,58 @@ export class ActivityPage {
     }catch{this.devicesError.set('Could not load Activity devices.');}
   }
 
-  deviceName(id:string){return this.devices().find(device=>device.id===id)?.name??'Device';}
+  async loadDeviceGroups() {
+    this.deviceGroupsError.set('');
+    try {
+      const groups=await firstValueFrom(this.api.deviceGroups().pipe(takeUntilDestroyed(this.destroy)));
+      this.deviceGroups.set(groups);
+    } catch { this.deviceGroupsError.set('Could not load device groups.'); }
+  }
+
+  editDeviceGroup(group?:ActivityDeviceGroup) {
+    this.groupId=group?.id ?? null;
+    this.groupName=group?.name ?? '';
+    this.groupMembers=[...(group?.deviceIds ?? [])];
+    this.deviceGroupsError.set('');
+  }
+
+  async saveDeviceGroup() {
+    const name=this.groupName.trim();
+    if (this.groupingBusy() || !name || this.groupMembers.length<2) return;
+    this.groupingBusy.set(true);
+    this.deviceGroupsError.set('');
+    try {
+      const group=await firstValueFrom(this.api.saveDeviceGroup(this.groupId,{name,deviceIds:this.groupMembers})
+        .pipe(takeUntilDestroyed(this.destroy)));
+      this.deviceGroups.update(groups=>[...groups.filter(item=>item.id!==group.id),group]);
+      const scope=this.appliedDevice();
+      await this.setTimelineDevice(group.deviceIds.includes(scope) ? group.id : scope,true);
+      this.editDeviceGroup();
+    } catch {
+      this.deviceGroupsError.set('Could not save the group. Check that each device belongs to only one group.');
+    } finally { this.groupingBusy.set(false); }
+  }
+
+  async ungroupDevices(group:ActivityDeviceGroup) {
+    if (this.groupingBusy()) return;
+    this.groupingBusy.set(true);
+    this.deviceGroupsError.set('');
+    try {
+      await firstValueFrom(this.api.deleteDeviceGroup(group.id).pipe(takeUntilDestroyed(this.destroy)));
+      this.deviceGroups.update(groups=>groups.filter(item=>item.id!==group.id));
+      if (this.groupId===group.id) this.editDeviceGroup();
+      await this.setTimelineDevice(this.appliedDevice()===group.id ? '' : this.appliedDevice(),true);
+    } catch {
+      this.deviceGroupsError.set('Could not ungroup these devices.');
+    } finally { this.groupingBusy.set(false); }
+  }
+
+  deviceIcon(platform:string){
+    return ({ANDROID:'smartphone',MACOS:'laptop_mac',WINDOWS:'desktop_windows',LINUX:'computer',
+      BROWSER:'language',GROUP:'devices'} as Record<string,string>)[platform] ?? 'devices';
+  }
+
+  deviceName(id:string){return this.deviceOptions().find(device=>device.id===id)?.name ?? this.devices().find(device=>device.id===id)?.name ?? 'Device';}
   format(milliseconds:number){
     const seconds=Math.floor(Math.max(0,milliseconds)/1000);
     const h=Math.floor(seconds/3600), m=Math.floor(seconds/60)%60, s=seconds%60;

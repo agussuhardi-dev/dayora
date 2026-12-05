@@ -310,6 +310,17 @@ Satu timer aktif per perangkat diterapkan secara lokal. **Satu timer global tida
 
 Aturan ini harus diuji sebelum kontrol timer Wear OS dirilis.
 
+### 8.4 Activity untuk evaluasi satu hari penuh
+
+Tujuan Activity adalah membantu pengguna melihat ke mana waktu satu hari pergi, lalu memakai catatan itu untuk mengatur hari berikutnya. Untuk hari biasa, ringkasan mencakup 24 jam dalam zona waktu yang dipilih.
+
+- Gabungkan penggunaan aplikasi dan situs dari perangkat yang tersinkronisasi dengan sesi Focus, Pomodoro, dan Habit dalam satu timeline. Tampilkan nama kegiatan, perangkat, jam mulai dan selesai, durasi, serta judul halaman atau jendela jika tersedia.
+- Pisahkan waktu yang sudah lewat tanpa catatan dari waktu yang masih akan datang. Rentang yang tidak terekam tetap kosong di timeline dan masuk ke total waktu tanpa catatan.
+- Tampilkan aktivitas yang berlangsung bersamaan sebagai baris terpisah. Hitung waktu yang bertumpuk sekali dalam ringkasan harian. Tampilkan total penggunaan perangkat tersendiri untuk perbandingan Mac, Android, dan perangkat lain.
+- Terapkan pengecualian Privacy sebelum menampilkan aktivitas perangkat pada timeline atau ringkasan. Tampilkan persentase terhadap panjang hari agar hari yang belum selesai tetap bisa dibaca dengan benar.
+
+Pencatatan dari perangkat berjalan otomatis. Pengguna dapat meninjau waktu yang tidak tercakup tanpa perlu mengisi jeda. Analytics dipakai untuk membandingkan pola selama beberapa hari atau minggu.
+
 ## 9. Android dan Wear OS
 
 Wear OS tetap bagian visi produk, bukan dihapus dari roadmap. Lakukan spike risiko sebelum memperluas implementasi penuh.

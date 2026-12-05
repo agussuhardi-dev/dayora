@@ -5,12 +5,10 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/ActivityScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/ActivityScreen.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/ActivityUsage.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/ActivityUsage.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/Data.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/Data.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/FocusServices.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/FocusServices.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/res/values/strings.xml" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/res/values/strings.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/UsageSignals.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/UsageSignals.kt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app/src/test/java/dev/agussuhardi/dayora/ActivityUsageTest.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/test/java/dev/agussuhardi/dayora/ActivityUsageTest.kt" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />

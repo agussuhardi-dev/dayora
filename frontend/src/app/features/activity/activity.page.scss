@@ -13,29 +13,41 @@
 .filters { margin-block:16px; }
 .filters { gap:10px; }
 .hidden-app-filter { width:min(100%,24rem); margin-bottom:12px; }
+.timeline-device-filter { width:min(100%,18rem); }
+.device-option-trigger { display:inline-flex; align-items:center; gap:8px; }
+.device-option-trigger mat-icon { flex:none; }
+.device-option-detail,.device-groups li div { display:grid; gap:3px; padding-block:4px; }
+.device-option-detail small,.device-groups small { color:var(--dayora-muted); }
+.device-groups { padding:0; list-style:none; }
+.device-groups li { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding-block:8px; border-top:1px solid var(--feature-border); }
+.device-groups li div { flex:1; min-width:10rem; }
 .hidden-app-id { display:block; color:var(--dayora-muted); overflow-wrap:anywhere; }
 .filter-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:9px; margin:14px 0 8px; }
 .filter-bar .muted { font-size:.86rem; }
 .presets { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .metric-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:16px 0; }
-.metric,.chart-card,.timeline,.empty-card { padding:18px; min-width:0; }
-.metric,.chart-card,.timeline,.empty-card { animation:reveal .36s ease-out both; }
+.metric,.chart-card,.empty-card { padding:18px; min-width:0; }
+.metric,.chart-card,.empty-card { animation:reveal .36s ease-out both; }
 .metric { display:grid; gap:5px; border-radius:18px; animation-delay:calc(var(--index,0)*45ms); }
 .metric:nth-child(2) { --index:1; }.metric:nth-child(3) { --index:2; }.metric:nth-child(4) { --index:3; }
-.metric mat-icon,.chart-card mat-icon,.timeline mat-icon { color:var(--dayora-primary); }
+.metric mat-icon,.chart-card mat-icon { color:var(--dayora-primary); }
 .metric span,.muted,.timeline-row div>span { color:var(--dayora-muted); }
 .metric strong { font-size:clamp(1.2rem,2.6vw,1.9rem); overflow-wrap:anywhere; }
 .charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
-.chart-card h2,.timeline h2,.empty-card h2 { margin:0 0 12px; font-size:1.12rem; }
+.chart-card h2,.empty-card h2 { margin:0 0 12px; font-size:1.12rem; }
 .chart-row { display:grid; grid-template-columns:64px minmax(40px,1fr) minmax(52px,max-content); gap:9px; align-items:center; font-size:.81rem; padding-block:4px; }
 .bar-list { max-height:300px; overflow:auto; }
 .bar-track { border-radius:12px; height:9px; background:var(--dayora-hover); overflow:hidden; }
 .bar-fill { height:100%; border-radius:inherit; background:linear-gradient(90deg,var(--dayora-primary),color-mix(in srgb,var(--dayora-primary) 66%,white)); transform-origin:left; animation:fill .55s ease-out both; }
-.target-row,.timeline-row { display:flex; align-items:center; gap:9px; padding:10px 0; border-top:1px solid var(--feature-border); overflow-wrap:anywhere; }
-.target-row strong,.timeline-row>span:last-child { margin-inline-start:auto; white-space:nowrap; }
+.target-row { display:flex; align-items:center; gap:9px; padding:10px 0; border-top:1px solid var(--feature-border); overflow-wrap:anywhere; }
+.target-row strong { margin-inline-start:auto; white-space:nowrap; }
 .target-name { display:grid; gap:3px; min-width:0; }
-.timeline-row div { min-width:0; display:grid; gap:4px; flex:1; }.timeline-row div>span { font-size:.82rem; }
-.item-context { display:flex; flex-wrap:wrap; gap:4px 12px; }.timeline,.empty-card { margin-block:16px; }
+.timeline-row td { padding:8px 10px; border-bottom:1px solid var(--feature-border); }
+.timeline-row td:first-child,.timeline-row td:last-child { white-space:nowrap; }
+.range-activity { display:flex; align-items:flex-start; gap:8px; min-width:11rem; overflow-wrap:anywhere; }
+.range-activity div { display:grid; gap:4px; }
+.range-activity small { color:var(--dayora-muted); }
+.item-context { display:flex; flex-wrap:wrap; gap:4px 12px; }.empty-card { margin-block:16px; }
 .empty-card { text-align:center; align-items:center; }.empty-card mat-icon { color:var(--dayora-primary); margin-bottom:8px; }
 .activity-alert { color:var(--mat-sys-error); margin-block:12px; }
 @keyframes reveal { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }

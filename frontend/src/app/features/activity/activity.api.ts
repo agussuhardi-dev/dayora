@@ -1,18 +1,22 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
+import { catchError, forkJoin, map, of } from 'rxjs';
 
 export type TargetType = 'APP'|'DOMAIN'|'FEATURE';
 export interface ActivityExclusion { targetType:TargetType; target:string }
-export type ActivityCategory = 'WORK'|'STUDY'|'COMMUNICATION'|'SOCIAL'|'ENTERTAINMENT'|'OTHER';
+export const activityCategories = ['WORK','STUDY','COMMUNICATION','SOCIAL','ENTERTAINMENT','OTHER'] as const;
+export type ActivityCategory = typeof activityCategories[number];
+export interface ActivityFilters { deviceId?:string; deviceGroupId?:string; category?:ActivityCategory }
 export type DesktopPlatform = 'MACOS' | 'WINDOWS' | 'LINUX';
 export interface DesktopAgent { id: string; name: string; platform: DesktopPlatform; online: boolean; lastSeenAt: string | null }
 export interface AgentCredential { deviceId: string; token: string }
+export interface ActivityDeviceGroup { id:string; name:string; deviceIds:string[] }
 export interface ActivityDevice { id:string; name:string; platform:string; syncEnabled:boolean; lastRecordedAt?:string|null }
 export interface ActivityTime { totalMillis:number; focusMillis:number; habitMillis:number; outsideTimerMillis:number; blockedAttempts:number }
 export interface ActivityBucket { type:string; key:string; label?:string; pageTitle?:string; time:ActivityTime }
 export interface ActivityReport {
   from:string; to:string; timezone:string; total:ActivityTime;
-  devices:ActivityBucket[]; targets:ActivityBucket[]; categories:ActivityBucket[]; days:ActivityBucket[]; states:ActivityBucket[];
+  devices:ActivityBucket[]; deviceGroups?:ActivityBucket[]; targets:ActivityBucket[]; categories:ActivityBucket[]; days:ActivityBucket[]; states:ActivityBucket[];
 }
 export interface ActivityItem {
   id:string; deviceId:string; kind:'USAGE'|'BLOCKED'|'STATE'; targetType:TargetType|'DEVICE';
@@ -25,12 +29,12 @@ export interface ActivityCoverage {
   unknownMillis:number; remainingMillis:number; gaps:{from:string;to:string}[];
   startsAt?:string; endsAt?:string; elapsedUntil?:string; details?:ActivityDayInterval[];
 }
-export interface ActivityDayInterval {kind:string;key:string;label:string;device:string|null;from:string;to:string;mode?:'NORMAL'|'POMODORO'|null;pageTitle?:string|null}
+export interface ActivityDayInterval {kind:string;key:string;label:string;device:string|null;deviceId?:string|null;application?:string|null;from:string;to:string;mode?:'NORMAL'|'POMODORO'|null;pageTitle?:string|null}
 export interface ActivityAppIcon { target: string; png: string }
 export interface ActivityTimerContext {
   context:'FOCUS'|'HABIT'; id:string; workspaceId:string|null; from:string; to:string;
 }
-type ActivityQuery = {from:string; to:string; deviceId?:string; category?:ActivityCategory; respectPrivacy?:boolean};
+type ActivityQuery = ActivityFilters & {from:string; to:string; respectPrivacy?:boolean};
 
 @Injectable({providedIn:'root'})
 export class ActivityApi {
@@ -47,6 +51,15 @@ export class ActivityApi {
     return this.http.delete<void>(this.root + '/agents/' + encodeURIComponent(deviceId));
   }
   devices(){return this.http.get<ActivityDevice[]>(this.root+'/devices');}
+  deviceGroups(){return this.http.get<ActivityDeviceGroup[]>(this.root+'/device-groups');}
+  saveDeviceGroup(id:string|null,value:Pick<ActivityDeviceGroup,'name'|'deviceIds'>){
+    const path=this.root+'/device-groups';
+    return id ? this.http.put<ActivityDeviceGroup>(path+'/'+encodeURIComponent(id),value)
+      : this.http.post<ActivityDeviceGroup>(path,value);
+  }
+  deleteDeviceGroup(id:string){
+    return this.http.delete<void>(this.root+'/device-groups/'+encodeURIComponent(id));
+  }
   exclusions(){return this.http.get<ActivityExclusion[]>(this.root+'/exclusions');}
   addExclusion(value:ActivityExclusion){return this.http.post<ActivityExclusion>(this.root+'/exclusions',value);}
   removeExclusion(value:ActivityExclusion){
@@ -58,8 +71,8 @@ export class ActivityApi {
   report(query:ActivityQuery,timezone:string,respectPrivacy=false){
     return this.http.get<ActivityReport>(this.root+'/report',{params:{...query,timezone,...(respectPrivacy ? {respectPrivacy:true} : {})}});
   }
-  coverage(date:string,timezone:string,detail=false){
-    return this.http.get<ActivityCoverage>(this.root+'/coverage',{params:{date,timezone,...(detail ? {detail:true} : {})}});
+  coverage(date:string,timezone:string,detail=false,filters:ActivityFilters={}){
+    return this.http.get<ActivityCoverage>(this.root+'/coverage',{params:{date,timezone,...filters,...(detail ? {detail:true} : {})}});
   }
   timeline(query:ActivityQuery,after?:string){
     return this.http.get<ActivityTimeline>(this.root+'/timeline',{params:{...query,size:25,...(after?{after}:{})}});
@@ -67,4 +80,14 @@ export class ActivityApi {
   contexts(query:Pick<ActivityQuery,'from'|'to'>){
     return this.http.get<ActivityTimerContext[]>(this.root+'/contexts',{params:query});
   }
+}
+
+export function loadActivityAppIcons(api: Pick<ActivityApi, 'appIcons'>, targets: readonly string[]) {
+  const batches = [];
+  for (let index = 0; index < targets.length; index += 20) {
+    batches.push(api.appIcons(targets.slice(index, index + 20)).pipe(catchError(() => of([]))));
+  }
+  return batches.length
+    ? forkJoin(batches).pipe(map(results => new Map(results.flat().map(icon => [icon.target, icon.png]))))
+    : of(new Map<string, string>());
 }

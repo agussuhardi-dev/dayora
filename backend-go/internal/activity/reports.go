@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -43,24 +44,41 @@ type item struct {
 
 const reportMax = 93 * 24 * time.Hour
 
-func activityFilter(ctx context.Context, db queryer, owner pgtype.UUID, r *http.Request) (pgtype.UUID, *string, error) {
+// ReadReportFilter validates the device and category for account activity reports.
+func ReadReportFilter(ctx context.Context, db queryer, owner pgtype.UUID, r *http.Request) ([]pgtype.UUID, *string, error) {
 	id, err := filterID(r)
 	if err != nil {
-		return id, nil, err
+		return nil, nil, err
 	}
-	if id.Valid {
-		if _, err := findDevice(ctx, db, owner, id); err != nil {
-			return id, nil, err
+	var scope []pgtype.UUID
+	if group := r.URL.Query().Get("deviceGroupId"); group != "" {
+		var groupID pgtype.UUID
+		if id.Valid || groupID.Scan(group) != nil {
+			return nil, nil, invalid
 		}
+		scope, err = groupDeviceIDs(ctx, db, owner, groupID)
+		if err != nil {
+			return nil, nil, err
+		}
+	} else if id.Valid {
+		if _, err := findDevice(ctx, db, owner, id); err != nil {
+			return nil, nil, err
+		}
+		scope = []pgtype.UUID{id}
 	}
 	value := r.URL.Query().Get("category")
 	if value == "" {
-		return id, nil, nil
+		return scope, nil, nil
 	}
 	if !categoryValid(value) {
-		return id, nil, invalid
+		return nil, nil, invalid
 	}
-	return id, &value, nil
+	return scope, &value, nil
+}
+
+// InvalidReportFilter reports whether the account cannot use the requested filter.
+func InvalidReportFilter(err error) bool {
+	return errors.Is(err, invalid) || errors.Is(err, pgx.ErrNoRows)
 }
 
 func (s Service) timeline(w http.ResponseWriter, r *http.Request, a identity.Session) {
@@ -70,7 +88,7 @@ func (s Service) timeline(w http.ResponseWriter, r *http.Request, a identity.Ses
 		return
 	}
 	ctx := r.Context()
-	scope, category, err := activityFilter(ctx, s.DB, a.Owner, r)
+	scope, category, err := ReadReportFilter(ctx, s.DB, a.Owner, r)
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
@@ -130,7 +148,7 @@ func (s Service) report(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		return
 	}
 	ctx := r.Context()
-	scope, category, err := activityFilter(ctx, s.DB, a.Owner, r)
+	scope, category, err := ReadReportFilter(ctx, s.DB, a.Owner, r)
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
@@ -172,8 +190,8 @@ func (s Service) report(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		reply(w, 0, nil, err)
 		return
 	}
-	groups := map[string][]bucket{"devices": {}, "targets": {}, "categories": {}, "days": {}, "states": {}}
-	groupByType := map[string]string{"DEVICE": "devices", "APP": "targets", "DOMAIN": "targets", "FEATURE": "targets", "CATEGORY": "categories", "DAY": "days", "STATE": "states"}
+	groups := map[string][]bucket{"devices": {}, "deviceGroups": {}, "targets": {}, "categories": {}, "days": {}, "states": {}}
+	groupByType := map[string]string{"DEVICE": "devices", "DEVICE_GROUP": "deviceGroups", "APP": "targets", "DOMAIN": "targets", "FEATURE": "targets", "CATEGORY": "categories", "DAY": "days", "STATE": "states"}
 	var total durations
 	for _, b := range buckets {
 		if b.Type == "TOTAL" {
@@ -185,7 +203,7 @@ func (s Service) report(w http.ResponseWriter, r *http.Request, a identity.Sessi
 	}
 	sort.Slice(groups["days"], func(i, j int) bool { return groups["days"][i].Key < groups["days"][j].Key })
 	reply(w, 200, map[string]any{"from": q.Get("from"), "to": q.Get("to"), "timezone": zoneName, "total": total,
-		"devices": groups["devices"], "targets": groups["targets"], "categories": groups["categories"], "days": groups["days"], "states": groups["states"]}, nil)
+		"devices": groups["devices"], "deviceGroups": groups["deviceGroups"], "targets": groups["targets"], "categories": groups["categories"], "days": groups["days"], "states": groups["states"]}, nil)
 }
 
 func (s Service) coverage(w http.ResponseWriter, r *http.Request, a identity.Session) {
@@ -199,6 +217,12 @@ func (s Service) coverage(w http.ResponseWriter, r *http.Request, a identity.Ses
 	start, end := civil.StartOfDay(day, zone), civil.StartOfDay(day.AddDate(0, 0, 1), zone)
 	if !validRange(start, end, reportMax) {
 		reply(w, 0, nil, invalid)
+		return
+	}
+
+	scope, category, err := ReadReportFilter(r.Context(), s.DB, a.Owner, r)
+	if err != nil {
+		reply(w, 0, nil, err)
 		return
 	}
 
@@ -227,7 +251,7 @@ func (s Service) coverage(w http.ResponseWriter, r *http.Request, a identity.Ses
 	out.StartsAt, out.EndsAt, out.ElapsedUntil = start, end, elapsedEnd
 	out.DayMillis = end.Sub(start).Milliseconds()
 	out.RemainingMillis = end.Sub(elapsedEnd).Milliseconds()
-	err := s.DB.QueryRow(r.Context(), coverageSQL, a.Owner, nil, nil, start, elapsedEnd, r.URL.Query().Get("detail") == "true").
+	err = s.DB.QueryRow(r.Context(), coverageSQL, a.Owner, scope, category, start, elapsedEnd, r.URL.Query().Get("detail") == "true").
 		Scan(&out.ScreenMillis, &out.TimerMillis, &out.ManualMillis, &out.Gaps, &out.Details)
 	out.UnknownMillis = out.DayMillis - out.RemainingMillis - out.ScreenMillis - out.TimerMillis - out.ManualMillis
 	reply(w, 200, out, err)

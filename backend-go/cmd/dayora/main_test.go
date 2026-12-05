@@ -449,6 +449,23 @@ func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, event
 		coverage.Details[2].PageTitle != "Example article" || coverage.Details[3].Kind != "UNKNOWN" {
 		t.Fatalf("desktop coverage with overlapping usage = %+v", coverage)
 	}
+	activityScope := "&deviceId=" + credential.DeviceID + "&category=OTHER"
+	reportDates := "?from=2026-12-03&to=2026-12-03&timezone=UTC"
+	var scopedReport struct{ Total struct{ TotalMillis int64 } }
+	decode(t, browser.call("GET", "/api/activity/report"+reportDates+activityScope+"&respectPrivacy=true", "", "", 200), &scopedReport)
+	var scopedDaily []struct{ UsageMillis int64 }
+	decode(t, browser.call("GET", "/api/analytics/daily"+reportDates+activityScope, "", "", 200), &scopedDaily)
+	var scopedSummary struct{ UsageMillis int64 }
+	decode(t, browser.call("GET", "/api/analytics/summary"+reportDates+activityScope, "", "", 200), &scopedSummary)
+	decode(t, browser.call("GET", "/api/activity/coverage?date=2026-12-03&timezone=UTC&detail=true"+activityScope, "", "", 200), &coverage)
+	if scopedReport.Total.TotalMillis == 0 || len(scopedDaily) != 1 ||
+		scopedDaily[0].UsageMillis != scopedReport.Total.TotalMillis ||
+		scopedSummary.UsageMillis != scopedReport.Total.TotalMillis || coverage.ScreenMillis != scopedReport.Total.TotalMillis {
+		t.Fatalf("scoped Activity and Analytics disagree: activity=%+v daily=%+v summary=%+v coverage=%+v",
+			scopedReport, scopedDaily, scopedSummary, coverage)
+	}
+	browser.call("GET", "/api/analytics/daily"+reportDates+"&category=INVALID", "", "", 400)
+
 	browser.call("POST", "/api/activity/exclusions",
 		`{"targetType":"APP","target":"macos.bundle.id.com.google.chrome"}`, "application/json", 200)
 	browser.call("GET", "/api/activity/site-icons/example.com", "", "", 404)
@@ -506,6 +523,83 @@ func checkDesktopAgent(t *testing.T, browser *browser, pool *pgxpool.Pool, event
 		}) {
 		t.Fatalf("mixed desktop and Android activity report = %+v", combinedReport)
 	}
+	var concurrentID string
+	if err := pool.QueryRow(t.Context(), "select gen_random_uuid()::text").Scan(&concurrentID); err != nil {
+		t.Fatal(err)
+	}
+	concurrent := fmt.Sprintf(`{"events":[{"id":"%s","kind":"USAGE","targetType":"DOMAIN","target":"example.com",
+		"application":"%%s","startedAt":"2026-12-02T13:00:00Z","endedAt":"2026-12-02T13:01:00Z"}]}`, concurrentID)
+	payload = fmt.Sprintf(concurrent, "macos.bundle.id.com.google.chrome")
+	if receipt := upload(device+"/events", 200); receipt.Stored != 1 {
+		t.Fatalf("concurrent macOS usage = %+v", receipt)
+	}
+	browser.call("POST", "/api/activity/devices/"+eventID+"/events", fmt.Sprintf(concurrent, "org.mozilla.firefox"), "application/json", 200)
+	var deviceTimeline struct {
+		Items []struct{ ID, Target, DeviceID string }
+	}
+	decode(t, browser.call("GET", "/api/activity/timeline?from=2026-12-02T13:00:00Z&to=2026-12-02T13:01:00Z", "", "", 200), &deviceTimeline)
+	if len(deviceTimeline.Items) != 2 || deviceTimeline.Items[0].ID != concurrentID ||
+		deviceTimeline.Items[1].ID != concurrentID || deviceTimeline.Items[0].DeviceID == deviceTimeline.Items[1].DeviceID {
+		t.Fatalf("concurrent device timeline = %+v", deviceTimeline)
+	}
+	var concurrentCoverage struct {
+		ScreenMillis int64
+		Details      []struct{ Key, DeviceID string }
+	}
+	decode(t, browser.call("GET", "/api/activity/coverage?date=2026-12-02&timezone=UTC&detail=true", "", "", 200), &concurrentCoverage)
+	devicesOnSite := map[string]bool{}
+	for _, row := range concurrentCoverage.Details {
+		if row.Key == "example.com" {
+			devicesOnSite[row.DeviceID] = true
+		}
+	}
+	if concurrentCoverage.ScreenMillis != 60000 || !devicesOnSite[credential.DeviceID] || !devicesOnSite[eventID] {
+		t.Fatalf("concurrent coverage = %+v", concurrentCoverage)
+	}
+
+	const groupsPath = "/api/activity/device-groups"
+	groupBody := fmt.Sprintf(`{"name":"User device","deviceIds":["%s","%s"]}`, credential.DeviceID, eventID)
+	var group struct {
+		ID, Name  string
+		DeviceIDs []string
+	}
+	decode(t, browser.call("POST", groupsPath, groupBody, "application/json", 201), &group)
+	if group.ID == "" || len(group.DeviceIDs) != 2 {
+		t.Fatalf("device group = %+v", group)
+	}
+	browser.call("POST", groupsPath, groupBody, "application/json", 409)
+	browser.call("PUT", groupsPath+"/"+group.ID, strings.Replace(groupBody, "User device", "Renamed device", 1), "application/json", 200)
+	var deviceGroups []struct{ ID, Name string }
+	decode(t, browser.call("GET", groupsPath, "", "", 200), &deviceGroups)
+	if len(deviceGroups) != 1 || deviceGroups[0].ID != group.ID || deviceGroups[0].Name != "Renamed device" {
+		t.Fatalf("saved groups = %+v", deviceGroups)
+	}
+	groupFilter := "&deviceGroupId=" + group.ID
+	var groupReport struct {
+		Total        struct{ TotalMillis int64 }
+		DeviceGroups []struct {
+			Key  string
+			Time struct{ TotalMillis int64 }
+		}
+	}
+	decode(t, browser.call("GET", "/api/activity/report?from=2026-12-02&to=2026-12-02&timezone=UTC"+groupFilter, "", "", 200), &groupReport)
+	if groupReport.Total.TotalMillis != 60000 || len(groupReport.DeviceGroups) != 1 ||
+		groupReport.DeviceGroups[0].Key != group.ID || groupReport.DeviceGroups[0].Time.TotalMillis != 60000 {
+		t.Fatalf("grouped device report = %+v", groupReport)
+	}
+	groupTimeline := "/api/activity/timeline?from=2026-12-02T13:00:00Z&to=2026-12-02T13:01:00Z"
+	decode(t, browser.call("GET", groupTimeline+groupFilter, "", "", 200), &deviceTimeline)
+	if len(deviceTimeline.Items) != 2 {
+		t.Fatalf("grouped device timeline = %+v", deviceTimeline)
+	}
+	browser.call("GET", groupTimeline+groupFilter+"&deviceId="+eventID, "", "", 400)
+	browser.call("DELETE", groupsPath+"/"+group.ID, "", "", 204)
+	browser.call("GET", groupTimeline+groupFilter, "", "", 404)
+	decode(t, browser.call("GET", groupTimeline, "", "", 200), &deviceTimeline)
+	if len(deviceTimeline.Items) != 2 {
+		t.Fatalf("device history after ungrouping = %+v", deviceTimeline)
+	}
+
 	var sources []struct {
 		Platform       string
 		LastRecordedAt *time.Time

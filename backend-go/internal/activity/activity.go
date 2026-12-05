@@ -38,6 +38,10 @@ var (
 func (s Service) Routes(mux *http.ServeMux, auth *identity.Identity) {
 	s.agentRoutes(mux, auth)
 	for pattern, handler := range map[string]func(http.ResponseWriter, *http.Request, identity.Session){
+		"GET /api/activity/device-groups":                      s.deviceGroups,
+		"POST /api/activity/device-groups":                     s.saveDeviceGroup,
+		"PUT /api/activity/device-groups/{id}":                 s.saveDeviceGroup,
+		"DELETE /api/activity/device-groups/{id}":              s.deleteDeviceGroup,
 		"GET /api/activity/devices":                            s.devices,
 		"PUT /api/activity/devices/{id}":                       s.saveDevice,
 		"POST /api/activity/devices/{id}/events":               s.ingest,

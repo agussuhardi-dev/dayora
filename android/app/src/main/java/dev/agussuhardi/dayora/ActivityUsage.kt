@@ -36,7 +36,10 @@ internal class ActivityUsage(private val repository: Repository) {
     companion object {
         private const val DAY = 86_400_000L
         private const val EVENT_SETTLE_MILLIS = 7_000L
+        private const val MIN_FOREGROUND_SYNC_INTERVAL_MILLIS = 60_000L
         private const val RECORDS = "activity-usage"
+        private const val MAX_SAMPLE_GAP_MILLIS = 7_000L
+        private const val FOREGROUND = "activity-foreground"
         private const val BROWSER = "activity-browser"
         private const val CURSOR = "activity-cursor"
         private const val ID = "cursor"
@@ -82,6 +85,7 @@ internal class ActivityUsage(private val repository: Repository) {
         val prefix = key(owner)
         if (enabled) {
             check(hasPermission()) { "Allow Usage Access before starting Activity." }
+            foregroundSample = null
             val pausedAt = prefs.getLong("$prefix.pausedAt",0)
             if (pausedAt in 1 until now) saveSpans(owner,listOf(UsageSpan(maxOf(pausedAt,now-DAY),now,"paused",true)),now)
             setCursor(owner,now)
@@ -232,22 +236,34 @@ internal class ActivityUsage(private val repository: Repository) {
         }.orEmpty()
 
     private data class BrowserSample(val owner: String, val at: Long, val app: String, val page: BrowserPage?, val excluded: Boolean)
+    private data class ForegroundSample(val owner: String, val at: Long, val app: String)
+    private var foregroundSample: ForegroundSample? = null
     private var browserSample: BrowserSample? = null
-    private var lastBrowserSyncAt: Long? = null
+    private var lastForegroundSyncAt: Long? = null
 
-    suspend fun observeBrowser(app: String?, page: BrowserPage?, now: Long) = mutex.withLock {
+    suspend fun observeForeground(app: String?, page: BrowserPage?, now: Long, applicationWindow: Boolean) = mutex.withLock {
         val owner = repository.owner
         val rules = exclusions(owner)
-        val current = if (app != null && page != null && repository.authenticated.value && tracking(owner)
-            && cachedPolicy(owner).has("exclusions") && ("APP" to app.lowercase(Locale.ROOT)) !in rules) {
+        val trackingApp = app?.takeIf {
+            repository.authenticated.value && tracking(owner) && ("APP" to it.lowercase(Locale.ROOT)) !in rules
+        }
+        val foreground = trackingApp?.takeIf { applicationWindow && hasPermission() }
+        val priorForeground = foregroundSample
+        foregroundSample = foreground?.let { ForegroundSample(owner, now, it) }
+        if (priorForeground != null && foreground == priorForeground.app && owner == priorForeground.owner &&
+            now - priorForeground.at in 1..MAX_SAMPLE_GAP_MILLIS) {
+            val record = JSONObject().put("start",priorForeground.at).put("end",now).put("app",foreground)
+            repository.db.store().put(Record(owner,FOREGROUND,priorForeground.at.toString(),record.toString()))
+        }
+        val current = if (trackingApp != null && page != null && cachedPolicy(owner).has("exclusions")) {
             val hidden = ("DOMAIN" to page.domain) in rules
-            BrowserSample(owner, now, app, page.takeUnless { hidden }, hidden)
+            BrowserSample(owner, now, trackingApp, page.takeUnless { hidden }, hidden)
         } else null
         val previous = browserSample
         browserSample = current
         if (previous != null && previous.owner == owner && repository.authenticated.value && tracking(owner) &&
             ("APP" to previous.app.lowercase(Locale.ROOT)) !in rules &&
-            now - previous.at in 1..7_000L) {
+            now - previous.at in 1..MAX_SAMPLE_GAP_MILLIS) {
             val hidden = previous.excluded || previous.page?.let { ("DOMAIN" to it.domain) in rules } == true
             val record = JSONObject().put("start", previous.at).put("end", now).put("app", previous.app)
                 .put("excluded", hidden)
@@ -255,17 +271,17 @@ internal class ActivityUsage(private val repository: Repository) {
                 record.put("domain", previous.page.domain).put("title", previous.page.title)
             }
             repository.db.store().put(Record(owner,BROWSER,previous.at.toString(),record.toString()))
-            if (!hidden && syncing(owner)) scheduleBrowserSync()
         }
+        if (trackingApp != null && syncing(owner)) scheduleForegroundSync()
     }
 
-    private fun scheduleBrowserSync() {
+    private fun scheduleForegroundSync() {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (lastBrowserSyncAt?.let { now - it < 60_000L } == true) return
+        if (lastForegroundSyncAt?.let { now - it < MIN_FOREGROUND_SYNC_INTERVAL_MILLIS } == true) return
         val request = OneTimeWorkRequestBuilder<ActivityUsageWorker>()
-            .setInitialDelay(EVENT_SETTLE_MILLIS, TimeUnit.MILLISECONDS).build()
-        WorkManager.getInstance(context).enqueueUniqueWork("dayora-browser-activity", ExistingWorkPolicy.KEEP, request)
-        lastBrowserSyncAt = now
+            .setInitialDelay(EVENT_SETTLE_MILLIS + 3_000L, TimeUnit.MILLISECONDS).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("dayora-foreground-activity", ExistingWorkPolicy.KEEP, request)
+        lastForegroundSyncAt = now
     }
 
     suspend fun logBlocked(app: String, feature: BlockableFeature? = null) = mutex.withLock {
@@ -296,6 +312,8 @@ internal class ActivityUsage(private val repository: Repository) {
         repository.db.withTransaction {
             repository.db.store().deleteKind(owner,RECORDS)
             repository.db.store().deleteKind(owner,BROWSER)
+            repository.db.store().deleteKind(owner,FOREGROUND)
+            foregroundSample = null
             browserSample = null
             setCursor(owner,System.currentTimeMillis())
         }
@@ -312,10 +330,10 @@ internal class ActivityUsage(private val repository: Repository) {
         val signals = usageEvents(context,from-DAY,to) ?: return
         val spans = usageSpans(signals,from,to)
         if(owner!=repository.owner||!repository.authenticated.value)return
-        saveSpans(owner,spans,to)
+        saveSpans(owner,spans,to,from)
     }
 
-    private suspend fun saveSpans(owner: String, spans: List<UsageSpan>, to: Long) = repository.db.withTransaction {
+    private suspend fun saveSpans(owner: String, spans: List<UsageSpan>, to: Long, from: Long = to) = repository.db.withTransaction {
         val exclusions = exclusions(owner)
         val sync = syncing(owner)
         val observations = repository.db.store().list(owner,BROWSER).map { record ->
@@ -325,7 +343,12 @@ internal class ActivityUsage(private val repository: Repository) {
                 item.optBoolean("excluded"))
         }.groupBy { it.app }.mapValues { (_, items) -> items.sortedBy { it.start } }
         val syncSince = prefs.getLong("${key(owner)}.syncSince", 0)
-        for(span in spans.asSequence().flatMap { splitUsageSpan(it, syncSince) }){
+        val confirmed = if (from < to) repository.db.store().list(owner,FOREGROUND).map { record ->
+            val item = JSONObject(record.json)
+            UsageSpan(item.getLong("start"),item.getLong("end"),item.getString("app"))
+        } else emptyList()
+        val captured = fillConfirmedForegroundGaps(spans,confirmed,from,to)
+        for(span in captured.asSequence().flatMap { splitUsageSpan(it, syncSince) }){
             if (!span.state && ("APP" to span.target.lowercase(Locale.ROOT)) in exclusions) continue
             suspend fun save(start: Long, end: Long, page: BrowserPage?) {
                 if (start >= end) return
@@ -351,7 +374,7 @@ internal class ActivityUsage(private val repository: Repository) {
             }
             save(cursor,span.end,null)
         }
-        repository.db.store().deleteBrowserBefore(owner,to)
+        repository.db.store().deleteActivitySamplesBefore(owner,to - MAX_SAMPLE_GAP_MILLIS)
         setCursor(owner,to)
     }
 

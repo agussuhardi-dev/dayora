@@ -17,14 +17,18 @@ describe('AnalyticsPage Material date filters', () => {
       ...Array.from({length:10}, (_,index) => ({...empty,date:`2026-11-${20+index}`})),
       {...summary,date:'2026-12-03',usageMillis:5400000},
     ]))};
+    const activity = {
+      devices: () => of([{id:'mac',name:'Mac',platform:'MACOS',syncEnabled:true}]),
+      report: vi.fn(() => of({total:{totalMillis:0}})),
+      coverage: vi.fn(() => of({dayMillis:86400000,screenMillis:3600000,timerMillis:0,
+        unknownMillis:82800000,remainingMillis:0,gaps:[],
+        startsAt:'2026-12-02T16:00:00Z',endsAt:'2026-12-03T16:00:00Z',elapsedUntil:'2026-12-03T16:00:00Z',
+        details:[{kind:'DOMAIN',key:'youtube.com',label:'youtube.com',device:'Mac',from:'2026-12-03T02:00:00Z',to:'2026-12-03T03:00:00Z'}]})),
+    };
     const workspace = {selectedId:signal('workspace'),workspaces:signal([{id:'workspace',name:'Personal'}])};
     TestBed.configureTestingModule({imports:[AnalyticsPage],providers:[
       provideRouter([]), {provide:Api,useValue:api}, {provide:WorkspaceService,useValue:workspace},
-      {provide:ActivityApi,useValue:{report:()=>of({total:{totalMillis:0}}),
-        coverage:()=>of({dayMillis:86400000,screenMillis:3600000,timerMillis:0,manualMillis:0,
-          unknownMillis:82800000,remainingMillis:0,gaps:[],
-          startsAt:'2026-12-02T16:00:00Z',endsAt:'2026-12-03T16:00:00Z',elapsedUntil:'2026-12-03T16:00:00Z',
-          details:[{kind:'DOMAIN',key:'youtube.com',label:'youtube.com',device:'Mac',from:'2026-12-03T02:00:00Z',to:'2026-12-03T03:00:00Z'}]})}},
+      {provide:ActivityApi,useValue:activity},
     ]});
     const fixture = TestBed.createComponent(AnalyticsPage);
     fixture.detectChanges();
@@ -56,6 +60,16 @@ describe('AnalyticsPage Material date filters', () => {
     fixture.nativeElement.querySelector('.mat-mdc-paginator-navigation-next').click();
     fixture.detectChanges();
     expect(dates()).toEqual(['2026-11-20']);
+    page.device = 'mac';
+    page.category = 'ENTERTAINMENT';
+    page.refresh();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const filters = {deviceId:'mac',category:'ENTERTAINMENT'};
+    expect(api.analyticsDaily).toHaveBeenLastCalledWith('2026-11-20','2026-12-03','Asia/Makassar','workspace',filters);
+    expect(activity.coverage).toHaveBeenLastCalledWith('2026-12-03','Asia/Makassar',true,filters);
+    expect(activity.report).toHaveBeenLastCalledWith({from:'2026-12-03',to:'2026-12-03',...filters},'Asia/Makassar',true);
+    expect(fixture.nativeElement.textContent).toContain('Mac · ENTERTAINMENT');
     expect(page.duration(0)).toBe('0s');
   });
 });

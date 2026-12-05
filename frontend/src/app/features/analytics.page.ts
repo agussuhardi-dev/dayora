@@ -1,6 +1,6 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { InvalidationService } from '../invalidation.service';
-import { Component, computed, effect, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom, forkJoin } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -8,12 +8,14 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatNativeDateModule } from '@angular/material/core';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
 import { MatInputModule } from '@angular/material/input';
 import { MatIconModule } from '@angular/material/icon';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { Api, AnalyticsDay, AnalyticsSummary } from '../api';
 import { WorkspaceService } from '../workspace.service';
 import { AnalyticsTimePie } from './analytics-time-pie.component';
+import { activityCategories, ActivityApi, ActivityCategory, ActivityDevice, ActivityFilters } from './activity/activity.api';
 import { ActivityCoverageComponent } from './activity/activity-coverage.component';
 import { analyticsTimeByCategory, analyticsTimeCategories, formatAnalyticsDuration } from './analytics-time';
 
@@ -28,12 +30,18 @@ interface MetricCard {
 }
 
 @Component({
-  selector:'app-analytics',imports:[RouterLink, FormsModule, MatButtonModule, MatNativeDateModule, MatDatepickerModule, MatFormFieldModule, MatInputModule, MatIconModule, MatPaginatorModule, AnalyticsTimePie, ActivityCoverageComponent],
+  selector:'app-analytics',imports:[RouterLink, FormsModule, MatButtonModule, MatNativeDateModule, MatDatepickerModule, MatFormFieldModule, MatInputModule, MatIconModule, MatSelectModule, MatPaginatorModule, AnalyticsTimePie, ActivityCoverageComponent],
   template:`<section class="workspace-feature">
     <header class="feature-heading dayora-hero" data-hero="desk">
       <div><h1>Analytics</h1></div>
       <a mat-stroked-button routerLink="/time-entries"><mat-icon>schedule</mat-icon>Time entries</a>
     </header>
+    <div class="report-presets">
+      <button mat-stroked-button type="button" (click)="setRange(1)">Current day</button>
+      <button mat-stroked-button type="button" (click)="setRange(7)">Last 7 days</button>
+      <button mat-button type="button" (click)="clearActivityFilters()" [disabled]="!device && !category">Clear activity filters</button>
+      <a mat-button routerLink="/activity">Activity &amp; privacy</a>
+    </div>
     <form class="dayora-form-row feature-panel" (ngSubmit)="refresh()">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>From</mat-label>
@@ -51,8 +59,26 @@ interface MetricCard {
         <mat-label>Timezone</mat-label>
         <input matInput name="timezone" [(ngModel)]="timezone" required>
       </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Device</mat-label>
+        <mat-select name="device" [(ngModel)]="device">
+          <mat-option value="">All devices</mat-option>
+          @for (item of devices(); track item.id) {<mat-option [value]="item.id">{{item.name}} · {{item.platform}}</mat-option>}
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Category</mat-label>
+        <mat-select name="category" [(ngModel)]="category">
+          <mat-option value="">All categories</mat-option>
+          @for (item of categories; track item) {<mat-option [value]="item">{{item}}</mat-option>}
+        </mat-select>
+      </mat-form-field>
       <button mat-flat-button type="submit" [disabled]="loading() || !workspace.selectedId()">Show report</button>
     </form>
+    @if(devicesUnavailable()){<p role="status">Could not load devices.
+      <button mat-button type="button" (click)="loadDevices()">Retry</button>
+    </p>}
+    @if(activityScope(); as scope){<p class="report-scope">Device activity · {{scope}}</p>}
     @if(error()){<p role="alert">{{error()}}</p>}
     @if(loading()){<p role="status">Loading analytics…</p>}
     @else if(summary();as data){
@@ -78,7 +104,7 @@ interface MetricCard {
       </dl>
     }
     @if(appliedReport(); as report){
-      <app-activity-coverage [date]="report.end" [timezone]="report.timezone" [detailed]="true" />
+      <app-activity-coverage [date]="report.end" [timezone]="report.timezone" [detailed]="true" [filters]="report.filters" [scopeLabel]="activityScope() || 'All devices'" />
       <app-analytics-time-pie [report]="report" />
     }
     @if(summary()){
@@ -121,6 +147,8 @@ interface MetricCard {
     }
   </section>`,
   styles:[`
+    .report-presets{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+    .report-scope{color:var(--dayora-muted)}
     .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:12px;margin:18px 0}
     .metrics .metric-card{min-width:0;display:flex;flex-direction:column;gap:16px;padding:16px;
       background:linear-gradient(150deg,color-mix(in srgb,var(--metric-accent) 10%,var(--dayora-solid)),var(--dayora-solid))}
@@ -164,6 +192,12 @@ export class AnalyticsPage {
   from:Date|null=new Date(this.today.getFullYear(),this.today.getMonth(),this.today.getDate()-29);
   to:Date|null=this.today;
   timezone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  private readonly activityApi = inject(ActivityApi);
+  readonly categories = activityCategories;
+  readonly devices = signal<ActivityDevice[]>([]);
+  readonly devicesUnavailable = signal(false);
+  device = '';
+  category: ActivityCategory | '' = '';
   daily=signal<AnalyticsDay[]>([]);
   newestFirst=computed(()=>[...this.daily()].sort((a,b)=>b.date.localeCompare(a.date)));
   pageIndex=signal(0);
@@ -196,12 +230,36 @@ export class AnalyticsPage {
   readonly chartMax = computed(() => Math.max(0, ...this.chart().flatMap(bucket => bucket.series.map(item => item.seconds))));
   readonly hasActivityTime = computed(() => this.chartMax() > 0);
   summary=signal<AnalyticsSummary|null>(null); loading=signal(false); error=signal('');
-  readonly appliedReport = signal<{ workspaceId: string; timezone: string; end: string } | null>(null);
+  readonly appliedReport = signal<{ workspaceId: string; timezone: string; end: string; filters: ActivityFilters } | null>(null);
+  readonly activityScope = computed(() => {
+    const filters = this.appliedReport()?.filters;
+    if (!filters?.deviceId && !filters?.category) return '';
+    const device = this.devices().find(item => item.id === filters.deviceId);
+    return [device?.name ?? (filters.deviceId ? 'Selected device' : 'All devices'), filters.category]
+      .filter(Boolean).join(' · ');
+  });
   private request=0;
   constructor(public api:Api,public workspace:WorkspaceService, invalidation:InvalidationService){
+    void this.loadDevices();
     invalidation.invalidated.pipe(takeUntilDestroyed()).subscribe(()=>{this.refresh();});
      effect(()=>{const id=workspace.selectedId(); untracked(()=>{++this.request;this.summary.set(null);this.daily.set([]);this.error.set('');this.loading.set(false);this.appliedReport.set(null);if(id)void this.load(id);});}); }
   refresh(){const id=this.workspace.selectedId();if(id)void this.load(id);}
+  async loadDevices() {
+    this.devicesUnavailable.set(false);
+    try { this.devices.set(await firstValueFrom(this.activityApi.devices())); }
+    catch { this.devicesUnavailable.set(true); }
+  }
+  setRange(days: number) {
+    const to = new Date();
+    this.from = new Date(to.getFullYear(), to.getMonth(), to.getDate() - days + 1);
+    this.to = to;
+    this.refresh();
+  }
+  clearActivityFilters() {
+    this.device = '';
+    this.category = '';
+    this.refresh();
+  }
   changePage(event:PageEvent){
     this.pageIndex.set(event.pageIndex);
     this.pageSize.set(event.pageSize);
@@ -211,16 +269,21 @@ export class AnalyticsPage {
     this.pageIndex.set(0);
     this.summary.set(null);this.daily.set([]);this.error.set('');
     const from=this.dateParam(this.from), to=this.dateParam(this.to);
-    if(!from||!to||to<from||(Date.parse(to)-Date.parse(from))/86400000>365){this.loading.set(false);this.error.set('Choose a date range of 1–366 days.');return;}
+    if(!from||!to||to<from||(Date.parse(to)-Date.parse(from))/86400000>365){this.appliedReport.set(null);this.loading.set(false);this.error.set('Choose a date range of 1–366 days.');return;}
     const timezone=this.timezone.trim();
     try { new Intl.DateTimeFormat('en',{timeZone:timezone}); }
-    catch { this.loading.set(false); this.error.set('Enter a valid timezone.'); return; }
-    this.appliedReport.set({ workspaceId: id, timezone, end: to });
+    catch { this.appliedReport.set(null); this.loading.set(false); this.error.set('Enter a valid timezone.'); return; }
+    const filters: ActivityFilters = {
+      ...(this.device ? { deviceId: this.device } : {}),
+      ...(this.category ? { category: this.category } : {}),
+    };
+    this.appliedReport.set({ workspaceId: id, timezone, end: to, filters });
+    const filterArgs: [ActivityFilters?] = this.device || this.category ? [filters] : [];
     this.loading.set(true);
     try{
       const report=await firstValueFrom(forkJoin({
-        summary:this.api.analyticsSummary(from,to,timezone,id),
-        daily:this.api.analyticsDaily(from,to,timezone,id)
+        summary:this.api.analyticsSummary(from,to,timezone,id,...filterArgs),
+        daily:this.api.analyticsDaily(from,to,timezone,id,...filterArgs)
       }));
       if(request===this.request&&id===this.workspace.selectedId()){this.summary.set(report.summary);this.daily.set(report.daily);}
     }

@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { MatSelectHarness } from '@angular/material/select/testing';
 import { of, throwError } from 'rxjs';
 import { LocalStore } from '../../local-store';
-import { ActivityApi, ActivityItem, ActivityReport, ActivityTime } from './activity.api';
+import { ActivityApi, ActivityFilters, ActivityItem, ActivityReport, ActivityTime } from './activity.api';
 import { ActivityPage } from './activity.page';
 import { ActivityTargetIcon, activityTargetDisplay } from './activity-target-icon.component';
 
@@ -17,6 +17,8 @@ describe('ActivityPage',()=>{
       {kind:'FOCUS',key:'task:report',label:'Focus · Write report',device:null,from:'2026-12-03T00:00:00Z',to:'2026-12-03T00:25:00Z',mode:'POMODORO'},
       {kind:'HABIT',key:'reading',label:'Read',device:null,from:'2026-12-03T00:25:00Z',to:'2026-12-03T01:00:00Z'},
       {kind:'FOCUS',key:'task:review',label:'Focus · Review notes',device:null,from:'2026-12-03T01:00:00Z',to:'2026-12-03T01:15:00Z',mode:'NORMAL'},
+      {kind:'DOMAIN',key:'example.com',label:'example.com',pageTitle:'Mac visit',device:'Demo Mac',deviceId:'mac',from:'2026-12-03T01:20:00Z',to:'2026-12-03T01:21:00Z'},
+      {kind:'DOMAIN',key:'example.com',label:'example.com',pageTitle:'Phone visit',device:'Demo phone',deviceId:'phone',from:'2026-12-03T01:20:00Z',to:'2026-12-03T01:21:00Z'},
     ]};
 
   it('renders account time and follows the timeline cursor',async()=>{
@@ -31,14 +33,22 @@ describe('ActivityPage',()=>{
     const row:ActivityItem={id:'event-one',deviceId:'phone',kind:'USAGE',targetType:'APP',target:'com.sample.reader',
       application:null,category:'STUDY',startedAt:'2026-12-03T02:00:00Z',endedAt:'2026-12-03T02:01:20Z',time};
     const api={
-      coverage:vi.fn(()=>of(coverage)),
+      coverage:vi.fn((_date:string,_zone:string,_detailed:boolean,_filters:ActivityFilters)=>of({...coverage,details:[...coverage.details,
+        {kind:'APP',key:'macos.bundle.id.com.google.chrome',label:'Google Chrome',device:'Demo Mac',deviceId:'mac',
+          from:'2026-12-03T01:22:00Z',to:'2026-12-03T01:23:00Z'},
+        {kind:'APP',key:'com.sample.reader',label:'Reader',device:'Demo phone',deviceId:'phone',
+          from:'2026-12-03T01:22:00Z',to:'2026-12-03T01:23:00Z'},
+      ]})),
       devices:vi.fn(()=>of([
         {id:'phone',name:'Demo phone',platform:'ANDROID',syncEnabled:true},
         {id:'mac',name:'Demo Mac',platform:'MACOS',syncEnabled:true},
         {id:'offline',name:'Local phone',platform:'ANDROID',syncEnabled:false},
       ])),
+      deviceGroups:vi.fn(()=>of([])),
+      saveDeviceGroup:vi.fn(()=>of({id:'personal-group',name:'Personal device',deviceIds:['phone','mac']})),
+      deleteDeviceGroup:vi.fn(()=>of(undefined)),
       appIcons:vi.fn(()=>of([{target:'com.sample.reader',png:'aWNvbg=='}])),
-      report:vi.fn(()=>of(report)),timeline:vi.fn()
+      report:vi.fn(()=>of(report)),timeline:vi.fn((_query: ActivityFilters) => of({items:[row],nextCursor:null as string|null}))
         .mockReturnValueOnce(of({items:[row],nextCursor:'second'}))
         .mockReturnValueOnce(of({items:[{...row,id:'event-two',target:'com.sample.notes'}],nextCursor:null})),
     };
@@ -48,15 +58,26 @@ describe('ActivityPage',()=>{
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('1m 20s');
-    expect(api.coverage).toHaveBeenCalledWith(report.to,report.timezone,true);
+    expect(api.coverage).toHaveBeenCalledWith(report.to,report.timezone,true,{});
+    const summary = fixture.nativeElement.querySelector('.day-summary');
+    expect(summary.querySelector('[data-kind="APP"]').textContent).toContain('1h');
+    expect(summary.querySelector('[data-kind="UNKNOWN"]').textContent).toContain('Past time without records');
+    expect(summary.querySelector('[data-kind="REMAINING"]').textContent).toContain('22h');
+    expect(fixture.nativeElement.textContent).not.toContain('Add activity');
     const dayTimeline=fixture.nativeElement.querySelector('.timeline-table');
     expect(dayTimeline.textContent).toContain('Focus · Write report');
     expect(dayTimeline.textContent).toContain('Pomodoro');
     expect(dayTimeline.textContent).toContain('Count Up');
     expect(dayTimeline.textContent).toContain('Read');
+    expect(dayTimeline.textContent).toContain('Mac visit');
+    expect(dayTimeline.textContent).toContain('Phone visit');
+    expect(dayTimeline.querySelector('img[src="/api/activity/site-icons/example.com"]')).not.toBeNull();
+    expect(dayTimeline.querySelector('img[src="icons/activity/com.android.chrome.webp"]')).not.toBeNull();
+    expect(dayTimeline.querySelector('img[src="data:image/png;base64,aWNvbg=="]')).not.toBeNull();
+    expect(dayTimeline.querySelector('tr[data-kind="FOCUS"] mat-icon').textContent.trim()).toBe('timer');
     const tabs = [...fixture.nativeElement.querySelectorAll('[role="tab"]')]
       .map(tab => (tab as HTMLElement).textContent?.trim());
-    expect(tabs).toEqual(['Overview', 'Desktop agents', 'Privacy']);
+    expect(tabs).toEqual(['Overview', 'Desktop agents', 'Devices', 'Privacy']);
     expect(fixture.nativeElement.textContent).toContain('Demo phone');
     const sources=fixture.nativeElement.querySelector('.usage-sources');
     expect(sources.textContent).toContain('1m 20s synced');
@@ -66,6 +87,13 @@ describe('ActivityPage',()=>{
     expect(fixture.nativeElement.querySelector('.target-row img[src="/api/activity/site-icons/example.com"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.target-usage').textContent).toContain('Latest page: Example article');
     expect(fixture.nativeElement.querySelector('.target-row img[src="data:image/png;base64,aWNvbg=="]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('.timeline-table table')).toHaveLength(1);
+    const dateRange = [...fixture.nativeElement.querySelectorAll('.timeline-modes button')].find(
+      (button: HTMLButtonElement) => button.textContent?.includes('Date range')) as HTMLButtonElement;
+    dateRange.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.timeline-table table')).toHaveLength(1);
+    expect(dayTimeline.textContent).not.toContain('Phone visit');
     expect(fixture.nativeElement.querySelector('.timeline-row img[src="data:image/png;base64,aWNvbg=="]')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('80%');
     expect(fixture.nativeElement.textContent).toContain('20%');
@@ -78,7 +106,50 @@ describe('ActivityPage',()=>{
     await fixture.componentInstance.load();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Could not load the device timeline');
+    const macRow = {...row, id:'mac-entry', deviceId:'mac', pageTitle:'Mac activity'};
+    api.timeline.mockImplementation(query => of({
+      items: query.deviceId === 'phone' ? [row] : query.deviceId === 'mac' ? [macRow] : [macRow,row],
+      nextCursor:null,
+    }));
+    api.coverage.mockImplementation((_date,_zone,_detailed,filters) => of({
+      ...coverage,
+      details:coverage.details.filter(item => !item.deviceId || !filters.deviceId || item.deviceId === filters.deviceId),
+    }));
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const select = await loader.getHarness(MatSelectHarness.with({selector:'.timeline-device-filter mat-select'}));
+    expect(await select.getValueText()).toContain('All devices');
+    await select.open();
+    await (await select.getOptions({text:/Demo phone/}))[0].click();
+    expect(api.timeline).toHaveBeenLastCalledWith(expect.objectContaining({deviceId:'phone',respectPrivacy:true}));
+    expect(api.coverage).toHaveBeenLastCalledWith(report.to,report.timezone,true,{deviceId:'phone'});
+    expect(fixture.nativeElement.querySelector('.timeline-table tbody').textContent).toContain('Demo phone');
+    expect(fixture.nativeElement.querySelector('.timeline-table tbody').textContent).not.toContain('Mac activity');
+    fixture.componentInstance.timelineRange.set(false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.timeline-table tbody').textContent).toContain('Phone visit');
+    expect(fixture.nativeElement.querySelector('.timeline-table tbody').textContent).not.toContain('Mac visit');
+    await select.open();
+    await (await select.getOptions({text:/All devices/}))[0].click();
+    expect(fixture.nativeElement.querySelector('.timeline-table tbody').textContent).toContain('Mac visit');
+    expect(fixture.nativeElement.querySelector('.timeline-table tbody').textContent).toContain('Phone visit');
+
     expect(fixture.componentInstance.topTargets().map(target=>target.key)).toEqual(['example.com','com.sample.reader']);
+    const page = fixture.componentInstance;
+    page.groupName = 'Personal device';
+    page.groupMembers = ['phone','mac'];
+    await page.saveDeviceGroup();
+    fixture.detectChanges();
+    expect(api.saveDeviceGroup).toHaveBeenCalledWith(null,{name:'Personal device',deviceIds:['phone','mac']});
+    await select.open();
+    expect(await select.getOptions({text:/Demo phone|Demo Mac/})).toHaveLength(0);
+    await (await select.getOptions({text:/Personal device/}))[0].click();
+    expect(api.timeline).toHaveBeenLastCalledWith(expect.objectContaining({deviceGroupId:'personal-group',respectPrivacy:true}));
+    expect(api.coverage).toHaveBeenLastCalledWith(report.to,report.timezone,true,{deviceGroupId:'personal-group'});
+    await page.ungroupDevices(page.deviceGroups()[0]);
+    fixture.detectChanges();
+    expect(await select.getValueText()).toContain('All devices');
+    expect(api.deleteDeviceGroup).toHaveBeenCalledWith('personal-group');
+
   });
 
   it('hides desktop apps across timeline pages and saves changes per account',async()=>{
@@ -111,6 +182,8 @@ describe('ActivityPage',()=>{
       expect(page.topTargets().map(target=>target.key)).toEqual([editor]);
       expect(page.share(time.totalMillis)).toBe(100);
       expect(api.appIcons.mock.calls).toEqual([[[editor]]]);
+      page.timelineRange.set(true);
+      fixture.detectChanges();
       expect(fixture.nativeElement.textContent).toContain('No visible entries on this page.');
       await page.loadMore();
       expect(page.timeline().map(item=>item.target)).toEqual([editor]);

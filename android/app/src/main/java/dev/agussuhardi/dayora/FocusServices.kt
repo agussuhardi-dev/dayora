@@ -177,10 +177,14 @@ class FocusBlockerService:AccessibilityService(){
   override fun run() {
    val root = if (screenAvailable() && usage.tracking()) rootInActiveWindow else null
    val app = root?.packageName?.toString()
-   val page = try { if (app != null && handlesWebAddresses(app)) root?.browserPage(app) else null }
+   val window = root?.window
+   val applicationWindow = try {
+    window?.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+   } finally { window?.recycle() }
+   val page = try { if (app != null && handlesWebAddresses(app)) root.browserPage(app) else null }
    finally { root?.recycle() }
    val now = System.currentTimeMillis()
-   policyScope.launch { usage.observeBrowser(app, page, now) }
+   policyScope.launch { usage.observeForeground(app, page, now, applicationWindow) }
    handler.postDelayed(this, 5_000)
   }
  }
@@ -191,7 +195,13 @@ class FocusBlockerService:AccessibilityService(){
   if(key=="blockedEnabled"||key=="blockedUntil"||key=="blocked")scheduleForegroundCheck()
  }
  private val screenListener=object:BroadcastReceiver(){
-  override fun onReceive(context:Context,intent:Intent)=scheduleForegroundCheck()
+  override fun onReceive(context:Context,intent:Intent) {
+   if (::usage.isInitialized) {
+    handler.removeCallbacks(browserSample)
+    handler.post(browserSample)
+   }
+   scheduleForegroundCheck()
+  }
  }
  override fun onServiceConnected(){
   super.onServiceConnected()

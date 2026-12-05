@@ -4,7 +4,7 @@
       <h1>Activity</h1>
       <p>See where your screen time goes, during Focus and throughout the day.</p>
     </div>
-    <button mat-icon-button type="button" aria-label="Refresh Activity" (click)="load();loadDevices()" [disabled]="loading()"><mat-icon>refresh</mat-icon></button>
+    <button mat-icon-button type="button" aria-label="Refresh Activity" (click)="load();loadDevices();loadDeviceGroups()" [disabled]="loading()"><mat-icon>refresh</mat-icon></button>
   </header>
 
   <mat-tab-group animationDuration="180ms" [preserveContent]="true"
@@ -31,7 +31,7 @@
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>Device</mat-label>
           <mat-select [(ngModel)]="device" name="device"><mat-option value="">All devices</mat-option>
-            @for(item of devices();track item.id){<mat-option [value]="item.id">{{item.name}} · {{item.platform}}</mat-option>}
+            @for(item of deviceOptions();track item.id){<mat-option [value]="item.id">{{item.name}}</mat-option>}
           </mat-select>
         </mat-form-field>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -55,19 +55,90 @@
         </mat-select>
         <mat-hint>Hide apps from rankings and the device timeline in this browser.</mat-hint>
       </mat-form-field>
-      <div><mat-checkbox [checked]="showIdle()" (change)="showIdle.set($event.checked)">Show idle status in timeline</mat-checkbox></div>
+      <div><mat-checkbox [checked]="showIdle()" (change)="showIdle.set($event.checked)">Show idle status in date range</mat-checkbox></div>
       }
 
       @if(reportError()){<p class="activity-alert" role="alert">{{reportError()}}</p>}
       @if(loading()){<mat-progress-bar mode="indeterminate" aria-label="Loading Activity"/>}
-      @else if(report();as result){
-        <app-activity-coverage [date]="result.to" [timezone]="result.timezone" [detailed]="true" />
+      @if(report();as result){
+        <ng-template #timelineDeviceFilter>
+          <mat-form-field class="timeline-device-filter" appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Timeline device</mat-label>
+            <mat-select [value]="appliedDevice()" [disabled]="loading()" (selectionChange)="setTimelineDevice($event.value)">
+              <mat-select-trigger>
+                <span class="device-option-trigger">
+                  <mat-icon aria-hidden="true">{{deviceIcon(selectedDeviceOption()?.platform ?? 'GROUP')}}</mat-icon>
+                  {{selectedDeviceOption()?.name || 'All devices'}}
+                </span>
+              </mat-select-trigger>
+              <mat-option value=""><mat-icon aria-hidden="true">devices</mat-icon>All devices</mat-option>
+              @for(item of deviceOptions();track item.id){
+                <mat-option [value]="item.id">
+                  <mat-icon aria-hidden="true">{{deviceIcon(item.platform)}}</mat-icon>
+                  <span class="device-option-detail">
+                    <strong>{{item.name}}</strong>
+                    <small>
+                      {{item.memberCount ? item.memberCount + ' grouped entries' : item.platform}}
+                      @if(item.lastRecordedAt){ · {{item.lastRecordedAt | date:'MMM d, HH:mm'}} }
+                      @else { · No activity yet }
+                    </small>
+                  </span>
+                </mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </ng-template>
+        <ng-template #rangeTimelineRows>
+          @for(item of timeline();track item.deviceId + ':' + item.id){
+            @let display = targetDisplay(item.targetType,item.target,item.application,item.targetType==='APP' ? item.appName : undefined);
+            <tr class="timeline-row">
+              <td>{{item.startedAt | date:'MMM d, HH:mm'}}
+                @if(item.endedAt && item.kind==='USAGE'){ – {{item.endedAt | date:'HH:mm'}} }
+              </td>
+              <td><div class="range-activity">
+                <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage"
+                  [initials]="item.kind==='BLOCKED' ? undefined : display.initials" [fallback]="item.kind==='BLOCKED'?'block':display.icon" />
+                <div>
+                  <strong [title]="item.target">{{item.pageTitle || display.label}}</strong>
+                  @if(item.pageTitle){<small>{{display.label}}</small>}
+                  @if(item.application && !item.target.startsWith(item.application + '/')){
+                    <small>{{item.appName || targetDisplay('APP',item.application).label}}</small>
+                  }
+                  @if(item.kind==='USAGE'){
+                    <small class="item-context">
+                      @if(item.time.focusMillis){<span>Focus {{format(item.time.focusMillis)}}</span>}
+                      @if(item.time.habitMillis){<span>Habit {{format(item.time.habitMillis)}}</span>}
+                      @if(item.time.outsideTimerMillis){<span>Outside timers {{format(item.time.outsideTimerMillis)}}</span>}
+                    </small>
+                  }
+                </div>
+              </div></td>
+              <td>{{deviceName(item.deviceId)}}</td>
+              <td>{{item.kind==='BLOCKED'?'Blocked':item.kind==='STATE'?'Device status':format(item.time.totalMillis)}}</td>
+            </tr>
+          }@empty{
+            @if(!timelineError()){
+              <tr><td colspan="4">{{next() ? 'No visible entries on this page.' : 'No visible timeline entries for these filters.'}}</td></tr>
+            }
+          }
+        </ng-template>
+        <ng-template #rangeTimelineFooter>
+          @if(timelineError()){<p class="activity-alert" role="alert">{{timelineError()}}</p>}
+          @if(next()){<button mat-stroked-button type="button" (click)="loadMore()" [disabled]="loadingMore()">Load more</button>}
+        </ng-template>
+        <app-activity-coverage [date]="result.to" [timezone]="result.timezone" [detailed]="true"
+          [filters]="appliedFilters()" [refreshKey]="coverageRevision()" [scopeLabel]="coverageScope()" [rangeRows]="rangeTimelineRows" [rangeFooter]="rangeTimelineFooter"
+          [(showRange)]="timelineRange" [rangeLabel]="result.from === result.to ? result.from : result.from + ' – ' + result.to"
+          [hiddenApps]="hiddenApps()" [timelineFilters]="timelineDeviceFilter" />
         <div class="metric-grid">
           <mat-card class="metric" appearance="outlined"><mat-icon>timelapse</mat-icon><span>Screen time</span><strong>{{format(result.total.totalMillis)}}</strong></mat-card>
           <mat-card class="metric" appearance="outlined"><mat-icon>center_focus_strong</mat-icon><span>Screen time during Focus</span><strong>{{format(result.total.focusMillis)}}</strong></mat-card>
           <mat-card class="metric" appearance="outlined"><mat-icon>repeat</mat-icon><span>Screen time during Habit</span><strong>{{format(result.total.habitMillis)}}</strong></mat-card>
           <mat-card class="metric" appearance="outlined"><mat-icon>schedule</mat-icon><span>Outside timers</span><strong>{{format(result.total.outsideTimerMillis)}}</strong></mat-card>
         </div>
+        @if(combinedDeviceMillis() > result.total.totalMillis){
+          <p class="muted">Combined device time {{format(combinedDeviceMillis())}}. Screen time counts overlapping minutes once.</p>
+        }
         @if(hasHiddenActivity()){
           <p class="muted">Screen time totals and the daily trend include hidden apps.</p>
         }
@@ -94,8 +165,8 @@
             <h2>Most used apps and sites</h2>
             @let scope = appliedFilters();
             <div class="ranking-scope">
-              <span>{{scope.deviceId ? deviceName(scope.deviceId) : 'All devices'}} · {{scope.category || 'All categories'}}</span>
-              @if(scope.deviceId || scope.category){
+              <span>{{appliedDevice() ? deviceName(appliedDevice()) : 'All devices'}} · {{scope.category || 'All categories'}}</span>
+              @if(appliedDevice() || scope.category){
                 <button mat-button type="button" (click)="clearScope()">Clear filters</button>
               }
               @if(hasHiddenActivity()){
@@ -123,7 +194,7 @@
               <button mat-button type="button" (click)="showMoreTargets()">Show more apps and sites</button>
             }
             @if(usageSources().length){
-              <details class="usage-sources">
+              <details class="usage-sources" [open]="combinedDeviceMillis() > result.total.totalMillis">
                 <summary>Usage by device</summary>
                 <ul>
                   @for(source of usageSources(); track source.id){
@@ -144,39 +215,6 @@
             <p class="muted">{{result.total.blockedAttempts}} recorded blocked attempts</p>
           </mat-card>
         </div>
-        <mat-card class="timeline" appearance="outlined">
-          <h2>Device timeline</h2>
-          @if(timelineError()){<p class="activity-alert" role="alert">{{timelineError()}}</p>}
-          @for(item of timeline();track item.deviceId+item.id){
-            @let display = targetDisplay(item.targetType,item.target,item.application,item.targetType==='APP' ? item.appName : undefined);
-            <article class="timeline-row">
-              <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage" [initials]="item.kind==='BLOCKED' ? undefined : display.initials" [fallback]="item.kind==='BLOCKED'?'block':display.icon" />
-              <div>
-                <strong [title]="item.target">{{item.pageTitle || display.label}}</strong>
-                @if(item.pageTitle){<span>{{display.label}}</span>}
-                <span>
-                  {{deviceName(item.deviceId)}} · {{item.startedAt | date:'MMM d, HH:mm'}}
-                  @if(item.endedAt && item.kind==='USAGE'){ – {{item.endedAt | date:'HH:mm'}} }
-                  @if(item.application && !item.target.startsWith(item.application + '/')){
-                    · {{item.appName || targetDisplay('APP',item.application).label}}
-                  }
-                </span>
-                @if(item.kind==='USAGE'){
-                  <span class="item-context">
-                    @if(item.time.focusMillis){<span>Focus {{format(item.time.focusMillis)}}</span>}
-                    @if(item.time.habitMillis){<span>Habit {{format(item.time.habitMillis)}}</span>}
-                    @if(item.time.outsideTimerMillis){<span>Outside timers {{format(item.time.outsideTimerMillis)}}</span>}
-                  </span>
-                }
-              </div>
-              <span>{{item.kind==='BLOCKED'?'Blocked':item.kind==='STATE'?'Device status':format(item.time.totalMillis)}}</span>
-            </article>
-          }@empty{
-            @if(next()){<p>No visible entries on this page.</p>}
-            @else{<p>No visible timeline entries for these filters.</p>}
-          }
-          @if(next()){<button mat-stroked-button type="button" (click)="loadMore()" [disabled]="loadingMore()">Load more</button>}
-        </mat-card>
       }
     </mat-tab>
 
@@ -228,6 +266,53 @@
         @if (agentMessage()) { <p role="status">{{agentMessage()}}</p> }
       </section>
     </mat-tab>
+    <mat-tab label="Devices">
+      <section class="feature-panel device-group-panel">
+        <h2>{{groupId ? 'Edit device group' : 'Group devices'}}</h2>
+        <form class="dayora-form-row" (ngSubmit)="saveDeviceGroup()">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Group name</mat-label>
+            <input matInput name="groupName" [(ngModel)]="groupName" maxlength="100" required>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Device entries</mat-label>
+            <mat-select name="groupMembers" [(ngModel)]="groupMembers" multiple>
+              @for(item of devices();track item.id){
+                @let existing = groupedDevices().get(item.id);
+                <mat-option [value]="item.id" [disabled]="!!existing && existing.id !== groupId">
+                  <mat-icon aria-hidden="true">{{deviceIcon(item.platform)}}</mat-icon>
+                  <span class="device-option-detail">
+                    <strong>{{item.name}}</strong>
+                    <small>{{item.platform}} · {{item.id.slice(0,8)}}
+                      @if(item.lastRecordedAt){ · {{item.lastRecordedAt | date:'MMM d, HH:mm'}} }
+                      @if(existing){ · {{existing.name}} }
+                    </small>
+                  </span>
+                </mat-option>
+              }
+            </mat-select>
+            <mat-hint>Choose at least two entries from the same device.</mat-hint>
+          </mat-form-field>
+          <button mat-flat-button [disabled]="groupingBusy() || !groupName.trim() || groupMembers.length<2">
+            {{groupId ? 'Save group' : 'Group devices'}}
+          </button>
+          @if(groupId){<button mat-button type="button" (click)="editDeviceGroup()" [disabled]="groupingBusy()">Cancel</button>}
+        </form>
+        @if(deviceGroupsError()){<p class="activity-alert" role="alert">{{deviceGroupsError()}}</p>}
+        <ul class="device-groups">
+          @for(group of deviceGroups();track group.id){
+            <li>
+              <div><strong>{{group.name}}</strong>
+                <small>{{group.deviceIds.length}} entries</small>
+              </div>
+              <button mat-button type="button" (click)="editDeviceGroup(group)" [disabled]="groupingBusy()">Edit</button>
+              <button mat-button type="button" (click)="ungroupDevices(group)" [disabled]="groupingBusy()">Ungroup</button>
+            </li>
+          }
+        </ul>
+      </section>
+    </mat-tab>
+
     <mat-tab label="Privacy">
       <mat-card class="timeline" appearance="outlined">
         <h2>Excluded targets</h2>
