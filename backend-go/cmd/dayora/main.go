@@ -80,7 +80,7 @@ func run(args []string) error {
 		return err
 	}
 
-	address := os.Getenv("DAYORA_GO_LISTEN")
+	address := os.Getenv("DAYORA_LISTEN")
 	if address == "" {
 		address = "127.0.0.1:8081"
 	}

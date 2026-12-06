@@ -17,7 +17,7 @@ curl http://127.0.0.1:8081/actuator/health
 
 Untuk Angular yang dijalankan mandiri, set `DAYORA_API_PROXY_TARGET=http://127.0.0.1:8081` sebelum `npm start`. Untuk APK staging, set `DAYORA_API_URL=https://origin-staging` sebagai environment variable atau Gradle property. Origin Android tetap memerlukan HTTPS. Pakai origin lama saat cutover produksi supaya Android bisa memakai antrean offline dengan identitas akun yang sama setelah login ulang.
 
-`DAYORA_GO_LISTEN` mengatur alamat server mandiri. Jalankan Compose dengan `SESSION_COOKIE_SECURE=true` pada origin HTTPS. Login memakai form `username` dan `password`. Ambil cookie dan header dari `GET /api/auth/csrf` sebelum register atau login, lalu ambil token baru setelah login.
+`DAYORA_LISTEN` mengatur alamat server mandiri. Jalankan Compose dengan `SESSION_COOKIE_SECURE=true` pada origin HTTPS. Login memakai form `username` dan `password`. Ambil cookie dan header dari `GET /api/auth/csrf` sebelum register atau login, lalu ambil token baru setelah login.
 
 Untuk membuat admin pertama, set `DAYORA_BOOTSTRAP_ADMIN_USERNAME` dan `DAYORA_BOOTSTRAP_ADMIN_PASSWORD` saat startup. `DAYORA_BOOTSTRAP_ADMIN_TIMEZONE` memakai UTC secara default. Akun yang sudah ada mempertahankan kredensialnya.
 

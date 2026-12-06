@@ -10,8 +10,8 @@ services:
       retries: 3
       start_period: 30s
     environment:
-      DAYORA_GO_DATABASE_URL: ${DAYORA_GO_DATABASE_URL:?Set DAYORA_GO_DATABASE_URL in .env to the Go PostgreSQL connection}
-      DAYORA_GO_LISTEN: 0.0.0.0:81
+      DAYORA_GO_DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env to the PostgreSQL connection}
+      DAYORA_LISTEN: 0.0.0.0:81
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/dayora-firebase.json
     group_add:

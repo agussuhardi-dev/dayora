@@ -16,12 +16,12 @@ if ! compose_env="$(env -u DAYORA_GO_DATABASE_URL docker compose --project-direc
   --env-file "$root/.env" -f "$root/compose.yaml" config --environment)"; then
   exit 1
 fi
-go_dsn="$(sed -n 's/^DAYORA_GO_DATABASE_URL=//p' <<< "$compose_env")"
+go_dsn="$(sed -n 's/^DATABASE_URL=//p' <<< "$compose_env")"
 firebase_file="$(sed -n 's/^FIREBASE_CREDENTIALS_FILE=//p' <<< "$compose_env")"
 unset compose_env
 case "$go_dsn" in
   postgres://*|postgresql://*) ;;
-  *) echo 'Isi DAYORA_GO_DATABASE_URL di .env dengan URL postgres:// atau postgresql:// untuk database Go. Format JDBC tidak didukung.' >&2; exit 1 ;;
+  *) echo 'Isi DATABASE_URL di .env dengan URL postgres:// atau postgresql:// untuk database Go. Format JDBC tidak didukung.' >&2; exit 1 ;;
 esac
 unset go_dsn
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=15 -o ConnectionAttempts=1 -o ServerAliveInterval=10 -o ServerAliveCountMax=2)
