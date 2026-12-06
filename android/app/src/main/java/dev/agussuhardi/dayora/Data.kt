@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.work.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -34,12 +36,13 @@ import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.tasks.await
 
 @Entity(primaryKeys=["owner","kind","id"])
-data class Record(val owner:String,val kind:String,val id:String,val json:String,val pending:Boolean=false,val deleted:Boolean=false)
+data class Record(val owner:String,val kind:String,val id:String,val json:String,val pending:Boolean=false,val deleted:Boolean=false,@ColumnInfo(defaultValue="0") val uploaded:Boolean=false)
 @Entity data class Operation(@PrimaryKey val id:String=UUID.randomUUID().toString(),val owner:String,val kind:String,val recordId:String,val method:String,val path:String,val body:String,val state:String="pending")
 @Dao interface Store {
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND deleted=0") suspend fun list(owner:String,kind:String):List<Record>
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND pending=1") suspend fun pending(owner:String,kind:String):List<Record>
  @Query("UPDATE Record SET pending=1 WHERE owner=:owner AND kind=:kind AND deleted=0") suspend fun markPending(owner:String,kind:String)
+ @Query("UPDATE Record SET pending=1 WHERE owner=:owner AND kind=:kind AND uploaded=1 AND deleted=0") suspend fun markUploadedPending(owner:String,kind:String)
  @Query("SELECT * FROM Record WHERE owner=:owner AND kind=:kind AND id=:id") suspend fun get(owner:String,kind:String,id:String):Record?
  @Query("DELETE FROM Record WHERE owner=:owner AND kind=:kind") suspend fun deleteKind(owner:String,kind:String)
  @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun put(record:Record)
@@ -51,7 +54,13 @@ data class Record(val owner:String,val kind:String,val id:String,val json:String
  suspend fun deleteActivitySamplesBefore(owner:String,through:Long)
  @Query("DELETE FROM Record WHERE owner=:owner AND kind=:kind AND id=:id") suspend fun delete(owner:String,kind:String,id:String)
 }
-@androidx.room.Database(entities=[Record::class,Operation::class],version=1,exportSchema=false) abstract class Database:RoomDatabase(){abstract fun store():Store}
+private val DATABASE_MIGRATION_1_2=object:Migration(1,2){
+ override fun migrate(db:SupportSQLiteDatabase){db.execSQL("ALTER TABLE Record ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0")}
+}
+private val DATABASE_MIGRATION_2_3=object:Migration(2,3){
+ override fun migrate(db:SupportSQLiteDatabase){}
+}
+@androidx.room.Database(entities=[Record::class,Operation::class],version=3,exportSchema=false) abstract class Database:RoomDatabase(){abstract fun store():Store}
 
 class Vault(context:Context) {
  private val prefs=context.getSharedPreferences("session",Context.MODE_PRIVATE)
@@ -73,7 +82,7 @@ class Repository private constructor(val context:Context) {
  val workspaceChanges=MutableStateFlow(0)
  val runningCounter=MutableStateFlow<String?>(null)
  val appearance=MutableStateFlow("system" to "#7561d8")
- val db=Room.databaseBuilder(context,Database::class.java,"dayora.db").build()
+ val db=Room.databaseBuilder(context,Database::class.java,"dayora.db").addMigrations(DATABASE_MIGRATION_1_2,DATABASE_MIGRATION_2_3).build()
  internal val activityUsage by lazy { ActivityUsage(this) }
  internal val sleepDetection by lazy { SleepDetection(this) }
  private val client=OkHttpClient.Builder().followRedirects(false).build()

@@ -11,6 +11,20 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class ActivityUsageTest {
+    @Test fun automaticRestoreIncludesOnlyPreviouslyUploadedOrSyncEligibleActivity() {
+        assertTrue(shouldRestoreActivityRecord(pending=false, uploaded=true, startedAt=10, syncSince=100))
+        assertTrue(shouldRestoreActivityRecord(pending=false, uploaded=false, startedAt=100, syncSince=100))
+        assertFalse(shouldRestoreActivityRecord(pending=true, uploaded=false, startedAt=200, syncSince=100))
+        assertFalse(shouldRestoreActivityRecord(pending=false, uploaded=false, startedAt=99, syncSince=100))
+        assertFalse(shouldRestoreActivityRecord(pending=false, uploaded=false, startedAt=100, syncSince=Long.MAX_VALUE))
+    }
+
+    @Test fun aMissingServerDeviceRestoresHistoryOnlyWhenAccountSyncIsEnabled() {
+        assertTrue(shouldAutoRestoreActivity(deviceWasMissing=true, syncing=true))
+        assertFalse(shouldAutoRestoreActivity(deviceWasMissing=true, syncing=false))
+        assertFalse(shouldAutoRestoreActivity(deviceWasMissing=false, syncing=true))
+    }
+
     @Test fun browserDomainKeepsOnlyTheHost() {
         assertEquals("www.example.com", browserDomain("https://WWW.Example.com/watch?account=private#chapter"))
         assertEquals("example.com", browserDomain("example.com"))

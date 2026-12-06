@@ -32,6 +32,10 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+internal fun shouldRestoreActivityRecord(pending: Boolean, uploaded: Boolean, startedAt: Long, syncSince: Long): Boolean =
+    uploaded || (!pending && syncSince < Long.MAX_VALUE && startedAt >= syncSince)
+internal fun shouldAutoRestoreActivity(deviceWasMissing: Boolean, syncing: Boolean): Boolean = deviceWasMissing && syncing
+
 internal class ActivityUsage(private val repository: Repository) {
     companion object {
         private const val DAY = 86_400_000L
@@ -54,6 +58,9 @@ internal class ActivityUsage(private val repository: Repository) {
     val changes = MutableStateFlow(0)
 
     private fun key(owner: String): String = UUID.nameUUIDFromBytes(owner.toByteArray()).toString()
+    private fun restoreKey(owner: String) = "${key(owner)}.restoreActivity"
+    private fun legacyRestoreKey(owner: String) = "${key(owner)}.legacyActivityMarkedUploaded"
+    private fun restoreFingerprintKey(owner: String) = "${key(owner)}.activityRestoreFingerprint"
     fun deviceId(owner: String = repository.owner): String = synchronized(prefs) {
         val key = "${key(owner)}.device"
         prefs.getString(key,null) ?: UUID.randomUUID().toString().also { prefs.edit().putString(key,it).commit() }
@@ -113,8 +120,7 @@ internal class ActivityUsage(private val repository: Repository) {
         }
         changes.update { it+1 }
         schedule()
-        register(owner)
-        fetchPolicy(owner)
+        refreshPolicyLocked(owner)
     }
 
     private fun schedule() {
@@ -135,7 +141,13 @@ internal class ActivityUsage(private val repository: Repository) {
                 }
             }
             if (syncing(owner)) {
+                val restoreLocalHistory = shouldAutoRestoreActivity(prefs.getBoolean(restoreKey(owner), false), syncing(owner))
+                if (restoreLocalHistory) {
+                    markLegacyUploadedActivity(owner)
+                    repository.db.store().markUploadedPending(owner, RECORDS)
+                }
                 upload(owner)
+                if (restoreLocalHistory) prefs.edit().remove(restoreKey(owner)).apply()
                 try {
                     syncAppIcons(owner)
                 } catch (e: CancellationException) {
@@ -160,6 +172,7 @@ internal class ActivityUsage(private val repository: Repository) {
         repository.db.store().markPending(owner, RECORDS)
         try {
             upload(owner)
+            prefs.edit().remove(restoreKey(owner)).apply()
         } finally {
             changes.update { it + 1 }
         }
@@ -191,7 +204,46 @@ internal class ActivityUsage(private val repository: Repository) {
             if (e.status!=404) throw e
             register(owner)
             fetchPolicy(owner)
+            // A missing server-side device can mean the account was moved to a fresh database.
+            // Keep this marker until previously acknowledged local events have been replayed.
+            prefs.edit().putBoolean(restoreKey(owner), true).apply()
         }
+    }
+
+    private suspend fun markLegacyUploadedActivity(owner: String) {
+        val marker = legacyRestoreKey(owner)
+        if (prefs.getBoolean(marker, false)) return
+        val syncSince = prefs.getLong("${key(owner)}.syncSince", Long.MAX_VALUE)
+        if (syncing(owner) && syncSince < Long.MAX_VALUE) {
+            val legacyUploaded = repository.db.store().list(owner, RECORDS).filter { record ->
+                val startedAt = runCatching { Instant.parse(JSONObject(record.json).getString("startedAt")).toEpochMilli() }
+                    .getOrDefault(Long.MIN_VALUE)
+                shouldRestoreActivityRecord(record.pending,record.uploaded,startedAt,syncSince) && !record.uploaded
+            }
+            repository.db.withTransaction {
+                legacyUploaded.forEach { repository.db.store().put(it.copy(uploaded=true)) }
+            }
+        }
+        prefs.edit().putBoolean(marker, true).apply()
+    }
+
+    private suspend fun detectMissingServerHistory(owner: String, response: JSONObject) {
+        if (!syncing(owner) || !response.has("firstRecordedAt") || !response.has("deviceCreatedAt")) return
+        markLegacyUploadedActivity(owner)
+        val eligible = repository.db.store().list(owner, RECORDS).asSequence()
+            .filter { it.uploaded }
+            .mapNotNull { record ->
+                runCatching { Instant.parse(JSONObject(record.json).getString("startedAt")) }.getOrNull()
+            }.toList()
+        if (eligible.isEmpty()) return
+        val localFirst = eligible.minOrNull() ?: return
+        val serverFirst = response.optString("firstRecordedAt").takeIf(String::isNotBlank)
+            ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        if (serverFirst != null && !serverFirst.isAfter(localFirst)) return
+        val fingerprint = response.optString("deviceCreatedAt") + "|" + (serverFirst?.toString() ?: "empty")
+        if (prefs.getString(restoreFingerprintKey(owner), null) == fingerprint) return
+        prefs.edit().putString(restoreFingerprintKey(owner), fingerprint)
+            .putBoolean(restoreKey(owner), true).apply()
     }
 
     private suspend fun register(owner: String) {
@@ -206,14 +258,16 @@ internal class ActivityUsage(private val repository: Repository) {
         val response = JSONObject(repository.request("GET","/api/activity/devices/${deviceId(owner)}/policy",focused=true))
         if(owner!=repository.owner)return
         synchronized(this) {
-            if(policyAccount==owner && policy.toString()==response.toString())return
-            val changedRules=policyAccount!=owner||policy.optJSONArray("rules")?.toString()!=response.optJSONArray("rules")?.toString()
-            val changedExclusions=policyAccount!=owner||policy.optJSONArray("exclusions")?.toString()!=response.optJSONArray("exclusions")?.toString()
-            policyAccount=owner
-            policy=response
-            prefs.edit().putString("${key(owner)}.policy",response.toString()).apply()
-            if(changedRules || changedExclusions)policyChanges.update { it+1 }
+            if(policyAccount!=owner || policy.toString()!=response.toString()) {
+                val changedRules=policyAccount!=owner||policy.optJSONArray("rules")?.toString()!=response.optJSONArray("rules")?.toString()
+                val changedExclusions=policyAccount!=owner||policy.optJSONArray("exclusions")?.toString()!=response.optJSONArray("exclusions")?.toString()
+                policyAccount=owner
+                policy=response
+                prefs.edit().putString("${key(owner)}.policy",response.toString()).apply()
+                if(changedRules || changedExclusions)policyChanges.update { it+1 }
+            }
         }
+        detectMissingServerHistory(owner,response)
     }
 
     @Synchronized private fun cachedPolicy(owner: String): JSONObject {
@@ -429,7 +483,7 @@ internal class ActivityUsage(private val repository: Repository) {
             }
             val counts = listOf("stored", "duplicates", "ignored").map { receipt.optInt(it, -1) }
             check(counts.all { it >= 0 } && counts.sum() == batch.size) { "Invalid Activity sync receipt." }
-            repository.db.withTransaction { batch.forEach { repository.db.store().put(it.copy(pending=false)) } }
+            repository.db.withTransaction { batch.forEach { repository.db.store().put(it.copy(pending=false,uploaded=true)) } }
             return 0
         }
         var rejected = 0

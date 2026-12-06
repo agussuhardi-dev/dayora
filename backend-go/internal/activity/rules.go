@@ -257,12 +257,14 @@ func (s Service) policy(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		RequiresLocalUsage bool `json:"requiresLocalUsage"`
 	}
 	out := struct {
-		DeviceID     pgtype.UUID `json:"deviceId"`
-		SyncEnabled  bool        `json:"syncEnabled"`
-		EvaluatedAt  time.Time   `json:"evaluatedAt"`
-		FocusRunning bool        `json:"focusRunning"`
-		Rules        []effective `json:"rules"`
-		Exclusions   []target    `json:"exclusions"`
+		DeviceID        pgtype.UUID `json:"deviceId"`
+		SyncEnabled     bool        `json:"syncEnabled"`
+		DeviceCreatedAt time.Time   `json:"deviceCreatedAt"`
+		FirstRecordedAt *time.Time  `json:"firstRecordedAt"`
+		EvaluatedAt     time.Time   `json:"evaluatedAt"`
+		FocusRunning    bool        `json:"focusRunning"`
+		Rules           []effective `json:"rules"`
+		Exclusions      []target    `json:"exclusions"`
 	}{DeviceID: id, EvaluatedAt: now, Rules: []effective{}, Exclusions: []target{}}
 	err = s.lock(ctx, a.Owner, func(tx pgx.Tx) error {
 		d, err := findDevice(ctx, tx, a.Owner, id)
@@ -270,6 +272,13 @@ func (s Service) policy(w http.ResponseWriter, r *http.Request, a identity.Sessi
 			return err
 		}
 		out.SyncEnabled = d.SyncEnabled
+		err = tx.QueryRow(ctx, `select d.created_at,
+			(select min(e.started_at) from activity_event e where e.owner_id=d.owner_id and e.device_id=d.id
+				and e.kind='USAGE' and not `+ExcludedEventSQL+`)
+			from activity_device d where d.owner_id=$1 and d.id=$2`, a.Owner, id).Scan(&out.DeviceCreatedAt, &out.FirstRecordedAt)
+		if err != nil {
+			return err
+		}
 		out.Exclusions, err = listExcluded(ctx, tx, a.Owner)
 		if err != nil {
 			return err
