@@ -116,6 +116,33 @@ const coverageSQL = contextSQL + `
             partition by owner_id,device_id,coalesce(application,target) order by lower(span),upper(span)
           ) app_previous_target
         from usage_spans u
+      ), ordered_device_usage as (
+        select u.*,max(upper(span)) over (
+          partition by owner_id,device_id order by lower(span),upper(span)
+          rows between unbounded preceding and 1 preceding
+        ) device_previous_end
+        from usage_spans u
+      -- Ignore very short sampling gaps between two foreground records as app-switch transitions.
+      ), bridged_transition_gaps as (
+        select o.owner_id,o.device_id,o.target_type,o.target,o.application,o.category,o.app_name,o.page_title,
+          tstzrange(o.device_previous_end,lower(o.span),'[)') gap
+        from ordered_device_usage o cross join source s
+        where o.device_previous_end<lower(o.span)
+          and lower(o.span)-o.device_previous_end<interval '50 seconds'
+          and not exists (
+            select 1 from activity_event e
+            where e.owner_id=o.owner_id and e.device_id=o.device_id and e.kind='USAGE'
+              and e.span && tstzrange(o.device_previous_end,lower(o.span),'[)')
+          )
+          and not exists (
+            select 1 from selected state
+            where state.device_id=o.device_id and state.kind='STATE'
+              and state.clipped && tstzrange(o.device_previous_end,lower(o.span),'[)')
+          )
+          and not exists (
+            select 1 from unnest(s.timers+s.manual) busy(span)
+            where busy.span && tstzrange(o.device_previous_end,lower(o.span),'[)')
+          )
       ), bridged_gaps as (
         select o.owner_id,o.device_id,o.target_type,o.target,o.application,o.category,o.app_name,o.page_title,
           tstzrange(o.previous_end,lower(o.span),'[)') gap
@@ -167,13 +194,19 @@ const coverageSQL = contextSQL + `
           )
       ), bridged_by_activity as (
         select owner_id,device_id,target_type,target,application,category,app_name,page_title,range_agg(gap) gaps
-        from bridged_gaps
+        from (
+          select owner_id,device_id,target_type,target,application,category,app_name,page_title,gap from bridged_gaps
+          union all
+          select owner_id,device_id,target_type,target,application,category,app_name,page_title,gap from bridged_transition_gaps
+        ) gaps
         group by owner_id,device_id,target_type,target,application,category,app_name,page_title
       ), adjusted_source as (
-        select s.elapsed,s.screen+coalesce(g.gaps,'{}'::tstzmultirange)+coalesce(a.gaps,'{}'::tstzmultirange) screen,s.timers,s.manual
+        select s.elapsed,s.screen+coalesce(g.gaps,'{}'::tstzmultirange)+coalesce(a.gaps,'{}'::tstzmultirange)
+          +coalesce(t.gaps,'{}'::tstzmultirange) screen,s.timers,s.manual
         from source s
         cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_gaps) g
         cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_app_gaps) a
+        cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_transition_gaps) t
       ), detail as (
         select e.target_type kind,e.target key,coalesce(case when e.target_type='APP' then e.app_name end,e.target) label,
           d.name device,lower(p.span) starts,upper(p.span) ends,null::text mode,e.page_title,d.id::text device_id,e.application

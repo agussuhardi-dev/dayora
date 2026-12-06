@@ -230,8 +230,8 @@ func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity
 				out.Ignored++
 				continue
 			}
-			if e.Kind == "USAGE" && (desktopAgent || (e.TargetType == "DOMAIN" && e.Application != nil)) {
-				duplicate, merged, err := compactAgentEvent(ctx, tx, a.Owner, id, e)
+			if e.Kind == "USAGE" && (desktopAgent || e.TargetType == "APP" || (e.TargetType == "DOMAIN" && e.Application != nil)) {
+				duplicate, merged, err := compactUsageEvent(ctx, tx, a.Owner, id, e)
 				if err != nil {
 					return err
 				}
@@ -272,7 +272,7 @@ func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity
 	reply(w, 200, out, err)
 }
 
-func compactAgentEvent(ctx context.Context, tx pgx.Tx, owner, device pgtype.UUID, e event) (duplicate, merged bool, err error) {
+func compactUsageEvent(ctx context.Context, tx pgx.Tx, owner, device pgtype.UUID, e event) (duplicate, merged bool, err error) {
 	// The display name can change between client versions without changing the recorded interval.
 	identity := e
 	identity.AppName = nil
