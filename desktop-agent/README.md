@@ -91,11 +91,13 @@ atau Linux. Di Windows, binary bernama `dayora-agent.exe`.
 - Mode Wayland melaporkan bahwa deteksi fokus belum tersedia.
 
 Identitas memakai awalan platform. Agent tidak mengirim path executable,
-judul jendela, isi layar, atau input pengguna. Di macOS, aplikasi di layar aktif
-tetap bisa tercatat saat pengguna menonton tanpa input. Layar yang tidur atau
-terkunci dijeda. Windows dan Linux X11 memakai ambang idle 60 detik.
-Agent mengambil sampel tiap detik dan menyimpan interval terkonfirmasi ke
-SQLite saat aplikasi berganti atau setiap 10 detik.
+judul jendela, isi layar, atau input pengguna. Agent mengambil sampel tiap
+detik dan menandai idle setelah 60 detik tanpa input mouse atau keyboard di
+macOS, Windows, dan Linux X11. Di macOS, layar tidur atau terkunci juga
+menandai idle. Agent hanya membaca waktu sejak event input terakhir; isi atau
+tekanan tombol tidak dibaca. Playback media tanpa input tetap akan dianggap
+idle karena agent belum memiliki sinyal playback yang andal. Interval
+terkonfirmasi disimpan ke SQLite saat aplikasi berganti atau setiap 10 detik.
 
 ## Rekam dan sinkronkan
 

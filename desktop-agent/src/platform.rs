@@ -112,6 +112,7 @@ pub fn sample() -> Observation {
         fn CGMainDisplayID() -> u32;
         fn CGDisplayIsAsleep(display: u32) -> u32;
         fn CGSessionCopyCurrentDictionary() -> *const c_void;
+        fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -147,6 +148,15 @@ pub fn sample() -> Observation {
         locked
     };
     if locked {
+        return Observation::Idle;
+    }
+    // Match the desktop idle policy used on Windows and Linux. Query session input
+    // timestamps instead of installing an event tap, so Dayora never reads input.
+    let idle_seconds = unsafe { CGEventSourceSecondsSinceLastEventType(0, u32::MAX) };
+    if idle_seconds.is_nan() || idle_seconds < 0.0 {
+        return Observation::Unavailable("input activity unavailable");
+    }
+    if idle_seconds >= 60.0 {
         return Observation::Idle;
     }
     let foreground = objc2::rc::autoreleasepool(|_| {
