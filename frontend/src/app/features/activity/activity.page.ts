@@ -237,7 +237,8 @@ export class ActivityPage {
   targetDisplay(type: string, key: string, application?: string | null, label?:string){
     const target = activityAppIconTarget(type, key);
     const display=activityTargetDisplay(type, key, application, target ? this.appIcons().get(target) : undefined);
-    return label ? {...display,label,initials:label.slice(0,2).toUpperCase()} : display;
+    const resolvedLabel=label === 'dayora.' && key.toLowerCase() === 'dev.agussuhardi.dayora' ? 'Dayora' : label;
+    return resolvedLabel ? {...display,label:resolvedLabel,initials:resolvedLabel.slice(0,2).toUpperCase()} : display;
   }
 
   constructor(){

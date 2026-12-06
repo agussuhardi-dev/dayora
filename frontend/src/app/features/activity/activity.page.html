@@ -101,8 +101,10 @@
                 <div>
                   <strong [title]="item.target">{{item.pageTitle || display.label}}</strong>
                   @if(item.pageTitle){<small>{{display.label}}</small>}
+                  @if(item.targetType==='APP'){<small>{{item.target}}</small>}
                   @if(item.application && !item.target.startsWith(item.application + '/')){
                     <small>{{item.appName || targetDisplay('APP',item.application).label}}</small>
+                    <small>{{item.application}}</small>
                   }
                   @if(item.kind==='USAGE'){
                     <small class="item-context">

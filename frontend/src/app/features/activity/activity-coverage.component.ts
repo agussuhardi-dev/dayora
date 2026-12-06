@@ -95,7 +95,8 @@ const activityTypes: Record<string, {label:string; icon:string}> = {
                       <td><div class="interval-activity">
                         <app-activity-target-icon [image]="display.image" [alternateImage]="display.alternateImage"
                           [initials]="display.initials" [fallback]="display.icon" />
-                        <div class="activity-label"><span>{{row.pageTitle || row.label}}</span>
+                        <div class="activity-label"><span>{{row.pageTitle || intervalLabel(row.kind, row.key, row.label)}}</span>
+                        @if(row.kind==='APP'){<small class="activity-domain">{{row.key}}</small>}
                         @if(row.pageTitle){<small class="activity-domain">{{row.label}}</small>}
                         @if(type){
                           <span class="kind-label">
@@ -332,6 +333,14 @@ export class ActivityCoverageComponent {
     }
     const key = activityAppIconTarget(kind, target);
     return activityTargetDisplay(kind, target, application, key ? this.appIcons().get(key) : undefined);
+  }
+
+  intervalLabel(kind: string, target: string, label: string): string {
+    if (kind !== 'APP') return label;
+    if (label === target || label.toLowerCase() === 'dayora.') {
+      return activityTargetDisplay('APP', target).label;
+    }
+    return label;
   }
 
   groupDisplay(key: string) {

@@ -10,6 +10,7 @@ export interface ActivityTargetDisplay {
 }
 
 const appLabels = new Map(Object.entries({
+  'dev.agussuhardi.dayora': 'Dayora',
   'com.android.chrome': 'Chrome',
   'com.google.android.youtube': 'YouTube',
   'com.instagram.android': 'Instagram',
