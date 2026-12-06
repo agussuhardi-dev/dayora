@@ -255,7 +255,7 @@ fn record(path: &Path, credentials: Option<(Url, String)>) -> Result<()> {
                         }
                     }
                 }
-                for _ in 0..30 {
+                for _ in 0..10 {
                     if !running.load(Ordering::Relaxed) {
                         return Ok(());
                     }

@@ -103,6 +103,19 @@ const coverageSQL = contextSQL + `
           order by lower(span),upper(span) rows between unbounded preceding and 1 preceding
         ) previous_end
         from usage_spans u
+      ), ordered_app_usage as (
+        select u.*,coalesce(application,target) app_identity,
+          max(upper(span)) over (
+            partition by owner_id,device_id,coalesce(application,target)
+            order by lower(span),upper(span) rows between unbounded preceding and 1 preceding
+          ) app_previous_end,
+          lag(target_type) over (
+            partition by owner_id,device_id,coalesce(application,target) order by lower(span),upper(span)
+          ) app_previous_type,
+          lag(target) over (
+            partition by owner_id,device_id,coalesce(application,target) order by lower(span),upper(span)
+          ) app_previous_target
+        from usage_spans u
       ), bridged_gaps as (
         select o.owner_id,o.device_id,o.target_type,o.target,o.application,o.category,o.app_name,o.page_title,
           tstzrange(o.previous_end,lower(o.span),'[)') gap
@@ -125,13 +138,42 @@ const coverageSQL = contextSQL + `
             select 1 from unnest(s.timers+s.manual) busy(span)
             where busy.span && tstzrange(o.previous_end,lower(o.span),'[)')
           )
+      ), bridged_app_gaps as (
+        select o.owner_id,o.device_id,o.app_identity target,o.category,o.app_name,
+          tstzrange(o.app_previous_end,lower(o.span),'[)') gap
+        from ordered_app_usage o cross join source s
+        where o.app_previous_end<lower(o.span)
+          and lower(o.span)-o.app_previous_end<=interval '6 minutes'
+          and row(o.app_previous_type,o.app_previous_target) is distinct from row(o.target_type,o.target)
+          and not exists (
+            select 1 from prepared e cross join lateral unnest(e.usage) other(span)
+            where e.kind='USAGE' and e.device_id=o.device_id
+              and coalesce(e.application,e.target) is distinct from o.app_identity
+              and other.span && tstzrange(o.app_previous_end,lower(o.span),'[)')
+          )
+          and not exists (
+            select 1 from prepared e
+            where e.device_id=o.device_id and e.kind='USAGE' and ` + ExcludedEventSQL + `
+              and e.clipped && tstzrange(o.app_previous_end,lower(o.span),'[)')
+          )
+          and not exists (
+            select 1 from selected state
+            where state.device_id=o.device_id and state.kind='STATE'
+              and state.clipped && tstzrange(o.app_previous_end,lower(o.span),'[)')
+          )
+          and not exists (
+            select 1 from unnest(s.timers+s.manual) busy(span)
+            where busy.span && tstzrange(o.app_previous_end,lower(o.span),'[)')
+          )
       ), bridged_by_activity as (
         select owner_id,device_id,target_type,target,application,category,app_name,page_title,range_agg(gap) gaps
         from bridged_gaps
         group by owner_id,device_id,target_type,target,application,category,app_name,page_title
       ), adjusted_source as (
-        select s.elapsed,s.screen+coalesce(g.gaps,'{}'::tstzmultirange) screen,s.timers,s.manual
-        from source s cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_gaps) g
+        select s.elapsed,s.screen+coalesce(g.gaps,'{}'::tstzmultirange)+coalesce(a.gaps,'{}'::tstzmultirange) screen,s.timers,s.manual
+        from source s
+        cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_gaps) g
+        cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_app_gaps) a
       ), detail as (
         select e.target_type kind,e.target key,coalesce(case when e.target_type='APP' then e.app_name end,e.target) label,
           d.name device,lower(p.span) starts,upper(p.span) ends,null::text mode,e.page_title,d.id::text device_id,e.application
@@ -142,6 +184,10 @@ const coverageSQL = contextSQL + `
           group by u.owner_id,u.device_id,u.target_type,u.target,u.application,u.category,u.app_name,u.page_title,g.gaps
         ) e join activity_device d on d.owner_id=e.owner_id and d.id=e.device_id
         cross join lateral unnest(e.spans) p(span)
+        where $6::boolean
+        union all
+        select 'APP',g.target,coalesce(g.app_name,g.target),d.name,lower(g.gap),upper(g.gap),null,null,d.id::text,null
+        from bridged_app_gaps g join activity_device d on d.owner_id=g.owner_id and d.id=g.device_id
         where $6::boolean
         union all
         select 'HABIT',t.habit_id::text,h.name,null,lower(p.span),upper(p.span),null,null,null,null

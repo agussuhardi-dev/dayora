@@ -58,10 +58,16 @@ impl Recorder {
         if let Some(mut span) = self.span.take() {
             let elapsed = tick.saturating_duration_since(span.last_sample);
             let wall = (now - span.confirmed).num_milliseconds();
-            let contiguous = elapsed.as_millis() <= 4_000
+            let contiguous = elapsed.as_millis() <= 3_000
                 && wall > 0
                 && (wall - elapsed.as_millis() as i64).abs() <= 2_000;
-            if contiguous && !matches!(observation, Observation::Unavailable(_)) {
+            if contiguous && matches!(observation, Observation::Unavailable(_)) {
+                // A transient Accessibility/NSWorkspace miss should not split an otherwise
+                // continuous foreground interval. Do not advance confirmation while unavailable.
+                self.span = Some(span);
+                return None;
+            }
+            if contiguous {
                 span.confirmed = now;
                 span.last_sample = tick;
                 if !skip && span.observation == observation && (now - span.start).num_seconds() < 10
@@ -262,6 +268,34 @@ mod tests {
             .unwrap();
         assert_eq!(event.ended_at, now + chrono::Duration::seconds(1));
         assert!(recorder.finish().is_none());
+    }
+
+    #[test]
+    fn transient_unavailable_sample_does_not_split_the_same_app() {
+        let mut recorder = Recorder::default();
+        let now = Utc::now();
+        let tick = Instant::now();
+        let app = Observation::App(crate::platform::App::new("macos.bundle.com.test".into()));
+        let second = chrono::Duration::seconds(1);
+        recorder.sample(app.clone(), now, tick);
+        recorder.sample(app.clone(), now + second, tick + Duration::from_secs(1));
+        assert!(
+            recorder
+                .sample(
+                    Observation::Unavailable("no foreground application bundle"),
+                    now + second * 2,
+                    tick + Duration::from_secs(2),
+                )
+                .is_none()
+        );
+        assert!(
+            recorder
+                .sample(app, now + second * 3, tick + Duration::from_secs(3),)
+                .is_none()
+        );
+        let event = recorder.finish().unwrap();
+        assert_eq!(event.started_at, now);
+        assert_eq!(event.ended_at, now + second * 3);
     }
 
     #[test]
