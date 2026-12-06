@@ -292,14 +292,27 @@ export class ActivityCoverageComponent {
     const hidden = new Set(this.hiddenApps());
     const overlaps = selected==='OVERLAP:OVERLAP' ? detail.segments.filter(segment=>segment.key===selected) : [];
     let cursor = 0;
-    return detail.rows.flatMap(row=>{
+    const chronological = detail.rows.flatMap(row=>{
       if ((device && intervalDevice(row) !== device) ||
           (row.kind === 'APP' && hidden.has(row.key)) || (row.application && hidden.has(row.application))) return [];
       const from=Date.parse(row.from), to=Date.parse(row.to);
       while(cursor<overlaps.length && overlaps[cursor].to<=from) cursor++;
       return !selected || intervalKey(row)===selected || (cursor<overlaps.length && overlaps[cursor].from<to)
         ? [{...row,millis:to-from}] : [];
-    });
+    }).sort((a,b)=>Date.parse(a.from)-Date.parse(b.from)
+      || Date.parse(a.to)-Date.parse(b.to)
+      || (a.deviceId ?? '').localeCompare(b.deviceId ?? '')
+      || a.key.localeCompare(b.key));
+    const merged = chronological.reduce<typeof chronological>((result,row)=>{
+      const previous=result.at(-1);
+      if (previous && previous.to===row.from && intervalKey(previous)===intervalKey(row)
+        && intervalDevice(previous)===intervalDevice(row) && previous.application===row.application
+        && previous.mode===row.mode && previous.pageTitle===row.pageTitle) {
+        result[result.length-1]={...previous,to:row.to,millis:previous.millis+row.millis};
+      } else result.push(row);
+      return result;
+    },[]);
+    return merged.reverse();
   });
   private readonly appIcons = signal(new Map<string, string>());
   private readonly iconKeys = computed(() => {

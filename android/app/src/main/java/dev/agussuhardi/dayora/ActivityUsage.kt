@@ -36,9 +36,9 @@ internal class ActivityUsage(private val repository: Repository) {
     companion object {
         private const val DAY = 86_400_000L
         private const val EVENT_SETTLE_MILLIS = 7_000L
-        private const val MIN_FOREGROUND_SYNC_INTERVAL_MILLIS = 60_000L
+        private const val MIN_FOREGROUND_SYNC_INTERVAL_MILLIS = 15_000L
         private const val RECORDS = "activity-usage"
-        private const val MAX_SAMPLE_GAP_MILLIS = 7_000L
+        private const val MAX_SAMPLE_GAP_MILLIS = 15_000L
         private const val FOREGROUND = "activity-foreground"
         private const val BROWSER = "activity-browser"
         private const val CURSOR = "activity-cursor"

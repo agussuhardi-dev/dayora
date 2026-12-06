@@ -85,6 +85,10 @@ const coverageSQL = contextSQL + `
       , visible as (
         select e.* from prepared e
         where not ` + ExcludedEventSQL + `
+      ), usage_spans as (
+        select e.owner_id,e.device_id,e.target_type,e.target,e.application,e.category,e.app_name,e.page_title,p.span
+        from visible e cross join lateral unnest(e.usage) p(span)
+        where e.kind='USAGE'
       ), source as (
         select tstzmultirange(q.bounds) elapsed,
           coalesce((select range_agg(usage) from visible), '{}'::tstzmultirange) screen,
@@ -93,11 +97,51 @@ const coverageSQL = contextSQL + `
             from time_entry e where e.owner_id=q.owner and e.source='MANUAL' and e.deleted_at is null
               and e.started_at<upper(q.bounds) and e.ended_at>lower(q.bounds)), '{}'::tstzmultirange) manual
         from query q cross join context c
+      ), ordered_usage as (
+        select u.*,max(upper(span)) over (
+          partition by owner_id,device_id,target_type,target,application,category,app_name,page_title
+          order by lower(span),upper(span) rows between unbounded preceding and 1 preceding
+        ) previous_end
+        from usage_spans u
+      ), bridged_gaps as (
+        select o.owner_id,o.device_id,o.target_type,o.target,o.application,o.category,o.app_name,o.page_title,
+          tstzrange(o.previous_end,lower(o.span),'[)') gap
+        from ordered_usage o cross join source s
+        where o.previous_end<lower(o.span)
+          and lower(o.span)-o.previous_end<=interval '5 minutes'
+          and not exists (
+            select 1 from prepared e cross join lateral unnest(e.usage) other(span)
+            where e.kind='USAGE' and e.device_id=o.device_id
+              and row(e.target_type,e.target,e.application,e.category,e.app_name,e.page_title)
+                  is distinct from row(o.target_type,o.target,o.application,o.category,o.app_name,o.page_title)
+              and other.span && tstzrange(o.previous_end,lower(o.span),'[)')
+          )
+          and not exists (
+            select 1 from selected state
+            where state.device_id=o.device_id and state.kind='STATE'
+              and state.clipped && tstzrange(o.previous_end,lower(o.span),'[)')
+          )
+          and not exists (
+            select 1 from unnest(s.timers+s.manual) busy(span)
+            where busy.span && tstzrange(o.previous_end,lower(o.span),'[)')
+          )
+      ), bridged_by_activity as (
+        select owner_id,device_id,target_type,target,application,category,app_name,page_title,range_agg(gap) gaps
+        from bridged_gaps
+        group by owner_id,device_id,target_type,target,application,category,app_name,page_title
+      ), adjusted_source as (
+        select s.elapsed,s.screen+coalesce(g.gaps,'{}'::tstzmultirange) screen,s.timers,s.manual
+        from source s cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_gaps) g
       ), detail as (
         select e.target_type kind,e.target key,coalesce(case when e.target_type='APP' then e.app_name end,e.target) label,
           d.name device,lower(p.span) starts,upper(p.span) ends,null::text mode,e.page_title,d.id::text device_id,e.application
-        from visible e join activity_device d on d.owner_id=e.owner_id and d.id=e.device_id
-        cross join lateral unnest(e.usage) p(span)
+        from (
+          select u.owner_id,u.device_id,u.target_type,u.target,u.application,u.category,u.app_name,u.page_title,
+            range_agg(u.span)+coalesce(g.gaps,'{}'::tstzmultirange) spans
+          from usage_spans u left join bridged_by_activity g using(owner_id,device_id,target_type,target,application,category,app_name,page_title)
+          group by u.owner_id,u.device_id,u.target_type,u.target,u.application,u.category,u.app_name,u.page_title,g.gaps
+        ) e join activity_device d on d.owner_id=e.owner_id and d.id=e.device_id
+        cross join lateral unnest(e.spans) p(span)
         where $6::boolean
         union all
         select 'HABIT',t.habit_id::text,h.name,null,lower(p.span),upper(p.span),null,null,null,null
@@ -120,18 +164,18 @@ const coverageSQL = contextSQL + `
           and least(fp.expires_at,coalesce(fp.ended_at,now()))>greatest(fp.started_at,lower(q.bounds)) and not isempty(p.span)
         union all
         select part.kind,part.kind,part.label,null,lower(p.span),upper(p.span),null,null,null,null
-        from source s cross join lateral (values
+        from adjusted_source s cross join lateral (values
           ('MANUAL','Manual time',s.manual-(s.screen+s.timers)),
           ('UNKNOWN','Past time without records',s.elapsed-(s.screen+s.timers+s.manual))
         ) part(kind,label,spans) cross join lateral unnest(part.spans) p(span)
-        where $6::boolean
+        where $6::boolean and (part.kind<>'UNKNOWN' or upper(p.span)-lower(p.span)>=interval '1 second')
       )
       select activity_millis(screen), activity_millis(timers-screen), activity_millis(manual-(screen+timers)),
         coalesce((select jsonb_agg(jsonb_build_object('from',lower(gap),'to',upper(gap)) order by lower(gap))
           from unnest(elapsed-(screen+timers+manual)) g(gap)), '[]'::jsonb),
         coalesce((select jsonb_agg(jsonb_build_object('kind',kind,'key',key,'label',label,'device',device,'deviceId',device_id,'application',application,
           'from',starts,'to',ends,'mode',mode,'pageTitle',page_title) order by starts,ends,kind,key,device,device_id) from detail), '[]'::jsonb)
-      from source`
+      from adjusted_source`
 
 const contextsSQL = `with scope as (select $1::uuid owner, $2::timestamptz lo, $3::timestamptz hi), spans as (
           select 'FOCUS' context,p.session_id id,p.workspace_id,greatest(p.started_at,s.lo) starts,

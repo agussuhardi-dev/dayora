@@ -175,16 +175,23 @@ class FocusBlockerService:AccessibilityService(){
  @Suppress("DEPRECATION")
  private val browserSample = object : Runnable {
   override fun run() {
-   val root = if (screenAvailable() && usage.tracking()) rootInActiveWindow else null
-   val app = root?.packageName?.toString()
+   val screenIsAvailable = screenAvailable()
+   val root = if (screenIsAvailable && usage.tracking()) rootInActiveWindow else null
+   val rootApp = root?.packageName?.toString()
    val window = root?.window
    val applicationWindow = try {
     window?.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
    } finally { window?.recycle() }
-   val page = try { if (app != null && handlesWebAddresses(app)) root.browserPage(app) else null }
+   val app = when {
+    applicationWindow -> rootApp
+    root == null && screenIsAvailable -> foregroundPackage.takeIf(String::isNotBlank)
+    else -> null
+   }
+   val confirmedWindow = applicationWindow || (root == null && screenIsAvailable && !app.isNullOrBlank())
+   val page = try { if (root != null && app != null && handlesWebAddresses(app)) root.browserPage(app) else null }
    finally { root?.recycle() }
    val now = System.currentTimeMillis()
-   policyScope.launch { usage.observeForeground(app, page, now, applicationWindow) }
+   policyScope.launch { usage.observeForeground(app, page, now, confirmedWindow) }
    handler.postDelayed(this, 5_000)
   }
  }

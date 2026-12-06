@@ -269,7 +269,7 @@ export class ActivityPage {
     inject(InvalidationService).invalidated.pipe(takeUntilDestroyed(this.destroy)).subscribe(()=>{
       void this.loadDevices();
     });
-    timer(30_000,30_000).pipe(
+    timer(15_000,15_000).pipe(
       exhaustMap(()=>this.refreshSummary()),
       takeUntilDestroyed(this.destroy)
     ).subscribe();
