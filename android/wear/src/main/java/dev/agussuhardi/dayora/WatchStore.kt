@@ -3,6 +3,10 @@ package dev.agussuhardi.dayora
 import android.content.Context
 import android.util.Log
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
@@ -18,114 +22,179 @@ class WatchStore(context: Context) {
     companion object {
         private val stateLock = Any()
         private val sendLock = Mutex()
+        private val stateRevision = MutableStateFlow(0L)
+        val changes: StateFlow<Long> = stateRevision.asStateFlow()
+
         private const val RETRY_MS = 4_000L
         private const val SERVER_OFFSET = "serverOffsetMs"
+        private const val MAX_FOCUS_QUEUE = 100
+        private const val MAX_SLEEP_QUEUE = 50
     }
 
-    fun read(): JSONObject = synchronized(stateLock) { JSONObject(prefs.getString("state", "{}")!!) }
+    fun read(): JSONObject = synchronized(stateLock) {
+        JSONObject(prefs.getString("state", "{}") ?: "{}")
+    }
 
     private fun save(state: JSONObject) {
         state.remove("history")
         val visibleError = state.optString("commandError").ifEmpty { state.optString("syncError") }
         if (visibleError.isEmpty()) state.remove("error") else state.put("error", visibleError)
         check(prefs.edit().putString("state", state.toString()).commit())
+        stateRevision.value++
     }
 
     fun update(block: (JSONObject) -> Unit): JSONObject = synchronized(stateLock) {
         read().also { block(it); save(it) }
     }
 
-    fun elapsed(session: JSONObject): Long {
-        val base = session.optLong("activeDurationSeconds").coerceAtLeast(0)
-        if (session.optString("state") != "RUNNING") return base
-        val since = runCatching { Instant.parse(session.getString("runningSince")).toEpochMilli() }
-            .getOrDefault(System.currentTimeMillis())
-        return (base + (System.currentTimeMillis() + prefs.getLong(SERVER_OFFSET, 0L) - since).coerceAtLeast(0) / 1_000)
-            .coerceIn(0, session.optLong("durationSeconds", 1_500))
+    fun elapsed(session: JSONObject, nowMillis: Long = System.currentTimeMillis()): Long =
+        sessionElapsedSeconds(session, nowMillis, prefs.getLong(SERVER_OFFSET, 0L))
+
+    fun hasPendingWork(state: JSONObject = read()): Boolean {
+        if (!state.optBoolean("paired")) return state.has("token")
+        val queue = state.optJSONArray("queue")
+        val sleepQueue = state.optJSONArray("sleepQueue")
+        val hasFocus = (queue?.length() ?: 0) > 0 && state.optString("commandError").isEmpty()
+        val hasSleep = (sleepQueue?.length() ?: 0) > 0
+        return hasFocus || hasSleep
     }
 
-    fun action(action: String) = update { state ->
+    fun action(action: String): JSONObject = update { state ->
         require(state.optBoolean("paired")) { "Pair using phone Settings first" }
+        val account = state.optString("account")
+        require(account.isNotEmpty()) { "Missing paired account; pair again" }
         require(state.optString("commandError").isEmpty()) { "Retry or discard the failed change first" }
         val queue = state.optJSONArray("queue") ?: JSONArray()
-        require(queue.length() < 100) { "Outbox full; reconnect phone" }
+        require(queue.length() < MAX_FOCUS_QUEUE) { "Outbox full; reconnect phone" }
+
         val current = state.optJSONObject("session")
         val operationId = UUID.randomUUID().toString()
-        val operation = JSONObject().put("operationId", operationId)
-            .put("account", state.getString("account")).put("action", action)
-        if (action == "start") {
-            operation.put("mode", state.optString("selectedMode", state.optString("mode", "NORMAL")))
-                .put("focusMinutes", state.optInt("focusMinutes", 25))
-                .put("shortBreakMinutes", state.optInt("shortBreakMinutes", 5))
-                .put("longBreakMinutes", state.optInt("longBreakMinutes", 15))
-        }
+        val operation = JSONObject()
+            .put("operationId", operationId)
+            .put("account", account)
+            .put("action", action)
+
+        val nowServerMs = System.currentTimeMillis() + prefs.getLong(SERVER_OFFSET, 0L)
         val next = when (action) {
             "start" -> {
-                require(current == null || current.optString("state") !in setOf("RUNNING", "PAUSED")) { "Session already active" }
+                require(current == null || current.optString("state") !in setOf("RUNNING", "PAUSED")) {
+                    "Session already active"
+                }
+                val mode = effectiveMode(state)
+                val focusMinutes = state.optInt("focusMinutes", DEFAULT_FOCUS_MINUTES).coerceIn(1, 240)
+                val shortBreakMinutes = state.optInt("shortBreakMinutes", DEFAULT_SHORT_BREAK_MINUTES).coerceIn(1, 240)
+                val longBreakMinutes = state.optInt("longBreakMinutes", DEFAULT_LONG_BREAK_MINUTES).coerceIn(1, 240)
                 val localId = "local:$operationId"
                 operation.put("localId", localId)
-                val mode = state.optString("selectedMode", state.optString("mode", "NORMAL"))
-                val duration = if (mode == "POMODORO") state.optInt("focusMinutes", 25) * 60L else 86_400L
-                JSONObject().put("id", localId).put("state", "RUNNING").put("mode", mode).put("phase", "FOCUS")
-                    .put("durationSeconds", duration).put("activeDurationSeconds", 0)
-                    .put("runningSince", Instant.ofEpochMilli(System.currentTimeMillis() + prefs.getLong(SERVER_OFFSET, 0L)).toString())
+                    .put("mode", mode)
+                    .put("focusMinutes", focusMinutes)
+                    .put("shortBreakMinutes", shortBreakMinutes)
+                    .put("longBreakMinutes", longBreakMinutes)
+                val duration = effectiveDurationSeconds(state, mode)
+                JSONObject()
+                    .put("id", localId)
+                    .put("state", "RUNNING")
+                    .put("mode", mode)
+                    .put("phase", "FOCUS")
+                    .put("durationSeconds", duration)
+                    .put("activeDurationSeconds", 0)
+                    .put("runningSince", Instant.ofEpochMilli(nowServerMs).toString())
             }
-            "pause" -> transition(current, "RUNNING", "PAUSED", operation)
-            "resume" -> transition(current, "PAUSED", "RUNNING", operation)
-            "complete" -> transition(current, setOf("RUNNING", "PAUSED"), "COMPLETED", operation)
-            "cancel" -> transition(current, setOf("RUNNING", "PAUSED"), "CANCELLED", operation)
-            else -> error("Invalid action")
+            "pause" -> transition(current, setOf("RUNNING"), "PAUSED", operation, nowServerMs)
+            "resume" -> transition(current, setOf("PAUSED"), "RUNNING", operation, nowServerMs)
+            "complete" -> transition(current, setOf("RUNNING", "PAUSED"), "COMPLETED", operation, nowServerMs)
+            "cancel" -> transition(current, setOf("RUNNING", "PAUSED"), "CANCELLED", operation, nowServerMs)
+            else -> error("Invalid action: $action")
         }
         queue.put(operation)
         state.put("queue", queue).put("session", next).remove("commandError")
     }
 
-    private fun transition(current: JSONObject?, expected: String, next: String, operation: JSONObject) =
-        transition(current, setOf(expected), next, operation)
-
-    private fun transition(current: JSONObject?, expected: Set<String>, next: String, operation: JSONObject): JSONObject {
+    private fun transition(
+        current: JSONObject?,
+        expected: Set<String>,
+        next: String,
+        operation: JSONObject,
+        nowServerMs: Long,
+    ): JSONObject {
         require(current != null && current.optString("state") in expected) { "Invalid session transition" }
         operation.put("sessionId", current.getString("id"))
-        return JSONObject(current.toString()).put("activeDurationSeconds", elapsed(current)).put("state", next)
-            .put("runningSince", if (next == "RUNNING") Instant.ofEpochMilli(System.currentTimeMillis() + prefs.getLong(SERVER_OFFSET, 0L)).toString() else JSONObject.NULL)
+        val updatedElapsed = elapsed(current)
+        return JSONObject(current.toString())
+            .put("activeDurationSeconds", updatedElapsed)
+            .put("state", next)
+            .put("runningSince", if (next == "RUNNING") Instant.ofEpochMilli(nowServerMs).toString() else JSONObject.NULL)
     }
 
-    suspend fun flush(context: Context) = sendLock.withLock {
+    suspend fun flush(context: Context, onlyPending: Boolean = false) = sendLock.withLock {
         val state = read()
+        if (!state.optBoolean("paired") && !state.has("token")) {
+            if (onlyPending || state.optBoolean("revoked")) return@withLock
+        }
+
         var node = state.optString("node")
         if (node.isEmpty()) {
             node = runCatching { Wearable.getNodeClient(context).connectedNodes.await() }
                 .getOrDefault(emptySet()).firstOrNull()?.id.orEmpty()
-            if (node.isEmpty()) { Log.w("DayoraWear", "Sync skipped: no phone node"); return@withLock }
+            if (node.isEmpty()) {
+                Log.w("DayoraWear", "Sync skipped: no phone node")
+                return@withLock
+            }
         }
+
         val queue = state.optJSONArray("queue") ?: JSONArray()
         val now = System.currentTimeMillis()
         val head = queue.optJSONObject(0)
+        val sleepQueue = state.optJSONArray("sleepQueue") ?: JSONArray()
+        val sleepHead = sleepQueue.optJSONObject(0)
         val canSendHead = head != null && state.optString("commandError").isEmpty() &&
-            (state.optString("sendingOperationId") != head.optString("operationId") || now - state.optLong("sendingAt") >= RETRY_MS)
+            (state.optString("sendingOperationId") != head.optString("operationId") ||
+                now - state.optLong("sendingAt") >= RETRY_MS)
+
         val path = when {
             !state.optBoolean("paired") && state.has("token") -> "/dayora/pair/claim"
             !state.optBoolean("paired") -> "/dayora/hello"
             canSendHead -> "/dayora/focus"
+            sleepHead != null -> "/dayora/sleep"
+            onlyPending -> return@withLock
             else -> "/dayora/sync"
         }
+
+        val account = state.optString("account")
         val payload = when (path) {
-            "/dayora/pair/claim" -> JSONObject().put("account", state.optString("account")).put("token", state.getString("token"))
+            "/dayora/pair/claim" -> JSONObject()
+                .put("account", account)
+                .put("token", state.getString("token"))
             "/dayora/focus" -> JSONObject(head.toString()).apply { remove("localId") }
+            "/dayora/sleep" -> JSONObject(sleepHead.toString()).apply {
+                if (optString("account").isEmpty() && account.isNotEmpty()) put("account", account)
+            }
             "/dayora/hello" -> JSONObject()
-            else -> JSONObject().put("account", state.optString("account"))
+            else -> JSONObject().put("account", account)
         }
-        if (path == "/dayora/focus") update { it.put("sendingOperationId", head!!.getString("operationId")).put("sendingAt", now) }
+
+        if (path == "/dayora/focus") {
+            update {
+                it.put("sendingOperationId", head!!.getString("operationId"))
+                    .put("sendingAt", now)
+            }
+        }
+
         repeat(2) { attempt ->
             update { it.put("node", node) }
             try {
-                val result = Wearable.getMessageClient(context).sendMessage(node, path, payload.toString().toByteArray()).await()
+                val result = Wearable.getMessageClient(context)
+                    .sendMessage(node, path, payload.toString().toByteArray()).await()
                 check(result != 0) { "No recipients for $node" }
                 return@withLock
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.remove("node"); it.remove("sendingOperationId"); it.remove("sendingAt") }
+                update {
+                    it.remove("node")
+                    it.remove("sendingOperationId")
+                    it.remove("sendingAt")
+                }
                 if (attempt == 1) throw e
                 node = Wearable.getNodeClient(context).connectedNodes.await().firstOrNull()?.id.orEmpty()
                 if (node.isEmpty()) return@withLock
@@ -133,57 +202,132 @@ class WatchStore(context: Context) {
         }
     }
 
-    fun retryPending() = update { it.remove("commandError"); it.remove("sendingOperationId"); it.remove("sendingAt") }
+    suspend fun requestPairing(context: Context) {
+        update {
+            it.remove("revoked")
+            it.remove("syncError")
+        }
+        flush(context, onlyPending = false)
+    }
 
-    fun forget() = synchronized(stateLock) {
-        prefs.edit().clear().commit()
+    fun retryPending() = update {
+        it.remove("commandError")
+        it.remove("syncError")
+        it.remove("sendingOperationId")
+        it.remove("sendingAt")
+    }
+
+    fun enqueueSleep(startedAt: String, endedAt: String, recordId: String = UUID.randomUUID().toString()) = update { state ->
+        val queue = state.optJSONArray("sleepQueue") ?: JSONArray()
+        val duplicate = (0 until queue.length()).any { queue.getJSONObject(it).optString("recordId") == recordId }
+        if (!duplicate) {
+            while (queue.length() >= MAX_SLEEP_QUEUE) queue.remove(0)
+            queue.put(
+                JSONObject()
+                    .put("account", state.optString("account"))
+                    .put("recordId", recordId)
+                    .put("startedAt", startedAt)
+                    .put("endedAt", endedAt)
+            )
+        }
+        state.put("sleepQueue", queue)
+    }
+
+    fun forget(): JSONObject = synchronized(stateLock) {
+        check(prefs.edit().remove(SERVER_OFFSET).putString("state", JSONObject().put("revoked", true).toString()).commit())
+        stateRevision.value++
         read()
+    }
+
+    suspend fun forgetAndNotify(context: Context) {
+        val current = read()
+        val account = current.optString("account")
+        var node = current.optString("node")
+        forget()
+        if (account.isNotEmpty()) {
+            runCatching {
+                if (node.isEmpty()) {
+                    node = Wearable.getNodeClient(context).connectedNodes.await().firstOrNull()?.id.orEmpty()
+                }
+                if (node.isNotEmpty()) {
+                    Wearable.getMessageClient(context)
+                        .sendMessage(node, "/dayora/forget", JSONObject().put("account", account).toString().toByteArray())
+                        .await()
+                }
+            }.onFailure { Log.w("DayoraWear", "Could not notify phone of forget", it) }
+        }
     }
 
     fun discardPending() = update { state ->
         state.put("queue", JSONArray()).remove("commandError")
-        state.remove("sendingOperationId"); state.remove("sendingAt")
+        state.remove("sendingOperationId")
+        state.remove("sendingAt")
         val confirmed = state.optJSONObject("serverSession")
         if (confirmed == null) state.remove("session") else state.put("session", JSONObject(confirmed.toString()))
     }
 
     fun receive(node: String, path: String, data: ByteArray) = update { state ->
         require(data.size <= 65_536)
-        val value = JSONObject(String(data))
+        val value = if (data.isEmpty()) JSONObject() else JSONObject(String(data))
         if (path == "/dayora/pair") {
             // Fresh pairing resets any stale edits from a previous pairing so a re-pair
             // (or reinstall with preserved data) can never deadlock on "pending edits".
-            state.put("node", node).put("account", value.getString("account"))
-                .put("token", value.getString("token")).put("paired", false)
+            state.put("node", node)
+                .put("account", value.getString("account"))
+                .put("token", value.getString("token"))
+                .put("paired", false)
             state.put("queue", JSONArray())
-            state.remove("session"); state.remove("serverSession")
-            prefs.edit().remove(SERVER_OFFSET).apply()
-            state.remove("commandError"); state.remove("syncError")
-            state.remove("sendingOperationId"); state.remove("sendingAt")
+            state.remove("revoked")
+            state.remove("session")
+            state.remove("serverSession")
+            prefs.edit().remove(SERVER_OFFSET).commit()
+            state.remove("commandError")
+            state.remove("syncError")
+            state.remove("sendingOperationId")
+            state.remove("sendingAt")
             return@update
         }
-        if (path == "/dayora/revoked" && state.optString("node").isEmpty()) return@update
-        require(node == state.optString("node"))
+        if (path == "/dayora/revoked" && state.optString("node").isEmpty()) {
+            state.put("paired", false).put("revoked", true).remove("token")
+            return@update
+        }
+        require(node == state.optString("node")) { "Unexpected source node" }
         if (path == "/dayora/revoked") {
-            state.put("paired", false).put("syncError", "Pairing revoked; pending edits retained")
+            val hasPending = (state.optJSONArray("queue")?.length() ?: 0) > 0
+            state.put("paired", false)
+                .put("revoked", true)
+                .put("syncError", if (hasPending) "Pairing revoked; pending edits retained" else "Unpaired from phone")
                 .remove("token")
-            state.remove("sendingOperationId"); state.remove("sendingAt")
+            state.remove("sendingOperationId")
+            state.remove("sendingAt")
             return@update
         }
-        require(value.optString("account") == state.optString("account"))
+        require(value.optString("account") == state.optString("account")) { "Account mismatch" }
         when (path) {
-            "/dayora/paired" -> { state.put("paired", true).remove("token"); state.remove("syncError") }
+            "/dayora/paired" -> {
+                state.put("paired", true)
+                state.remove("token")
+                state.remove("revoked")
+                state.remove("syncError")
+            }
             "/dayora/error" -> {
                 val operationId = value.optString("operationId")
                 val headId = state.optJSONArray("queue")?.optJSONObject(0)?.optString("operationId")
-                if (operationId.isNotEmpty() && operationId == headId) state.put("commandError", value.optString("message", "Command failed; edits retained"))
-                else if (operationId.isEmpty()) state.put("syncError", value.optString("message", "Sync failed"))
+                if (operationId.isNotEmpty() && operationId == headId) {
+                    state.put("commandError", value.optString("message", "Command failed; edits retained"))
+                } else if (operationId.isEmpty()) {
+                    state.put("syncError", value.optString("message", "Sync failed"))
+                }
             }
             "/dayora/state" -> {
-                if (value.has("serverNow")) prefs.edit().putLong(SERVER_OFFSET, value.getLong("serverNow") - System.currentTimeMillis()).apply()
+                if (value.has("serverNow")) {
+                    prefs.edit().putLong(SERVER_OFFSET, value.getLong("serverNow") - System.currentTimeMillis()).commit()
+                }
                 if (value.has("completedToday")) state.put("completedToday", value.getInt("completedToday"))
                 value.optJSONObject("pomodoro")?.let { settings ->
-                    for (key in listOf("mode", "focusMinutes", "shortBreakMinutes", "longBreakMinutes")) if (settings.has(key)) state.put(key, settings.get(key))
+                    for (key in listOf("mode", "focusMinutes", "shortBreakMinutes", "longBreakMinutes")) {
+                        if (settings.has(key)) state.put(key, settings.get(key))
+                    }
                 }
                 val server = value.optJSONObject("session")
                 if (server == null) state.remove("serverSession") else state.put("serverSession", JSONObject(server.toString()))
@@ -193,6 +337,14 @@ class WatchStore(context: Context) {
                 state.remove("syncError")
             }
             "/dayora/ack" -> acknowledge(state, value)
+            "/dayora/sleep/ack" -> {
+                val queue = state.optJSONArray("sleepQueue") ?: JSONArray()
+                if (queue.length() > 0 && queue.getJSONObject(0).optString("recordId") == value.optString("recordId")) {
+                    queue.remove(0)
+                }
+                state.put("sleepQueue", queue)
+                state.remove("syncError")
+            }
         }
     }
 
@@ -206,11 +358,16 @@ class WatchStore(context: Context) {
         val serverId = acknowledged?.optString("id").orEmpty()
         queue.remove(0)
         if (localId.isNotEmpty() && serverId.isNotEmpty()) {
-            for (i in 0 until queue.length()) if (queue.getJSONObject(i).optString("sessionId") == localId) queue.getJSONObject(i).put("sessionId", serverId)
+            for (i in 0 until queue.length()) {
+                if (queue.getJSONObject(i).optString("sessionId") == localId) {
+                    queue.getJSONObject(i).put("sessionId", serverId)
+                }
+            }
             state.optJSONObject("session")?.takeIf { it.optString("id") == localId }?.put("id", serverId)
         }
         state.put("queue", queue).remove("commandError")
-        state.remove("sendingOperationId"); state.remove("sendingAt")
+        state.remove("sendingOperationId")
+        state.remove("sendingAt")
         if (acknowledged != null) state.put("serverSession", JSONObject(acknowledged.toString()))
         if (queue.length() == 0) {
             if (acknowledged == null) state.remove("session") else state.put("session", JSONObject(acknowledged.toString()))

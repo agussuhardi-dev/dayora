@@ -62,8 +62,15 @@ class WearBridge(private val context: Context) {
         android.util.Log.d("DayoraWear", "Received $path from $node")
         require(data.size <= 65536 && repository.authenticated.value)
         if (path == "/dayora/hello") {
-            // Watch is unpaired and asking to (re)pair. Issue a fresh token each time so a
-            // reset or reinstalled watch can re-claim (claim is idempotent on the backend).
+            // Only auto-reissue pairing if the phone already considers this watch paired
+            // (e.g. watch reinstalled/reset) or has a pending phone-initiated pairing.
+            val known = prefs.getString("paired:$node", null) == account ||
+                prefs.getString("pending:$node", null) == account
+            if (!known) {
+                android.util.Log.d("DayoraWear", "Watch $node says hello, but is not paired/pending on phone")
+                send(node, "/dayora/revoked", JSONObject())
+                return
+            }
             repository.csrf()
             val result = JSONObject(repository.request("POST", "/api/wear/pairing", JSONObject().put("deviceId", node).toString()))
             prefs.edit().putString("pairToken:$node", result.getString("token")).putString("pending:$node", account).commit()
@@ -74,6 +81,11 @@ class WearBridge(private val context: Context) {
         val message = JSONObject(String(data, Charsets.UTF_8))
         require(message.optString("account") == account) { "Different account; pair again" }
         repository.csrf()
+        if (path == "/dayora/forget") {
+            revoke(node)
+            repository.changed.value++
+            return
+        }
         if (path == "/dayora/pair/claim") {
             require(prefs.getString("pending:$node", null) == account)
             repository.request("POST", "/api/wear/pairing/consume", JSONObject().put("deviceId", node).put("token", message.getString("token")).toString())
@@ -90,10 +102,31 @@ class WearBridge(private val context: Context) {
                     send(node, "/dayora/error", JSONObject().put("account", account).put("status", e.status).put("message", e.message).put("operationId", payload.getString("operationId")))
                     return
                 }
+			} else if (path == "/dayora/sleep") {
+				val sleep = JSONObject(message.toString())
+				val payload = JSONObject()
+					.put("startedAt", sleep.getString("startedAt"))
+					.put("endedAt", sleep.getString("endedAt"))
+					.put("source", "WATCH_HEALTH_SERVICES")
+				try {
+					repository.request("POST", "/api/habit-counter/detected-sleep", payload.toString())
+					send(node, "/dayora/sleep/ack", JSONObject().put("account", account).put("recordId", sleep.optString("recordId")))
+				} catch (e: HttpFailure) {
+					if (e.status in setOf(400, 404, 422)) {
+						android.util.Log.w("DayoraWear", "Dropping rejected sleep record (${e.status}): ${e.message}")
+						send(node, "/dayora/sleep/ack", JSONObject().put("account", account).put("recordId", sleep.optString("recordId")).put("dropped", true))
+					} else {
+						send(node, "/dayora/error", JSONObject().put("account", account).put("message", e.message ?: "Sleep sync failed"))
+						return
+					}
+				}
             }
         }
         sendState(node)
-        if (path == "/dayora/focus" || path == "/dayora/pair/claim") repository.schedule()
+        if (path == "/dayora/focus" || path == "/dayora/pair/claim") {
+            repository.changed.value++
+            repository.schedule()
+        }
     }
 }
 

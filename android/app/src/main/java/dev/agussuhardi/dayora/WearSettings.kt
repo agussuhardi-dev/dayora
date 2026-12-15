@@ -74,7 +74,7 @@ fun WearSettings(r: Repository) {
                 Text(node?.displayName ?: pairedById[id]?.optString("name")?.takeIf { it.isNotBlank() } ?: "Watch", style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        when { pending == id -> "Approve on watch"; node == null -> "Offline"; isPaired -> "Connected"; else -> "Ready to pair" },
+                        when { pending == id -> "Pairing on watch…"; node == null -> "Offline"; isPaired -> "Connected"; else -> "Ready to pair" },
                         Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                         color = if (node != null && isPaired) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )

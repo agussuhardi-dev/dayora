@@ -1,16 +1,28 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project version="4">
+  <component name="AndroidLayouts">
+    <shared>
+      <config />
+    </shared>
+  </component>
   <component name="AutoImportSettings">
     <option name="autoReloadType" value="NONE" />
   </component>
   <component name="ChangeListManager">
     <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/deploymentTargetSelector.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/deploymentTargetSelector.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/misc.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/FocusScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/FocusScreen.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../backend-go/internal/focus/http.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/focus/http.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../backend-go/internal/focus/session.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/focus/session.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus.page.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/WearBridge.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/WearBridge.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/WearSettings.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/WearSettings.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/wear/build.gradle.kts" beforeDir="false" afterPath="$PROJECT_DIR$/wear/build.gradle.kts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/wear/src/main/AndroidManifest.xml" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/AndroidManifest.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/wear/src/main/java/dev/agussuhardi/dayora/WatchStore.kt" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/java/dev/agussuhardi/dayora/WatchStore.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/wear/src/main/java/dev/agussuhardi/dayora/WearActivity.kt" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/java/dev/agussuhardi/dayora/WearActivity.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/wear/src/main/res/values/colors.xml" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/res/values/colors.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/wear/src/main/res/values/styles.xml" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/res/values/styles.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/habit/counter.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/habit/counter.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/migrations/000004_ios_sleep.sql" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/migrations/000004_ios_sleep.sql" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

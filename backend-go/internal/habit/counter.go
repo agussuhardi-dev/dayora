@@ -173,7 +173,7 @@ func (c Counter) sleep(w http.ResponseWriter, r *http.Request, s identity.Sessio
 	if in.Source == "" {
 		in.Source = "ANDROID_SLEEP_ESTIMATE"
 	}
-	if in.Source != "ANDROID_SLEEP_ESTIMATE" && in.Source != "IOS_HEALTHKIT" {
+	if in.Source != "ANDROID_SLEEP_ESTIMATE" && in.Source != "IOS_HEALTHKIT" && in.Source != "WATCH_HEALTH_SERVICES" {
 		writeHabitReply(w, 0, nil, ErrInvalid)
 		return
 	}
@@ -198,7 +198,7 @@ func (c Counter) sleep(w http.ResponseWriter, r *http.Request, s identity.Sessio
 		var existing bool
 		err = tx.QueryRow(ctx, `select exists(select 1 from habit_timer where owner_id=$1 and habit_id=$2 and
 			((started_at<$4 and (ended_at is null or (ended_at>$3 and ended_at-started_at>interval '3 minutes')))
-			 or (source in ('ANDROID_SLEEP_ESTIMATE','IOS_HEALTHKIT') and ended_at>=$5 and ended_at<$6)))`,
+			 or (source in ('ANDROID_SLEEP_ESTIMATE','IOS_HEALTHKIT','WATCH_HEALTH_SERVICES') and ended_at>=$5 and ended_at<$6)))`,
 			s.Owner, id, in.StartedAt, in.EndedAt, from, to).Scan(&existing)
 		if err != nil || existing {
 			return err
