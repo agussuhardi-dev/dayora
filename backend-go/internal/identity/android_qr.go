@@ -145,7 +145,7 @@ func (i *Identity) exchangeAndroidQR(w http.ResponseWriter, r *http.Request) {
 		token = rand.Text() + rand.Text()
 		tokenHash := sha256.Sum256([]byte(token))
 		tag, err := tx.Exec(ctx, `insert into auth_session(owner_id, token_hash, device_name, credential_version, expires_at)
-			select u.id, $2, q.device_name, u.updated_at, now()+interval '24 hours'
+			select u.id, $2, q.device_name, u.updated_at, now()+interval '30 days'
 			from android_qr_signin q join auth_session s on s.id=q.browser_session_id join app_user u on u.id=s.owner_id
 			where q.id=$1 and s.id=$3 and s.expires_at>now() and u.status='ACTIVE' and u.updated_at=s.credential_version`,
 			id, tokenHash[:], browser)

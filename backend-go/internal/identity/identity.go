@@ -24,7 +24,10 @@ import (
 	"golang.org/x/text/language"
 )
 
-const idle = 24 * time.Hour
+// idle is the inactivity window for login sessions. It is intentionally long
+// enough that users who do not open the app every day are not forced to sign in
+// again, while still expiring abandoned sessions.
+const idle = 30 * 24 * time.Hour
 const sessionCookie = "SESSION"
 const csrfHeader = "X-XSRF-TOKEN"
 
@@ -221,7 +224,7 @@ func (i *Identity) login(w http.ResponseWriter, r *http.Request) {
 	token := rand.Text() + rand.Text()
 	tokenHash := sha256.Sum256([]byte(token))
 	result, err := i.db.Exec(r.Context(), `insert into auth_session(owner_id, token_hash, device_name, credential_version, expires_at)
-		select id, $2, $3, updated_at, now()+interval '24 hours'
+		select id, $2, $3, updated_at, now()+interval '30 days'
 		from app_user where id=$1 and status='ACTIVE' and updated_at=$4`,
 		owner, tokenHash[:], deviceName(r), version)
 	if err != nil {
@@ -243,8 +246,8 @@ func (i *Identity) me(w http.ResponseWriter, _ *http.Request, session Session) {
 }
 
 func (i *Identity) activity(w http.ResponseWriter, r *http.Request, session Session) {
-	command, err := i.db.Exec(r.Context(), `update auth_session set last_activity_at=now(), expires_at=now()+interval '24 hours'
-		where id=$1 and owner_id=$2 and expires_at > now()`, session.ID, session.Owner)
+	command, err := i.db.Exec(r.Context(), `update auth_session set last_activity_at=now(), expires_at=now()+interval '30 days'
+		where id=$1 and owner_id=$2::uuid and expires_at > now()`, session.ID, session.Owner)
 	if err != nil {
 		fail(w, err)
 		return

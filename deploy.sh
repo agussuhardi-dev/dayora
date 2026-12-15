@@ -131,7 +131,7 @@ for repository in dayora-backend dayora-frontend; do
   docker image ls "$repository" --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' |
     sort -r |
     sed -n '3,$s/^[^|]*|//p' |
-    xargs -r docker image rm
+    xargs -r docker image rm || true
 done
 docker image prune -f
 docker compose ps
