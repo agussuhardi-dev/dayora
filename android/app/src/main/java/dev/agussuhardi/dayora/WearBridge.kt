@@ -4,7 +4,9 @@ import android.content.Context
 import com.google.android.gms.wearable.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /** Authenticated phone relay. Never sends cookies or CSRF credentials to a watch. */
 class WearBridge(private val context: Context) {
@@ -36,12 +38,28 @@ class WearBridge(private val context: Context) {
     suspend fun revoke(node: String) {
         repository.csrf()
         repository.request("DELETE", "/api/wear/devices/${java.net.URLEncoder.encode(node, "UTF-8")}")
-        prefs.edit().remove("paired:$node").remove("pending:$node").commit()
+        prefs.edit().remove("paired:$node").remove("pending:$node").remove("activityDevice:$node:$account").commit()
         runCatching { send(node, "/dayora/revoked", JSONObject()) }
             .onFailure { android.util.Log.w("DayoraWear", "Revoke notice not delivered to $node", it) }
     }
+    private fun watchActivityDeviceId(node: String): String =
+        UUID.nameUUIDFromBytes("dayora-wear:$node".toByteArray()).toString()
+
+    private suspend fun ensureWearActivityDevice(node: String, deviceId: String, force: Boolean = false) {
+        val key = "activityDevice:$node:$account"
+        if (!force && prefs.getBoolean(key, false)) return
+        val name = runCatching {
+            Wearable.getNodeClient(context).connectedNodes.await()
+                .firstOrNull { it.id == node }?.displayName?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: "Watch"
+        repository.request(
+            "PUT",
+            "/api/activity/devices/$deviceId",
+            JSONObject().put("name", name).put("platform", "WEAR_OS").put("syncEnabled", true).toString(),
+        )
+        prefs.edit().putBoolean(key, true).commit()
+    }
     private suspend fun sendState(node: String) {
-        android.util.Log.d("DayoraWear", "Fetching state for $node")
         val timezone = java.net.URLEncoder.encode(java.time.ZoneId.systemDefault().id, "UTF-8")
         val current = JSONObject(repository.request("GET", "/api/wear/state?timezone=$timezone"))
         val settings = JSONObject(repository.request("GET", "/api/settings")).optJSONObject("settings")?.optJSONObject("pomodoro")
@@ -102,6 +120,34 @@ class WearBridge(private val context: Context) {
                     send(node, "/dayora/error", JSONObject().put("account", account).put("status", e.status).put("message", e.message).put("operationId", payload.getString("operationId")))
                     return
                 }
+			} else if (path == "/dayora/activity") {
+				val event = message.getJSONObject("event")
+				val eventId = event.getString("id")
+				val deviceId = watchActivityDeviceId(node)
+				val body = JSONObject().put("events", JSONArray().put(event)).toString()
+				try {
+					ensureWearActivityDevice(node, deviceId)
+					try {
+						repository.request("POST", "/api/activity/devices/$deviceId/events", body)
+					} catch (e: HttpFailure) {
+						if (e.status == 404 || e.status == 409) {
+							ensureWearActivityDevice(node, deviceId, force = true)
+							repository.request("POST", "/api/activity/devices/$deviceId/events", body)
+						} else {
+							throw e
+						}
+					}
+					send(node, "/dayora/activity/ack", JSONObject().put("account", account).put("eventId", eventId))
+					repository.changed.value++
+				} catch (e: HttpFailure) {
+					if (e.status in setOf(400, 422)) {
+						android.util.Log.w("DayoraWear", "Dropping rejected watch activity (${e.status}): ${e.message}")
+						send(node, "/dayora/activity/ack", JSONObject().put("account", account).put("eventId", eventId).put("dropped", true))
+					} else {
+						send(node, "/dayora/error", JSONObject().put("account", account).put("message", e.message ?: "Activity sync failed"))
+					}
+				}
+				return
 			} else if (path == "/dayora/sleep") {
 				val sleep = JSONObject(message.toString())
 				val payload = JSONObject()

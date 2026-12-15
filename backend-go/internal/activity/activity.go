@@ -30,9 +30,10 @@ var (
 	conflict       = errors.New("activity conflict")
 	lowerBound     = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	upperBound     = time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)
-	appPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]*$`)
-	domainPattern  = regexp.MustCompile(`^[a-z0-9-]+(?:\.[a-z0-9-]+)+$`)
-	featurePattern = regexp.MustCompile(`^[a-z0-9-]+(?:\.[a-z0-9-]+)+/[a-z0-9_-]+$`)
+	appPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]*$`)
+	domainPattern   = regexp.MustCompile(`^[a-z0-9-]+(?:\.[a-z0-9-]+)+$`)
+	featurePattern  = regexp.MustCompile(`^[a-z0-9-]+(?:\.[a-z0-9-]+)+/[a-z0-9_-]+$`)
+	activityPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 )
 
 func (s Service) Routes(mux *http.ServeMux, auth *identity.Identity) {
@@ -146,7 +147,7 @@ func (s Service) saveDevice(w http.ResponseWriter, r *http.Request, a identity.S
 		SyncEnabled    *bool
 	}
 	if idErr != nil || web.Decode(w, r, &in, 8192) != nil || strings.TrimSpace(in.Name) == "" || web.TextLength(in.Name) > 100 ||
-		in.SyncEnabled == nil || !slices.Contains([]string{"ANDROID", "MACOS", "WINDOWS", "LINUX", "BROWSER"}, in.Platform) {
+		in.SyncEnabled == nil || !slices.Contains([]string{"ANDROID", "MACOS", "WINDOWS", "LINUX", "BROWSER", "WEAR_OS"}, in.Platform) {
 		reply(w, 0, nil, invalid)
 		return
 	}
@@ -230,7 +231,7 @@ func (s Service) ingestEvents(w http.ResponseWriter, r *http.Request, a identity
 				out.Ignored++
 				continue
 			}
-			if e.Kind == "USAGE" && (desktopAgent || e.TargetType == "APP" || (e.TargetType == "DOMAIN" && e.Application != nil)) {
+			if e.Kind == "USAGE" && (desktopAgent || e.TargetType == "APP" || e.TargetType == "ACTIVITY" || (e.TargetType == "DOMAIN" && e.Application != nil)) {
 				duplicate, merged, err := compactUsageEvent(ctx, tx, a.Owner, id, e)
 				if err != nil {
 					return err
@@ -367,7 +368,7 @@ func normalize(e *event, latest time.Time) error {
 }
 
 func categoryValid(value string) bool {
-	return slices.Contains([]string{"WORK", "STUDY", "COMMUNICATION", "SOCIAL", "ENTERTAINMENT", "OTHER"}, value)
+	return slices.Contains([]string{"WORK", "STUDY", "COMMUNICATION", "SOCIAL", "ENTERTAINMENT", "EXERCISE", "REST", "OTHER"}, value)
 }
 
 func cleanTarget(kind, value string) (string, error) {
@@ -388,6 +389,8 @@ func cleanTarget(kind, value string) (string, error) {
 		valid = domainPattern.MatchString(value)
 	case "FEATURE":
 		valid = featurePattern.MatchString(value)
+	case "ACTIVITY":
+		valid = activityPattern.MatchString(value)
 	case "DEVICE":
 		valid = slices.Contains([]string{"idle", "locked", "paused"}, value)
 	}

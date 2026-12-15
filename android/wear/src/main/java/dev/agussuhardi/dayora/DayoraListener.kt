@@ -27,7 +27,7 @@ class DayoraListener : WearableListenerService() {
                     store.receive(event.sourceNodeId, event.path, event.data)
                     when (event.path) {
                         "/dayora/pair" -> store.flush(applicationContext, onlyPending = false)
-                        "/dayora/paired", "/dayora/ack", "/dayora/sleep/ack" ->
+                        "/dayora/paired", "/dayora/ack", "/dayora/activity/ack", "/dayora/sleep/ack" ->
                             store.flush(applicationContext, onlyPending = true)
                     }
                 }.onFailure { Log.e("DayoraWear", "Receive/reply failed: ${event.path}", it) }

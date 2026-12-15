@@ -63,7 +63,7 @@ const reportSQL = contextSQL + `
           from visible e join activity_device_group_member m using(owner_id,device_id)
           where e.kind<>'STATE' group by m.group_id
           union all
-          select target_type,target,range_agg(usage),count(*) filter(where kind='BLOCKED'),max(app_name) filter(where target_type='APP')
+          select target_type,target,range_agg(usage),count(*) filter(where kind='BLOCKED'),max(app_name) filter(where target_type in ('APP','ACTIVITY'))
           from visible where kind<>'STATE' group by target_type,target
           union all
           select 'CATEGORY',category,range_agg(usage),count(*) filter(where kind='BLOCKED'),null
@@ -208,7 +208,7 @@ const coverageSQL = contextSQL + `
         cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_app_gaps) a
         cross join (select coalesce(range_agg(gap),'{}'::tstzmultirange) gaps from bridged_transition_gaps) t
       ), detail as (
-        select e.target_type kind,e.target key,coalesce(case when e.target_type='APP' then e.app_name end,e.target) label,
+        select e.target_type kind,e.target key,coalesce(case when e.target_type in ('APP','ACTIVITY') then e.app_name end,e.target) label,
           d.name device,lower(p.span) starts,upper(p.span) ends,null::text mode,e.page_title,d.id::text device_id,e.application
         from (
           select u.owner_id,u.device_id,u.target_type,u.target,u.application,u.category,u.app_name,u.page_title,

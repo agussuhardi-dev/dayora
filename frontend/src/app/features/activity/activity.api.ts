@@ -4,7 +4,7 @@ import { catchError, forkJoin, map, of } from 'rxjs';
 
 export type TargetType = 'APP'|'DOMAIN'|'FEATURE';
 export interface ActivityExclusion { targetType:TargetType; target:string }
-export const activityCategories = ['WORK','STUDY','COMMUNICATION','SOCIAL','ENTERTAINMENT','OTHER'] as const;
+export const activityCategories = ['WORK','STUDY','COMMUNICATION','SOCIAL','ENTERTAINMENT','EXERCISE','REST','OTHER'] as const;
 export type ActivityCategory = typeof activityCategories[number];
 export interface ActivityFilters { deviceId?:string; deviceGroupId?:string; category?:ActivityCategory }
 export type DesktopPlatform = 'MACOS' | 'WINDOWS' | 'LINUX';
@@ -19,7 +19,7 @@ export interface ActivityReport {
   devices:ActivityBucket[]; deviceGroups?:ActivityBucket[]; targets:ActivityBucket[]; categories:ActivityBucket[]; days:ActivityBucket[]; states:ActivityBucket[];
 }
 export interface ActivityItem {
-  id:string; deviceId:string; kind:'USAGE'|'BLOCKED'|'STATE'; targetType:TargetType|'DEVICE';
+  id:string; deviceId:string; kind:'USAGE'|'BLOCKED'|'STATE'; targetType:TargetType|'DEVICE'|'ACTIVITY';
   target:string; application:string|null; appName?:string; pageTitle?:string; category:ActivityCategory;
   startedAt:string; endedAt:string|null; time:ActivityTime;
 }

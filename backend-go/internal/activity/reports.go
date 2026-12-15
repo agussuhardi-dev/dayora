@@ -191,7 +191,7 @@ func (s Service) report(w http.ResponseWriter, r *http.Request, a identity.Sessi
 		return
 	}
 	groups := map[string][]bucket{"devices": {}, "deviceGroups": {}, "targets": {}, "categories": {}, "days": {}, "states": {}}
-	groupByType := map[string]string{"DEVICE": "devices", "DEVICE_GROUP": "deviceGroups", "APP": "targets", "DOMAIN": "targets", "FEATURE": "targets", "CATEGORY": "categories", "DAY": "days", "STATE": "states"}
+	groupByType := map[string]string{"DEVICE": "devices", "DEVICE_GROUP": "deviceGroups", "APP": "targets", "DOMAIN": "targets", "FEATURE": "targets", "ACTIVITY": "targets", "CATEGORY": "categories", "DAY": "days", "STATE": "states"}
 	var total durations
 	for _, b := range buckets {
 		if b.Type == "TOTAL" {

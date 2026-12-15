@@ -95,6 +95,7 @@ export function todayHistoryRows(
       title: state ? (item.target === 'locked' ? 'Device locked' : item.target === 'idle' ? 'Device idle' : 'Tracking paused')
         : item.pageTitle || appName || display?.label || item.target,
       detail: blocked ? 'Blocked attempt' : state ? 'Device state'
+        : item.targetType === 'ACTIVITY' ? 'Watch activity'
         : item.targetType === 'DOMAIN' ? (item.pageTitle ? item.target : 'Website use') : (item.pageTitle && appName) || 'App use',
       at, seconds: !blocked && !state ? seconds : undefined });
   }

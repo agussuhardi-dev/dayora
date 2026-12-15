@@ -15,10 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.Instant
 
-private const val MIN_SLEEP_MS = 3 * 60 * 60 * 1000L
-private const val MAX_SLEEP_MS = 12 * 60 * 60 * 1000L
-
-/** Registers the low-power, system-managed asleep/awake signal. */
+/** Registers the low-power, system-managed passive activity signal (sleep & exercise). */
 object SleepHealth {
     suspend fun register(context: Context) {
         if (context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) return
@@ -33,31 +30,56 @@ class SleepPassiveService : PassiveListenerService() {
     override fun onUserActivityInfoReceived(info: UserActivityInfo) {
         val prefs = getSharedPreferences("sleep-health", Context.MODE_PRIVATE)
         val at = info.stateChangeTime.toEpochMilli()
-        if (info.userActivityState == UserActivityState.USER_ACTIVITY_ASLEEP) {
-            prefs.edit().putLong("startedAt", at).apply()
+        val prevKind = prefs.getString("activeKind", null)
+            ?: if (prefs.getLong("startedAt", 0L) > 0L) "ASLEEP" else ""
+        val prevStarted = prefs.getLong("startedAt", 0L)
+        val prevExercise = prefs.getString("exerciseType", null)
+
+        val nextKind = when (info.userActivityState) {
+            UserActivityState.USER_ACTIVITY_ASLEEP -> "ASLEEP"
+            UserActivityState.USER_ACTIVITY_EXERCISE -> "EXERCISE"
+            UserActivityState.USER_ACTIVITY_PASSIVE -> "PASSIVE"
+            else -> return
+        }
+        val nextExercise = info.exerciseInfo?.exerciseType?.name
+
+        // Avoid restarting an ongoing interval of the same activity.
+        if (nextKind == prevKind &&
+            (nextKind != "EXERCISE" || mapExerciseActivity(nextExercise).target == mapExerciseActivity(prevExercise).target)
+        ) {
             return
         }
-        if (info.userActivityState != UserActivityState.USER_ACTIVITY_PASSIVE &&
-            info.userActivityState != UserActivityState.USER_ACTIVITY_EXERCISE
-        ) return
 
-        val started = prefs.getLong("startedAt", 0L)
-        if (started <= 0L) return
-        prefs.edit().remove("startedAt").apply()
-        val duration = at - started
-        if (duration !in MIN_SLEEP_MS..MAX_SLEEP_MS) return
+        val completed = resolveCompletedWatchActivity(prevKind, prevExercise, prevStarted, at)
 
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching {
-                val store = WatchStore(applicationContext)
-                store.enqueueSleep(
-                    Instant.ofEpochMilli(started).toString(),
-                    Instant.ofEpochMilli(at).toString()
-                )
-                if (store.read().optBoolean("paired")) {
-                    store.flush(applicationContext, onlyPending = true)
-                }
-            }.onFailure { Log.w("DayoraWear", "Sleep enqueue/flush failed", it) }
+        prefs.edit().apply {
+            if (nextKind == "ASLEEP" || nextKind == "EXERCISE") {
+                putString("activeKind", nextKind)
+                putLong("startedAt", at)
+                if (nextExercise != null) putString("exerciseType", nextExercise) else remove("exerciseType")
+            } else {
+                remove("activeKind")
+                remove("startedAt")
+                remove("exerciseType")
+            }
+        }.apply()
+
+        if (completed != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching {
+                    val store = WatchStore(applicationContext)
+                    store.enqueueActivity(
+                        target = completed.target,
+                        label = completed.label,
+                        category = completed.category,
+                        startedAt = Instant.ofEpochMilli(prevStarted).toString(),
+                        endedAt = Instant.ofEpochMilli(at).toString(),
+                    )
+                    if (store.read().optBoolean("paired")) {
+                        store.flush(applicationContext, onlyPending = true)
+                    }
+                }.onFailure { Log.w("DayoraWear", "Activity enqueue/flush failed", it) }
+            }
         }
     }
 }

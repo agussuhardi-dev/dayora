@@ -232,6 +232,8 @@ describe('Activity target icons', () => {
       .toBe('icons/activity/com.ss.android.ugc.trill.webp');
     expect(activityTargetDisplay('DOMAIN', 'router.local').image).toBeUndefined();
     expect(activityTargetDisplay('DOMAIN', '192.168.0.1').image).toBeUndefined();
+    expect(activityTargetDisplay('ACTIVITY', 'sleep')).toEqual({ label: 'Sleep', icon: 'bedtime' });
+    expect(activityTargetDisplay('ACTIVITY', 'running')).toEqual({ label: 'Running', icon: 'directions_run' });
   });
 
   it('tries the packaged icon after a synced image fails, then shows initials', () => {

@@ -139,7 +139,7 @@ func ruleMissing(ctx context.Context, db queryer, owner, id pgtype.UUID) error {
 func saveRule(ctx context.Context, tx pgx.Tx, owner, id pgtype.UUID, revision int64, in ruleInput) (rule, error) {
 	key, err := cleanTarget(in.TargetType, in.Target)
 	mode := in.Mode
-	if err != nil || in.TargetType == "DEVICE" || in.Enabled == nil || !slices.Contains([]string{"BLOCK_NOW", "FOCUS", "DAILY_LIMIT", "SESSION_LIMIT", "SCHEDULE"}, mode) ||
+	if err != nil || in.TargetType == "DEVICE" || in.TargetType == "ACTIVITY" || in.Enabled == nil || !slices.Contains([]string{"BLOCK_NOW", "FOCUS", "DAILY_LIMIT", "SESSION_LIMIT", "SCHEDULE"}, mode) ||
 		(mode == "SCHEDULE") != (in.Schedule != nil) || (mode == "DAILY_LIMIT" || mode == "SESSION_LIMIT") != (in.LimitSeconds != nil) ||
 		in.LimitSeconds != nil && (*in.LimitSeconds < 1 || *in.LimitSeconds > 86400) || in.LimitTimezone != nil && mode != "DAILY_LIMIT" ||
 		in.Until != nil && (mode != "BLOCK_NOW" || !validRange(lowerBound, *in.Until, 0)) {

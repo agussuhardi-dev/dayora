@@ -316,7 +316,7 @@ fun WatchApp() {
                         optionsOpen = false
                     },
                     onCancelSession = { confirmCancel = true },
-                    onSyncSleep = { scope.launch { syncPhone(onlyPending = true) } },
+                    onSyncActivity = { scope.launch { syncPhone(onlyPending = true) } },
                     onForgetPhone = { confirmForget = true },
                     onBack = { optionsOpen = false },
                 )
@@ -551,14 +551,15 @@ private fun OptionsScreen(
     connected: Boolean,
     onSelectMode: (String) -> Unit,
     onCancelSession: () -> Unit,
-    onSyncSleep: () -> Unit,
+    onSyncActivity: () -> Unit,
     onForgetPhone: () -> Unit,
     onBack: () -> Unit,
 ) {
     val listState = rememberScalingLazyListState()
     val focusMinutes = state.optInt("focusMinutes", DEFAULT_FOCUS_MINUTES).coerceIn(1, 240)
-    val sleepQueue = state.optJSONArray("sleepQueue")?.length() ?: 0
-    val sleepLabel = if (sleepQueue == 0) "Sleep synced" else "$sleepQueue pending"
+    val pendingActivities = (state.optJSONArray("activityQueue")?.length() ?: 0) +
+        (state.optJSONArray("sleepQueue")?.length() ?: 0)
+    val activityLabel = if (pendingActivities == 0) "All synced" else "$pendingActivities pending"
 
     var dragX by remember { mutableFloatStateOf(0f) }
 
@@ -634,10 +635,10 @@ private fun OptionsScreen(
             }
             item {
                 Chip(
-                    onClick = { if (sleepQueue > 0 && connected) onSyncSleep() },
+                    onClick = { if (pendingActivities > 0 && connected) onSyncActivity() },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Sleep tracking") },
-                    secondaryLabel = { Text(sleepLabel) },
+                    label = { Text("Activity sync") },
+                    secondaryLabel = { Text(activityLabel) },
                     icon = { Icon(Icons.Filled.Bedtime, contentDescription = null) },
                     colors = ChipDefaults.secondaryChipColors(),
                 )

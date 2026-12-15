@@ -238,7 +238,9 @@ export class ActivityPage {
     const target = activityAppIconTarget(type, key);
     const display=activityTargetDisplay(type, key, application, target ? this.appIcons().get(target) : undefined);
     const resolvedLabel=label === 'dayora.' && key.toLowerCase() === 'dev.agussuhardi.dayora' ? 'Dayora' : label;
-    return resolvedLabel ? {...display,label:resolvedLabel,initials:resolvedLabel.slice(0,2).toUpperCase()} : display;
+    return resolvedLabel
+      ? {...display,label:resolvedLabel,initials:type === 'ACTIVITY' ? undefined : resolvedLabel.slice(0,2).toUpperCase()}
+      : display;
   }
 
   constructor(){
@@ -432,7 +434,7 @@ export class ActivityPage {
   }
 
   deviceIcon(platform:string){
-    return ({ANDROID:'smartphone',MACOS:'laptop_mac',WINDOWS:'desktop_windows',LINUX:'computer',
+    return ({ANDROID:'smartphone',WEAR_OS:'watch',MACOS:'laptop_mac',WINDOWS:'desktop_windows',LINUX:'computer',
       BROWSER:'language',GROUP:'devices'} as Record<string,string>)[platform] ?? 'devices';
   }
 

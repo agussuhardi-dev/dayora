@@ -777,6 +777,37 @@ func checkActivity(t *testing.T, client *browser, id string) {
 	if ingest.Ignored != 1 {
 		t.Fatalf("purged replay = %+v", ingest)
 	}
+
+	watchID := "11111111-1111-4111-8111-111111111111"
+	watchDevice := "/api/activity/devices/" + watchID
+	client.call("PUT", watchDevice, `{"name":"Pixel Watch","platform":"WEAR_OS","syncEnabled":true}`, "application/json", 200)
+	wearEvents := `{"events":[` +
+		`{"id":"22222222-2222-4222-8222-222222222222","kind":"USAGE","targetType":"ACTIVITY","target":"sleep","appName":"Sleep","category":"REST","startedAt":"2026-12-04T00:00:00Z","endedAt":"2026-12-04T07:00:00Z"},` +
+		`{"id":"33333333-3333-4333-8333-333333333333","kind":"USAGE","targetType":"ACTIVITY","target":"running","appName":"Running","category":"EXERCISE","startedAt":"2026-12-04T07:30:00Z","endedAt":"2026-12-04T08:00:00Z"}` +
+		`]}`
+	decode(t, client.call("POST", watchDevice+"/events", wearEvents, "application/json", 200), &ingest)
+	if ingest.Stored != 2 {
+		t.Fatalf("wear activity ingest = %+v", ingest)
+	}
+	client.call("POST", "/api/activity/rules", `{"targetType":"ACTIVITY","target":"sleep","mode":"BLOCK_NOW","enabled":true}`, "application/json", 400)
+	var wearReport struct {
+		Targets    []struct{ Type, Key, Label string }
+		Categories []struct {
+			Key  string
+			Time struct{ TotalMillis int64 }
+		}
+	}
+	decode(t, client.call("GET", "/api/activity/report?from=2026-12-04&to=2026-12-04&timezone=UTC&deviceId="+watchID, "", "", 200), &wearReport)
+	if !slices.ContainsFunc(wearReport.Targets, func(target struct{ Type, Key, Label string }) bool {
+		return target.Type == "ACTIVITY" && target.Key == "running" && target.Label == "Running"
+	}) || !slices.ContainsFunc(wearReport.Categories, func(cat struct {
+		Key  string
+		Time struct{ TotalMillis int64 }
+	}) bool {
+		return cat.Key == "EXERCISE" && cat.Time.TotalMillis == 1800000
+	}) {
+		t.Fatalf("wear activity report = %+v", wearReport)
+	}
 }
 
 func checkAdmin(t *testing.T, regular *browser, pool *pgxpool.Pool, base, suffix string) {

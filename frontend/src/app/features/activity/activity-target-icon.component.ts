@@ -98,6 +98,23 @@ export function activityTargetDisplay(type: string, target: string, application?
       alternateImage: type === 'DOMAIN' ? address : undefined,
     };
   }
+  if (type === 'ACTIVITY') {
+    const activityIcons: Record<string, { label: string; icon: string }> = {
+      sleep: { label: 'Sleep', icon: 'bedtime' },
+      running: { label: 'Running', icon: 'directions_run' },
+      walking: { label: 'Walking', icon: 'directions_walk' },
+      cycling: { label: 'Cycling', icon: 'directions_bike' },
+      swimming: { label: 'Swimming', icon: 'pool' },
+      hiking: { label: 'Hiking', icon: 'hiking' },
+      yoga: { label: 'Yoga', icon: 'self_improvement' },
+      cardio: { label: 'Cardio', icon: 'monitor_heart' },
+      workout: { label: 'Workout', icon: 'fitness_center' },
+    };
+    return activityIcons[key] ?? {
+      label: target.replace(/[-_]/g, ' ').replace(/^\w/, char => char.toUpperCase()),
+      icon: 'fitness_center',
+    };
+  }
   return { label: target, icon: 'lock_clock' };
 }
 

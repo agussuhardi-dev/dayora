@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,6 +51,17 @@ internal fun activitySyncMessage(error: Exception, syncing: Boolean): String = w
 internal fun rankActivityUsage(entries: List<Pair<String, Long>>): List<Pair<String, Long>> = entries
     .filter { it.second > 0 }
     .sortedWith(compareByDescending<Pair<String, Long>> { it.second }.thenBy { it.first })
+
+private fun wearActivityIcon(target: String) = when (target.lowercase()) {
+    "sleep" -> Icons.Filled.Bedtime
+    "running" -> Icons.AutoMirrored.Filled.DirectionsRun
+    "walking" -> Icons.AutoMirrored.Filled.DirectionsWalk
+    "cycling" -> Icons.AutoMirrored.Filled.DirectionsBike
+    "swimming" -> Icons.Filled.Pool
+    "hiking" -> Icons.Filled.Terrain
+    "yoga" -> Icons.Filled.SelfImprovement
+    else -> Icons.Filled.FitnessCenter
+}
 
 private fun activityDuration(ms: Long): String {
     val seconds = ms.coerceAtLeast(0)/1000
@@ -154,6 +168,7 @@ internal fun ActivityScreen(r: Repository) {
     val summary=cloudReport?.summary?.optJSONObject("total")
     val accountTargets=cloudReport?.summary?.optJSONArray("targets")?.records().orEmpty()
     val accountTypes=accountTargets.associate { it.field("key") to it.field("type") }
+    val accountLabels=accountTargets.associate { it.field("key") to it.field("label") }.filterValues { it.isNotBlank() }
     val accountUsage=remember(cloudReport){rankActivityUsage(accountTargets
         .map { row->row.field("key") to (row.optJSONObject("time")?.optLong("totalMillis")?:0) })}
     val accountRows=cloudReport?.timeline?.optJSONArray("items")?.records().orEmpty()+accountExtra
@@ -248,11 +263,15 @@ internal fun ActivityScreen(r: Repository) {
                     Text("${summary.optLong("blockedAttempts")} blocked attempts")
                     if(accountRows.isEmpty())Text("Sync device activity to see it here.")
                     UsageRanking(accountUsage,"Most used apps and sites",
-                        { BlockableFeature.fromTarget(it)?.label ?: apps[it]?.label ?: it }) { id ->
+                        { BlockableFeature.fromTarget(it)?.label ?: accountLabels[it] ?: apps[it]?.label ?: it }) { id ->
                         val type = accountTypes[id].orEmpty()
                         val app = activityAppTarget(type, id)
                         ActivityTargetIcon(apps[app]?.icon, cloudIcons[app], activityFaviconHost(type, id, app),
-                            if (type == "DOMAIN") Icons.Filled.Language else Icons.Filled.Apps)
+                            when (type) {
+                                "DOMAIN" -> Icons.Filled.Language
+                                "ACTIVITY" -> wearActivityIcon(id)
+                                else -> Icons.Filled.Apps
+                            })
                     }
                 }
             }
@@ -271,10 +290,11 @@ internal fun ActivityScreen(r: Repository) {
                     kind=="BLOCKED" -> Icons.Filled.Block
                     kind=="STATE" -> Icons.Filled.Lock
                     type=="DOMAIN" -> Icons.Filled.Language
+                    type=="ACTIVITY" -> wearActivityIcon(id)
                     else -> Icons.Filled.Apps
                 }
                 Card(Modifier.fillMaxWidth()){
-                    val label=BlockableFeature.fromTarget(id)?.label ?: row.field("appName").takeIf { type=="APP" && it.isNotBlank() } ?: apps[id]?.label ?: id
+                    val label=BlockableFeature.fromTarget(id)?.label ?: row.field("appName").takeIf { (type=="APP" || type=="ACTIVITY") && it.isNotBlank() } ?: apps[id]?.label ?: id
                     val title=row.field("pageTitle")
                     ListItem(headlineContent={Text(title.ifBlank { label })},
                         supportingContent={Text(if(title.isBlank())stamp else "$label · $stamp")},

@@ -29,6 +29,7 @@ class WatchStore(context: Context) {
         private const val SERVER_OFFSET = "serverOffsetMs"
         private const val MAX_FOCUS_QUEUE = 100
         private const val MAX_SLEEP_QUEUE = 50
+        private const val MAX_ACTIVITY_QUEUE = 200
     }
 
     fun read(): JSONObject = synchronized(stateLock) {
@@ -50,13 +51,15 @@ class WatchStore(context: Context) {
     fun elapsed(session: JSONObject, nowMillis: Long = System.currentTimeMillis()): Long =
         sessionElapsedSeconds(session, nowMillis, prefs.getLong(SERVER_OFFSET, 0L))
 
+    fun pendingActivityCount(state: JSONObject = read()): Int =
+        (state.optJSONArray("activityQueue")?.length() ?: 0) +
+            (state.optJSONArray("sleepQueue")?.length() ?: 0)
+
     fun hasPendingWork(state: JSONObject = read()): Boolean {
         if (!state.optBoolean("paired")) return state.has("token")
         val queue = state.optJSONArray("queue")
-        val sleepQueue = state.optJSONArray("sleepQueue")
         val hasFocus = (queue?.length() ?: 0) > 0 && state.optString("commandError").isEmpty()
-        val hasSleep = (sleepQueue?.length() ?: 0) > 0
-        return hasFocus || hasSleep
+        return hasFocus || pendingActivityCount(state) > 0
     }
 
     fun action(action: String): JSONObject = update { state ->
@@ -145,6 +148,8 @@ class WatchStore(context: Context) {
         val queue = state.optJSONArray("queue") ?: JSONArray()
         val now = System.currentTimeMillis()
         val head = queue.optJSONObject(0)
+        val activityQueue = state.optJSONArray("activityQueue") ?: JSONArray()
+        val activityHead = activityQueue.optJSONObject(0)
         val sleepQueue = state.optJSONArray("sleepQueue") ?: JSONArray()
         val sleepHead = sleepQueue.optJSONObject(0)
         val canSendHead = head != null && state.optString("commandError").isEmpty() &&
@@ -155,6 +160,7 @@ class WatchStore(context: Context) {
             !state.optBoolean("paired") && state.has("token") -> "/dayora/pair/claim"
             !state.optBoolean("paired") -> "/dayora/hello"
             canSendHead -> "/dayora/focus"
+            activityHead != null -> "/dayora/activity"
             sleepHead != null -> "/dayora/sleep"
             onlyPending -> return@withLock
             else -> "/dayora/sync"
@@ -166,6 +172,9 @@ class WatchStore(context: Context) {
                 .put("account", account)
                 .put("token", state.getString("token"))
             "/dayora/focus" -> JSONObject(head.toString()).apply { remove("localId") }
+            "/dayora/activity" -> JSONObject()
+                .put("account", account)
+                .put("event", JSONObject(activityHead.toString()))
             "/dayora/sleep" -> JSONObject(sleepHead.toString()).apply {
                 if (optString("account").isEmpty() && account.isNotEmpty()) put("account", account)
             }
@@ -215,6 +224,33 @@ class WatchStore(context: Context) {
         it.remove("syncError")
         it.remove("sendingOperationId")
         it.remove("sendingAt")
+    }
+
+    fun enqueueActivity(
+        target: String,
+        label: String,
+        category: String,
+        startedAt: String,
+        endedAt: String,
+        eventId: String = UUID.randomUUID().toString(),
+    ) = update { state ->
+        val queue = state.optJSONArray("activityQueue") ?: JSONArray()
+        val duplicate = (0 until queue.length()).any { queue.getJSONObject(it).optString("id") == eventId }
+        if (!duplicate) {
+            while (queue.length() >= MAX_ACTIVITY_QUEUE) queue.remove(0)
+            queue.put(
+                JSONObject()
+                    .put("id", eventId)
+                    .put("kind", "USAGE")
+                    .put("targetType", "ACTIVITY")
+                    .put("target", target)
+                    .put("appName", label)
+                    .put("category", category)
+                    .put("startedAt", startedAt)
+                    .put("endedAt", endedAt)
+            )
+        }
+        state.put("activityQueue", queue)
     }
 
     fun enqueueSleep(startedAt: String, endedAt: String, recordId: String = UUID.randomUUID().toString()) = update { state ->
@@ -270,8 +306,6 @@ class WatchStore(context: Context) {
         require(data.size <= 65_536)
         val value = if (data.isEmpty()) JSONObject() else JSONObject(String(data))
         if (path == "/dayora/pair") {
-            // Fresh pairing resets any stale edits from a previous pairing so a re-pair
-            // (or reinstall with preserved data) can never deadlock on "pending edits".
             state.put("node", node)
                 .put("account", value.getString("account"))
                 .put("token", value.getString("token"))
@@ -337,6 +371,14 @@ class WatchStore(context: Context) {
                 state.remove("syncError")
             }
             "/dayora/ack" -> acknowledge(state, value)
+            "/dayora/activity/ack" -> {
+                val queue = state.optJSONArray("activityQueue") ?: JSONArray()
+                if (queue.length() > 0 && queue.getJSONObject(0).optString("id") == value.optString("eventId")) {
+                    queue.remove(0)
+                }
+                state.put("activityQueue", queue)
+                state.remove("syncError")
+            }
             "/dayora/sleep/ack" -> {
                 val queue = state.optJSONArray("sleepQueue") ?: JSONArray()
                 if (queue.length() > 0 && queue.getJSONObject(0).optString("recordId") == value.optString("recordId")) {

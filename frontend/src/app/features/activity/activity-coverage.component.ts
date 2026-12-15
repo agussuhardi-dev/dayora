@@ -328,7 +328,7 @@ export class ActivityCoverageComponent {
 
   intervalDisplay(kind: string, target: string, application?: string | null, mode?: string | null): ActivityTargetDisplay {
     if (kind === 'FOCUS' && mode) return {label:'Focus', icon:mode === 'POMODORO' ? 'timer' : 'av_timer'};
-    if (kind !== 'APP' && kind !== 'DOMAIN' && kind !== 'FEATURE') {
+    if (kind !== 'APP' && kind !== 'DOMAIN' && kind !== 'FEATURE' && kind !== 'ACTIVITY') {
       return {label:activityTypes[kind]?.label ?? target, icon:activityTypes[kind]?.icon ?? 'schedule'};
     }
     const key = activityAppIconTarget(kind, target);
