@@ -16,6 +16,9 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/dayora-firebase.json
     group_add:
       - "${FIREBASE_CREDENTIALS_GID:-10001}"
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     volumes:
       - ${FIREBASE_CREDENTIALS_FILE:-./secrets/dayora-firebase.json}:/run/secrets/dayora-firebase.json:ro
     ports:

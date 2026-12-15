@@ -272,6 +272,9 @@ func transition(ctx context.Context, tx pgx.Tx, item session, action string, now
 		item.State, item.EndedAt = "CANCELLED", &now
 	case "complete":
 		item.State, item.EndedAt = "COMPLETED", &now
+		if item.Mode == "POMODORO" && item.Phase == "FOCUS" {
+			item.CompletedFocusCount++
+		}
 	default:
 		return item, planning.ErrInvalid
 	}

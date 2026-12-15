@@ -109,7 +109,7 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
         query = ""
         taskId = ""
     }
-    val nextPhase = latest?.takeIf { !activityChanged && active == null && it.optString("state") == "COMPLETED" && it.optString("mode") == "POMODORO" && it.optString("workspaceId") == workspaceId }
+    val nextPhase: JSONObject? = null
     val runningSinceMs = if (active?.optString("state") == "RUNNING") runCatching { Instant.parse(active.getString("runningSince")).toEpochMilli() }.getOrNull() else null
     LaunchedEffect(active?.optString("state"), runningSinceMs) {
         while (true) {
@@ -248,6 +248,13 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                             Icon(if (active == null || !running) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (active == null && nextPhase != null && mode == "POMODORO") "Start next phase" else if (active == null) "Start focus" else if (running) "Pause" else "Resume", Modifier.size(30.dp))
                         }
                     }
+                    if(active?.optString("mode") == "POMODORO") FilledTonalButton(
+                        onClick={request("/api/focus/${active.getString("id")}/next")},
+                        enabled=enabled,
+                        modifier=Modifier.size(68.dp),
+                        shape=RoundedCornerShape(22.dp),
+                        contentPadding=PaddingValues(0.dp)
+                    ){Icon(Icons.Filled.SkipNext, "Next step", Modifier.size(30.dp))}
                     if (active != null) FilledTonalButton(
                         onClick = { confirmAction = FocusConfirmation(active.getString("id"), active.optString("state"), "complete") },
                         enabled = enabled,
@@ -259,10 +266,18 @@ private fun isEligibleFocusTask(task: JSONObject, id: String) = eligibleFocusTas
                     ) {
                         Icon(Icons.Filled.Check, "Finish", Modifier.size(30.dp))
                     }
-                    if(active!=null) TextButton(
+                    if(active!=null) FilledTonalButton(
                         onClick={confirmAction=FocusConfirmation(active.getString("id"),active.optString("state"),"cancel")},
-                        enabled=enabled
-                    ){Text("Cancel session")}
+                        enabled=enabled,
+                        modifier=Modifier.size(68.dp),
+                        shape=RoundedCornerShape(22.dp),
+                        colors=ButtonDefaults.filledTonalButtonColors(
+                            containerColor=MaterialTheme.colorScheme.errorContainer.copy(alpha=.82f),
+                            contentColor=MaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        elevation=ButtonDefaults.buttonElevation(defaultElevation=3.dp, pressedElevation=0.dp),
+                        contentPadding=PaddingValues(0.dp)
+                    ){Icon(Icons.Filled.Close, "Cancel session", Modifier.size(30.dp))}
                 }
             }
         }

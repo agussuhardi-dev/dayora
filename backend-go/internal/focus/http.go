@@ -171,23 +171,30 @@ func (s Service) operate(w http.ResponseWriter, r *http.Request, account identit
 		if item.Mode != "POMODORO" {
 			return errConflict
 		}
-		if err := ensureHabitIdle(ctx, tx, account.Owner); err != nil {
+		if active, err := newest(ctx, tx, account.Owner, true); err != nil {
 			return err
-		}
-		active, err := newest(ctx, tx, account.Owner, true)
-		if err != nil {
-			return err
-		}
-		if active != nil {
+		} else if active != nil && active.ID != item.ID {
+			// The deadline settlement may already have created the next phase.
 			item = *active
 			return nil
 		}
-		latest, err := newest(ctx, tx, account.Owner, false)
-		if err != nil {
+		if err := ensureHabitIdle(ctx, tx, account.Owner); err != nil {
 			return err
 		}
-		if item.State != "COMPLETED" || latest == nil || latest.ID != item.ID {
+		if item.State != "RUNNING" && item.State != "PAUSED" {
 			return errConflict
+		}
+		// Next Step is an explicit phase skip. Close an active phase first so
+		// elapsed time is preserved, then create the next running phase.
+		if item.State == "RUNNING" || item.State == "PAUSED" {
+			accumulate(&item, now)
+			item.State, item.EndedAt = "COMPLETED", &now
+			if item.Phase == "FOCUS" {
+				item.CompletedFocusCount++
+			}
+			if err := save(ctx, tx, item); err != nil {
+				return err
+			}
 		}
 		item, err = advance(ctx, tx, item, now)
 		return err

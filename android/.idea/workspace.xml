@@ -4,7 +4,14 @@
     <option name="autoReloadType" value="NONE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="" />
+    <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/FocusScreen.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/FocusScreen.kt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/focus/http.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/focus/http.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../backend-go/internal/focus/session.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/focus/session.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus.page.ts" beforeDir="false" afterPath="$PROJECT_DIR$/../frontend/src/app/features/focus/focus.page.ts" afterDir="false" />
+    </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -13,7 +20,7 @@
   <component name="ClangdSettings">
     <option name="formatViaClangd" value="false" />
   </component>
-  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[LocalEmulator::path=/Users/agussuhardi/.android/avd/Medium_Phone.avd]" />
+  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[PhysicalDevice::serial=1025625377109673]" />
   <component name="ExternalProjectsData">
     <projectState path="$PROJECT_DIR$">
       <ProjectState />
