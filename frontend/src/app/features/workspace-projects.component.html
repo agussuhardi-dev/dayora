@@ -17,10 +17,10 @@
                 @if (color === swatch) { <mat-icon aria-hidden="true">check</mat-icon> }
               </button>
             }
-            <button mat-stroked-button type="button" [disabled]="!canWrite()" (click)="chooseCustomColor(customColorDialog)">
-              <span class="custom-preview" [style.background-color]="color" aria-hidden="true"></span>
-              Custom
-            </button>
+            <label class="custom-color-btn" title="Choose custom color">
+              <input type="color" name="projectColor" [(ngModel)]="color" [disabled]="!canWrite()" aria-label="Custom project color">
+              <mat-icon aria-hidden="true">palette</mat-icon>
+            </label>
           </div>
           <button mat-flat-button type="submit" [disabled]="!canWrite() || !name.trim()">
             <mat-icon>{{ editing() ? 'check' : 'add' }}</mat-icon>

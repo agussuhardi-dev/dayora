@@ -65,6 +65,35 @@ h2, h3, p {
 
 .project-swatch:disabled { opacity: .55; cursor: default; }
 
+.custom-color-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--dayora-glass-border);
+  background: var(--dayora-glass);
+  cursor: pointer;
+  color: var(--dayora-muted);
+  overflow: hidden;
+}
+
+.custom-color-btn input[type='color'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+
+.custom-color-btn mat-icon {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+}
+
 .custom-preview {
   display: inline-block;
   width: 14px;

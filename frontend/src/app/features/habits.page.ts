@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { confirmWithDialog } from './confirm-dialog.component';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -208,7 +209,7 @@ export class HabitsPage {
     await this.mutate(()=>h?this.api.updateHabit({...h,...value}):this.api.createHabit({...value,archived:false}),true);
   }
   async archive(h:Habit){if(!this.owns(h)||h.archived)return;await this.mutate(()=>this.api.archiveHabit(h));}
-  async remove(h:Habit){if(!this.canChange()||!this.owns(h)||!confirm(`Delete habit “${h.name}” and its history? This cannot be undone.`))return;await this.mutate(()=>this.api.deleteHabit(h),this.editing?.id===h.id);}
+  async remove(h:Habit){if(!this.canChange()||!this.owns(h)||!(await confirmWithDialog(this.dialog,{title:'Delete habit',message:`Delete habit “${h.name}” and its history? This cannot be undone.`,confirmLabel:'Delete',danger:true})))return;await this.mutate(()=>this.api.deleteHabit(h),this.editing?.id===h.id);}
   private async mutate(action:()=>Observable<unknown>,reset=false){
     if(!this.canChange())return;const id=this.workspace.accountId(),generation=this.generation;
     const editor = this.editorDialog;

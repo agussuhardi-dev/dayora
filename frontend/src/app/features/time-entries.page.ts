@@ -1,6 +1,8 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { InvalidationService } from '../invalidation.service';
-import { Component, effect, signal, untracked } from '@angular/core';
+import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { MatDialog } from '@angular/material/dialog';
+import { confirmWithDialog } from './confirm-dialog.component';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -64,6 +66,7 @@ import { WorkspaceService } from '../workspace.service';
   `
 })
 export class TimeEntriesPage {
+  private readonly dialog = inject(MatDialog);
   from = this.date(new Date(Date.now() - 6 * 86400000));
   to = this.date(new Date());
   entries = signal<TimeEntry[]>([]);
@@ -138,7 +141,7 @@ export class TimeEntriesPage {
   async remove(entry: TimeEntry) {
     const workspaceId = this.workspace.selectedId();
     if (this.busy() || !this.api.online() || entry.source !== 'MANUAL' || entry.workspaceId !== workspaceId ||
-        !confirm('Delete this manual time entry?')) return;
+        !(await confirmWithDialog(this.dialog, { title: 'Delete time entry', message: 'Delete this manual time entry?', confirmLabel: 'Delete', danger: true }))) return;
     await this.mutate(workspaceId, () => firstValueFrom(this.api.deleteTimeEntry(entry)),this.editing?.id === entry.id);
   }
 

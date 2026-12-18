@@ -19,7 +19,7 @@ describe('NotesPage', () => {
     page.query = ' habit notes ';
     page.search();
     expect(api.notes).toHaveBeenLastCalledWith('w1','habit notes');
-    page.newNote();
+    await page.newNote();
     page.draft = {title:'Planning',bodyFormat:'MARKDOWN',body:'**Plan**\n\n<b>Raw HTML</b>\n\n![Remote image](https://example.invalid/pixel.png)'};
     page.previewOpen.set(true);
     fixture.detectChanges();
@@ -51,7 +51,7 @@ describe('NotesPage', () => {
       const page = fixture.componentInstance;
       fixture.detectChanges();
 
-      page.newNote();
+      await page.newNote();
       page.draft.title = 'Draft title';
       page.draft.body = 'First line';
       page.scheduleAutosave();
@@ -98,6 +98,7 @@ describe('NotesPage', () => {
 
     const item = fixture.nativeElement.querySelector('.note-item') as HTMLButtonElement;
     item.click();
+    await fixture.whenStable();
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.note-view-title')?.textContent).toBe('Meeting');

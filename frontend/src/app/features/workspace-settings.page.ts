@@ -1,4 +1,6 @@
-import { Component, effect, signal, untracked } from '@angular/core';
+import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { MatDialog } from '@angular/material/dialog';
+import { confirmWithDialog } from './confirm-dialog.component';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -12,10 +14,9 @@ import { firstValueFrom } from 'rxjs';
 import { TaskStore } from '../task-store.service';
 import { Api, Label, TaskStatus, TaskStatusCategory } from '../api';
 import { WorkspaceService } from '../workspace.service';
-import { WorkspaceProjects } from './workspace-projects.component';
 
 @Component({
-  imports: [FormsModule, RouterLink, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule, MatTabsModule, WorkspaceProjects],
+  imports: [FormsModule, RouterLink, MatButtonModule, MatFormFieldModule, MatIconModule, MatInputModule, MatSelectModule, MatTabsModule],
   styleUrl: './planning.css',
   styles: [`
     .settings-form{grid-template-columns:minmax(140px,1fr) minmax(140px,1fr) auto auto;align-items:center}
@@ -26,14 +27,17 @@ import { WorkspaceProjects } from './workspace-projects.component';
     .panel{margin-top:20px}fieldset{border:0;padding:0;margin:0;min-width:0}
     .count-badge{padding:4px 11px;border-radius:99px;font-size:.78rem;font-weight:700;color:var(--dayora-primary);background:color-mix(in srgb,var(--dayora-primary) 12%,transparent)}
     .label-create-box{padding:20px;border:1px solid var(--dayora-glass-border);border-radius:20px;background:var(--dayora-glass-strong);margin-bottom:24px}
-    .label-form{display:grid;gap:14px}
+    .label-form,.settings-form{display:grid;gap:14px}
+    .settings-form-row{display:grid;grid-template-columns:1fr 180px;gap:14px;align-items:center}
+    @media(max-width:600px){.settings-form-row{grid-template-columns:1fr}}
     .label-input-group{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center}
     .color-picker-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     .color-presets{display:flex;align-items:center;gap:6px}
-    .preset-dot{width:24px;height:24px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0;transition:transform .15s,box-shadow .15s}
+    .preset-dot{width:26px;height:26px;min-width:26px;min-height:26px;flex-shrink:0;aspect-ratio:1;box-sizing:border-box;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0;transition:transform .15s,box-shadow .15s}
     .preset-dot:hover{transform:scale(1.15)}
     .preset-dot.selected{border-color:var(--dayora-text);transform:scale(1.15);box-shadow:0 0 0 2px var(--dayora-bg)}
-    .custom-color-btn{position:relative;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--dayora-glass-border);background:var(--dayora-glass);cursor:pointer;color:var(--dayora-muted);overflow:hidden}
+    .custom-color-btn{position:relative;display:grid;place-items:center;width:28px;height:28px;min-width:28px;min-height:28px;flex-shrink:0;aspect-ratio:1;box-sizing:border-box;border-radius:50%;border:1px solid var(--dayora-glass-border);background:var(--dayora-glass);cursor:pointer;color:var(--dayora-muted);overflow:hidden;transition:border-color .15s,color .15s}
+    .custom-color-btn:hover{border-color:var(--dayora-primary);color:var(--dayora-primary)}
     .custom-color-btn input[type="color"]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
     .custom-color-btn mat-icon{font-size:16px;width:16px;height:16px}
     .label-form-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -69,19 +73,35 @@ import { WorkspaceProjects } from './workspace-projects.component';
       <mat-tab-group class="dayora-reveal" animationDuration="0ms">
         <mat-tab label="Workflow"><section class="panel glass-surface" aria-labelledby="workflow-title">
           <div class="panel-heading"><h2 id="workflow-title">Task statuses</h2></div>
-          <form class="task-form settings-form" (ngSubmit)="createStatus()">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Status name</mat-label><input matInput name="statusName" [(ngModel)]="statusName" required maxlength="120"></mat-form-field>
-            <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Category</mat-label><mat-select name="statusCategory" [(ngModel)]="statusCategory"><mat-option value="UNSTARTED">Unstarted</mat-option><mat-option value="STARTED">Started</mat-option><mat-option value="COMPLETED">Completed</mat-option><mat-option value="CANCELED">Canceled</mat-option></mat-select></mat-form-field>
-            <label>Color<input type="color" name="statusColor" [(ngModel)]="newStatusColor"></label>
-            <button mat-flat-button class="primary" [disabled]="!statusName.trim() || !canEditStatuses()">Create status</button>
-          </form>
+          <div class="label-create-box">
+            <form class="settings-form" (ngSubmit)="createStatus()">
+              <div class="settings-form-row">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Status name</mat-label><input matInput name="statusName" [(ngModel)]="statusName" required maxlength="120" placeholder="e.g. In Review, Blocked"></mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"><mat-label>Category</mat-label><mat-select name="statusCategory" [(ngModel)]="statusCategory"><mat-option value="UNSTARTED">Unstarted</mat-option><mat-option value="STARTED">Started</mat-option><mat-option value="COMPLETED">Completed</mat-option><mat-option value="CANCELED">Canceled</mat-option></mat-select></mat-form-field>
+              </div>
+              <div class="label-form-actions">
+                <div class="color-picker-group">
+                  <div class="color-presets" role="group" aria-label="Status color presets">
+                    @for(c of presetColors;track c){
+                      <button type="button" class="preset-dot" [style.background-color]="c" [class.selected]="newStatusColor.toLowerCase()===c.toLowerCase()" (click)="newStatusColor=c" [attr.aria-label]="'Select status color '+c"></button>
+                    }
+                  </div>
+                  <label class="custom-color-btn" title="Choose custom color">
+                    <input type="color" name="statusColor" [(ngModel)]="newStatusColor" aria-label="Custom status color">
+                    <mat-icon>palette</mat-icon>
+                  </label>
+                </div>
+                <button mat-flat-button class="primary" [disabled]="!statusName.trim() || !canEditStatuses()">Create status</button>
+              </div>
+            </form>
+          </div>
           <p role="status">{{statusesLoading() ? 'Loading statuses…' : statusBusy() ? 'Updating statuses…' : ''}}</p>
           @if(statusError()){<p role="alert">{{statusError()}} <button mat-button type="button" (click)="loadStatuses()" [disabled]="statusesLoading() || statusBusy() || !api.online()">Retry</button></p>}
           <fieldset [disabled]="!canEditStatuses()"><legend class="sr-only">Edit workflow</legend><ul class="settings-list">
           @for(s of statuses();track s.id){<li class="status-row">
             <label>Name<input [ngModel]="s.name" (change)="renameStatus(s,$any($event.target).value)" [name]="'status-name-'+s.id" [attr.aria-label]="'Name for '+s.name" maxlength="120"></label>
             <label>Category<select [ngModel]="s.category" (change)="changeStatusCategory(s,$any($event.target).value)" [name]="'status-category-'+s.id" [attr.aria-label]="'Category for '+s.name"><option value="UNSTARTED">Unstarted</option><option value="STARTED">Started</option><option value="COMPLETED">Completed</option><option value="CANCELED">Canceled</option></select></label>
-            <label>Color<input type="color" [ngModel]="s.color" (change)="changeStatusColor(s,$any($event.target).value)" [name]="'status-color-'+s.id" [attr.aria-label]="'Color for '+s.name"></label>
+            <label class="custom-color-btn" [style.background-color]="s.color" [title]="'Color for '+s.name"><input type="color" [ngModel]="s.color" (change)="changeStatusColor(s,$any($event.target).value)" [name]="'status-color-'+s.id" [attr.aria-label]="'Color for '+s.name"></label>
             <div class="status-actions"><button mat-button type="button" (click)="setDefault(s)" [disabled]="!canEditStatuses() || s.isDefault">{{s.isDefault?'Default':'Set default'}}</button><button mat-button type="button" (click)="moveStatus(s,-1)" [disabled]="!canEditStatuses() || !canMove(s,-1)" [attr.aria-label]="'Move '+s.name+' up'">Up</button><button mat-button type="button" (click)="moveStatus(s,1)" [disabled]="!canEditStatuses() || !canMove(s,1)" [attr.aria-label]="'Move '+s.name+' down'">Down</button>
             <select [ngModel]="replacements[s.id]||''" (ngModelChange)="replacements[s.id]=$event" [name]="'replacement-'+s.id" [attr.aria-label]="'Replacement for '+s.name"><option value="">No replacement</option>@for(option of statuses();track option.id){@if(option.id!==s.id){<option [value]="option.id">{{option.name}}</option>}}</select>
             <button mat-button class="danger" type="button" (click)="archiveStatus(s)" [disabled]="!canEditStatuses()" [attr.aria-label]="'Archive '+s.name">Archive</button><button mat-button class="danger" type="button" (click)="deleteStatus(s)" [disabled]="!canEditStatuses()" [attr.aria-label]="'Delete '+s.name">Delete</button></div>
@@ -156,19 +176,18 @@ import { WorkspaceProjects } from './workspace-projects.component';
             </div>
           }
         </section></mat-tab>
-        <mat-tab label="Projects"><ng-template matTabContent>
-          <app-workspace-projects [workspaceId]="workspaceId()" />
-        </ng-template></mat-tab>
       </mat-tab-group>
     }
   </main>`,
 })
 export class WorkspaceSettingsPage {
+  private readonly dialog = inject(MatDialog);
   readonly presetColors = ['#6d5dfc', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#06b6d4'];
   private readonly params;
   private generation = 0;
-  statusName = ''; newStatusColor = '#6d5dfc'; statusCategory: TaskStatusCategory = 'UNSTARTED';
-  labelName = ''; labelColor = '#6d5dfc'; replacements: Record<string,string> = {};
+  statusName = ''; newStatusColor = this.randomColor(); statusCategory: TaskStatusCategory = 'UNSTARTED';
+  labelName = ''; labelColor = this.randomColor(); replacements: Record<string,string> = {};
+  private randomColor(){return this.presetColors[Math.floor(Math.random()*this.presetColors.length)];}
   statuses = signal<TaskStatus[]>([]); archivedStatuses = signal<TaskStatus[]>([]);
   statusesLoading = signal(false); statusesReady = signal(false); statusBusy = signal(false); statusError = signal('');
   labels = signal<Label[]>([]); labelsLoading = signal(false); labelsReady = signal(false); labelBusy = signal(false); labelError = signal('');
@@ -220,7 +239,7 @@ export class WorkspaceSettingsPage {
     } catch {if(this.current(id,generation)){this.statusesReady.set(false);this.statusError.set('Status could not be saved. Retry to refresh before editing.');}}
     finally {if(this.current(id,generation))this.statusBusy.set(false);}
   }
-  createStatus(){const name=this.statusName.trim();if(!name||name.length>120||!/^#[0-9a-f]{6}$/i.test(this.newStatusColor)||!['UNSTARTED','STARTED','COMPLETED','CANCELED'].includes(this.statusCategory))return;void this.mutateStatus(id=>firstValueFrom(this.api.createTaskStatus(id,{name,category:this.statusCategory,color:this.newStatusColor})));}
+  createStatus(){const name=this.statusName.trim();if(!name||name.length>120||!/^#[0-9a-f]{6}$/i.test(this.newStatusColor)||!['UNSTARTED','STARTED','COMPLETED','CANCELED'].includes(this.statusCategory))return;const color=this.newStatusColor;void this.mutateStatus(async id=>{await firstValueFrom(this.api.createTaskStatus(id,{name,category:this.statusCategory,color}));this.statusName='';this.newStatusColor=this.randomColor();});}
   renameStatus(s:TaskStatus,name:string){name=name.trim();if(this.ownsStatus(s)&&name&&name.length<=120&&name!==s.name)void this.mutateStatus(id=>firstValueFrom(this.api.updateTaskStatus(id,s.id,{name})));}
   changeStatusCategory(s:TaskStatus,category:TaskStatusCategory){if(this.ownsStatus(s)&&['UNSTARTED','STARTED','COMPLETED','CANCELED'].includes(category))void this.mutateStatus(id=>firstValueFrom(this.api.updateTaskStatus(id,s.id,{category})));}
   changeStatusColor(s:TaskStatus,color:string){if(this.ownsStatus(s)&&/^#[0-9a-f]{6}$/i.test(color))void this.mutateStatus(id=>firstValueFrom(this.api.updateTaskStatus(id,s.id,{color})));}
@@ -228,15 +247,15 @@ export class WorkspaceSettingsPage {
   canMove(s:TaskStatus,offset:number){const list=this.statuses(),index=list.findIndex(item=>item.id===s.id);return index>=0&&list[index+offset]?.category===s.category;}
   moveStatus(s:TaskStatus,offset:number){if(!this.ownsStatus(s)||![-1,1].includes(offset)||!this.canMove(s,offset))return;const list=[...this.statuses()],index=list.findIndex(item=>item.id===s.id);[list[index],list[index+offset]]=[list[index+offset],list[index]];void this.mutateStatus(id=>firstValueFrom(this.api.reorderTaskStatuses(id,[...list,...this.archivedStatuses()].map(item=>item.id))));}
   private statusUsed(s:TaskStatus){return this.store.tasks().some(t=>this.workspace.matches(t)&&(t.statusId||(typeof t.status==='object'?t.status.id:''))===s.id);}
-  archiveStatus(s:TaskStatus){
+  async archiveStatus(s:TaskStatus){
     if(!this.ownsStatus(s)||!this.canEditStatuses())return;
     if(s.isDefault){this.statusError.set('Choose another default before archiving.');return;}
     const replacement=this.replacements[s.id];
     if((replacement&&!this.statuses().some(item=>item.id===replacement&&item.id!==s.id))||(this.statusUsed(s)&&!replacement)){this.statusError.set('Choose a replacement status before archiving.');return;}
-    if(confirm(`Archive status “${s.name}”?`))void this.mutateStatus(id=>firstValueFrom(this.api.archiveTaskStatus(id,s.id,replacement)));
+    if(await confirmWithDialog(this.dialog,{title:'Archive status',message:`Archive status “${s.name}”?`,confirmLabel:'Archive',danger:true}))void this.mutateStatus(id=>firstValueFrom(this.api.archiveTaskStatus(id,s.id,replacement)));
   }
   restoreStatus(s:TaskStatus){if(this.ownsStatus(s))void this.mutateStatus(id=>firstValueFrom(this.api.restoreTaskStatus(id,s.id)));}
-  deleteStatus(s:TaskStatus){if(!this.ownsStatus(s)||!this.canEditStatuses())return;if(this.statusUsed(s)){this.statusError.set('Status is in use; archive it with a replacement.');return;}if(confirm(`Delete status “${s.name}”? This cannot be undone.`))void this.mutateStatus(id=>firstValueFrom(this.api.deleteTaskStatus(id,s.id)));}
+  async deleteStatus(s:TaskStatus){if(!this.ownsStatus(s)||!this.canEditStatuses())return;if(this.statusUsed(s)){this.statusError.set('Status is in use; archive it with a replacement.');return;}if(await confirmWithDialog(this.dialog,{title:'Delete status',message:`Delete status “${s.name}”? This cannot be undone.`,confirmLabel:'Delete',danger:true}))void this.mutateStatus(id=>firstValueFrom(this.api.deleteTaskStatus(id,s.id)));}
   async loadLabels(){
     const id=this.workspaceId(),generation=this.generation;
     this.labels.set([]);this.labelsReady.set(false);this.labelsLoading.set(false);this.labelError.set('');if(!id)return;
@@ -249,13 +268,13 @@ export class WorkspaceSettingsPage {
     const id=this.workspaceId(),generation=this.generation,name=this.labelName.trim();
     if(!this.canEditLabels()||!name||name.length>120||!/^#[0-9a-f]{6}$/i.test(this.labelColor))return;
     this.labelBusy.set(true);this.labelError.set('');
-    try {const label=await firstValueFrom(this.api.createLabel(id,{name,color:this.labelColor}));if(this.current(id,generation)){this.labels.update(labels=>[...labels,label]);this.labelName='';}}
+    try {const label=await firstValueFrom(this.api.createLabel(id,{name,color:this.labelColor}));if(this.current(id,generation)){this.labels.update(labels=>[...labels,label]);this.labelName='';this.labelColor=this.randomColor();}}
     catch {if(this.current(id,generation))this.labelError.set('Could not create label.');}
     finally {if(this.current(id,generation))this.labelBusy.set(false);}
   }
   async deleteLabel(label:Label){
     const id=this.workspaceId(),generation=this.generation;
-    if(!this.canEditLabels()||label.workspaceId!==id||!this.labels().some(item=>item.id===label.id)||!confirm(`Delete label “${label.name}”? It will be removed from every task.`))return;
+    if(!this.canEditLabels()||label.workspaceId!==id||!this.labels().some(item=>item.id===label.id)||!(await confirmWithDialog(this.dialog,{title:'Delete label',message:`Delete label “${label.name}”? It will be removed from every task.`,confirmLabel:'Delete',danger:true})))return;
     this.labelBusy.set(true);this.labelError.set('');
     try {await firstValueFrom(this.api.deleteLabel(id,label.id));if(this.current(id,generation))this.labels.update(labels=>labels.filter(item=>item.id!==label.id));}
     catch {if(this.current(id,generation))this.labelError.set('Could not delete label.');}

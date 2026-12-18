@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatSelectHarness } from '@angular/material/select/testing';
 import { signal } from '@angular/core';
@@ -70,7 +71,7 @@ describe('HabitsPage',()=>{
   it('edits with revision; archives and confirms deletion',async()=>{
     page.edit(habit);page.name='Run';await page.save();expect(api.updateHabit).toHaveBeenCalledWith(expect.objectContaining({name:'Run',revision:2}));
     await page.archive(habit);expect(api.archiveHabit).toHaveBeenCalledWith(habit);
-    const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);await page.remove(habit);expect(api.deleteHabit).not.toHaveBeenCalled();confirm.mockReturnValue(true);await page.remove(habit);expect(api.deleteHabit).toHaveBeenCalledWith(habit);confirm.mockRestore();
+    const dialogOpen=vi.spyOn(MatDialog.prototype,'open').mockReturnValue({afterClosed:()=>of(false)} as never);await page.remove(habit);expect(api.deleteHabit).not.toHaveBeenCalled();dialogOpen.mockReturnValue({afterClosed:()=>of(true)} as never);await page.remove(habit);expect(api.deleteHabit).toHaveBeenCalledWith(habit);dialogOpen.mockRestore();
   });
   it('uses the daily duration target when summarizing planned habits',()=>{
     page.habits.set([{...habit,dailyTargetMinutes:5}]);

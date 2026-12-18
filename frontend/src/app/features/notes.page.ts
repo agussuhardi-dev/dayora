@@ -19,6 +19,7 @@ import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { confirmWithDialog } from './confirm-dialog.component';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -861,8 +862,14 @@ export class NotesPage {
     }
   }
 
-  private discard() {
-    return !this.hasUnsavedChanges() || confirm('Discard unsaved changes?');
+  private async discard() {
+    if (!this.hasUnsavedChanges()) return true;
+    return confirmWithDialog(this.dialog, {
+      title: 'Discard changes',
+      message: 'Discard unsaved changes?',
+      confirmLabel: 'Discard',
+      danger: true,
+    });
   }
 
   private clearAutosave() {
@@ -928,8 +935,8 @@ export class NotesPage {
     }
   }
 
-  cancel() {
-    if (!this.discard()) return;
+  async cancel() {
+    if (!(await this.discard())) return;
     this.clearAutosave();
     const n = this.editing();
     if (n?.id && !this.viewMode()) {
@@ -947,8 +954,8 @@ export class NotesPage {
     this.conflict.set(null);
   }
 
-  newNote() {
-    if (this.busy() || !this.workspace.selectedId() || !this.discard()) return;
+  async newNote() {
+    if (this.busy() || !this.workspace.selectedId() || !(await this.discard())) return;
     this.clearAutosave();
     this.editing.set({
       id: '',
@@ -966,8 +973,8 @@ export class NotesPage {
     this.focusEditor();
   }
 
-  openNote(n: Note) {
-    if (this.busy() || !this.discard()) return;
+  async openNote(n: Note) {
+    if (this.busy() || !(await this.discard())) return;
     this.clearAutosave();
     this.draft = {
       title: n.title,
@@ -1038,9 +1045,17 @@ export class NotesPage {
     }
   }
 
-  useLatest() {
+  async useLatest() {
     const latest = this.conflict();
-    if (latest && confirm('Discard your draft and use the latest version?')) {
+    if (
+      latest &&
+      (await confirmWithDialog(this.dialog, {
+        title: 'Use latest version',
+        message: 'Discard your draft and use the latest version?',
+        confirmLabel: 'Use latest',
+        danger: true,
+      }))
+    ) {
       this.editing.set(latest);
       this.draft = {
         title: latest.title,

@@ -179,10 +179,9 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
       }
     </section>
     @if (message()) { <p class="notice" role="alert">{{message()}}</p> } @if (duplicateWarning()) { <p class="notice" role="alert">An active task titled “{{duplicateWarning()}}” already exists in {{activeProject()?.name || 'this workspace'}}. <button mat-button type="button" (click)="add(true)" [disabled]="!canAdd()">Add anyway</button></p> }
-    <section class="panel glass-surface" aria-labelledby="task-list-title"><div class="panel-heading"><h2 id="task-list-title">Your tasks</h2>@if(view()==='board'){<a mat-button [routerLink]="['/tasks/board']" [queryParams]="projectFilter && projectFilter !== '__none' ? {project:projectFilter} : {}"><mat-icon>fullscreen</mat-icon>Open focus board</a>}@if(workspace.selectedId()){<a mat-button [routerLink]="['/workspaces',workspace.selectedId(),'settings']">Workflow & labels</a>}<p class="muted count">{{tasks().length}} of {{workspaceTasks().length}} tasks</p></div>
+    <section class="panel glass-surface" aria-labelledby="task-list-title"><div class="panel-heading"><h2 id="task-list-title">Your tasks</h2><a mat-button [routerLink]="['/tasks/board']" [queryParams]="projectFilter && projectFilter !== '__none' ? {project:projectFilter} : {}"><mat-icon>view_kanban</mat-icon>Board</a>@if(workspace.selectedId()){<a mat-button [routerLink]="['/workspaces',workspace.selectedId(),'settings']">Workflow & labels</a>}<p class="muted count">{{tasks().length}} of {{workspaceTasks().length}} tasks</p></div>
       <p class="muted" role="status">{{statusesLoading() ? 'Loading statuses…' : labelsLoading() ? 'Loading labels…' : statusError() || labelError()}}</p>
-      <div class="view-toggle" role="group" aria-label="Task view"><button mat-button type="button" [attr.aria-pressed]="view()==='list'" (click)="setView('list')">List</button><button mat-button type="button" [attr.aria-pressed]="view()==='board'" (click)="setView('board')">Board</button></div>
-      @if(view()==='board'){
+      @if(boardOnly()){
         <div class="board dayora-reveal" cdkDropListGroup aria-label="Task board">
           @for(s of statuses();track s.id){
             <section class="board-column" [style.--status-color]="s.color" [attr.aria-label]="s.name">
@@ -238,7 +237,7 @@ import { TaskDeleteDialogComponent } from './task-delete-dialog.component';
           }
         </div>
       }
-      @if(view()==='list'){
+      @if(!boardOnly()){
         <div class="filters-bar" role="group" aria-label="Filter tasks">
           <button type="button" class="filter-chip" [class.active]="filter === ''" (click)="filter=''">
             <span>All</span>

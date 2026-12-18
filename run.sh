@@ -36,28 +36,40 @@ else
   exit 1
 fi
 
+use_local_compose=false
 if [[ "$mode" == local ]]; then
-  command -v docker >/dev/null || { echo 'Docker tidak ditemukan.' >&2; exit 1; }
-  export DAYORA_GO_DATABASE_URL='postgresql://dayora:dayora-dev@127.0.0.1:55433/dayora_go?sslmode=disable'
+  if [[ -n "${DAYORA_GO_DATABASE_URL:-}" ]]; then
+    export DAYORA_GO_DATABASE_URL
+  elif [[ -n "${DATABASE_URL:-}" ]]; then
+    export DAYORA_GO_DATABASE_URL="$DATABASE_URL"
+  else
+    command -v docker >/dev/null || { echo 'Docker tidak ditemukan.' >&2; exit 1; }
+    use_local_compose=true
+    export DAYORA_GO_DATABASE_URL='postgresql://dayora:dayora-dev@127.0.0.1:55433/dayora_go?sslmode=disable'
+  fi
 else
-  : "${DAYORA_GO_DATABASE_URL:?Isi DAYORA_GO_DATABASE_URL di .env untuk --remote}"
+  DAYORA_GO_DATABASE_URL="${DAYORA_GO_DATABASE_URL:-${DATABASE_URL:-}}"
+  : "${DAYORA_GO_DATABASE_URL:?Isi DATABASE_URL atau DAYORA_GO_DATABASE_URL di .env untuk --remote}"
+  export DAYORA_GO_DATABASE_URL
 fi
 
-export DAYORA_GO_LISTEN=127.0.0.1:8080 SESSION_COOKIE_SECURE=false
+export DAYORA_LISTEN=127.0.0.1:8080 DAYORA_GO_LISTEN=127.0.0.1:8080 SESSION_COOKIE_SECURE=false
 export DAYORA_API_PROXY_TARGET=http://127.0.0.1:8080
 
-if [[ -n "${FIREBASE_PROJECT_ID:-}" && -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]]; then
-  adc_path="$GOOGLE_APPLICATION_CREDENTIALS"
-  [[ "$adc_path" == /* ]] || adc_path="$root/$adc_path"
-  if [[ ! -f "$adc_path" && -n "${FIREBASE_CREDENTIALS_FILE:-}" ]]; then
-    adc_path="$FIREBASE_CREDENTIALS_FILE"
+if [[ -n "${FIREBASE_PROJECT_ID:-}" ]]; then
+  adc_path="${GOOGLE_APPLICATION_CREDENTIALS:-${FIREBASE_CREDENTIALS_FILE:-}}"
+  if [[ -n "$adc_path" ]]; then
     [[ "$adc_path" == /* ]] || adc_path="$root/$adc_path"
-  fi
-  if [[ -f "$adc_path" ]]; then
-    export GOOGLE_APPLICATION_CREDENTIALS="$adc_path"
-  else
-    echo 'Peringatan: file kredensial Firebase tidak ditemukan. FCM dinonaktifkan untuk sesi ini.' >&2
-    unset FIREBASE_PROJECT_ID GOOGLE_APPLICATION_CREDENTIALS
+    if [[ ! -f "$adc_path" && -n "${FIREBASE_CREDENTIALS_FILE:-}" ]]; then
+      adc_path="$FIREBASE_CREDENTIALS_FILE"
+      [[ "$adc_path" == /* ]] || adc_path="$root/$adc_path"
+    fi
+    if [[ -f "$adc_path" ]]; then
+      export GOOGLE_APPLICATION_CREDENTIALS="$adc_path"
+    else
+      echo 'Peringatan: file kredensial Firebase tidak ditemukan. FCM dinonaktifkan untuk sesi ini.' >&2
+      unset FIREBASE_PROJECT_ID GOOGLE_APPLICATION_CREDENTIALS
+    fi
   fi
 fi
 
@@ -73,11 +85,11 @@ for port in 8080 4200; do
   fi
 done
 
-if [[ "$mode" == local ]]; then
+if [[ "$use_local_compose" == true ]]; then
   echo 'Database Go PostgreSQL lokal dayora_go pada 127.0.0.1:55433'
   docker compose -p dayora-go -f "$root/backend-go/compose.yaml" up -d --wait
 else
-  echo 'Database Go dari DAYORA_GO_DATABASE_URL'
+  echo 'Database Go menggunakan DATABASE_URL / DAYORA_GO_DATABASE_URL dari .env'
 fi
 
 # Give the two launchers separate process groups for clean shutdown of their children.
