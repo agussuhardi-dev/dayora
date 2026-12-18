@@ -7,6 +7,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
@@ -37,7 +38,7 @@ const PRESET_COLORS = [
 ];
 
 @Component({
-  imports: [CommonModule, FormsModule, MatButtonModule, MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule],
+  imports: [CommonModule, FormsModule, MatButtonModule, MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatTooltipModule],
   styleUrl: './planning.css',
   styles: [`
     .cal-page{max-width:1400px}
@@ -74,21 +75,21 @@ const PRESET_COLORS = [
 
     /* Month View */
     .month-container{border-radius:20px;padding:16px;overflow:hidden}
-    .month-header-row{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:8px;text-align:center}
+    .month-header-row{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:8px;text-align:center}
     .weekday-label{font-size:.75rem;font-weight:750;letter-spacing:.04em;color:var(--dayora-muted);padding:4px 0}
-    .month-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
-    .month-cell{min-height:104px;padding:8px;border-radius:12px;background:var(--dayora-surface);border:1px solid var(--dayora-glass-border);display:flex;flex-direction:column;gap:4px;cursor:pointer;transition:border-color 160ms,background 160ms}
+    .month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+    .month-cell{min-width:0;min-height:104px;padding:8px;border-radius:12px;background:var(--dayora-surface);border:1px solid var(--dayora-glass-border);display:flex;flex-direction:column;gap:4px;cursor:pointer;overflow:hidden;transition:border-color 160ms,background 160ms}
     .month-cell:hover{border-color:color-mix(in srgb,var(--dayora-primary) 40%,var(--dayora-glass-border));background:color-mix(in srgb,var(--dayora-primary) 3%,var(--dayora-surface))}
     .month-cell.outside{opacity:.75;background:color-mix(in srgb,var(--dayora-surface) 55%,transparent)}
     .month-cell.is-today{border-color:var(--dayora-primary);background:color-mix(in srgb,var(--dayora-primary) 6%,var(--dayora-surface))}
     .cell-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
     .cell-num{display:inline-flex;align-items:center;justify-content:center;font-size:.82rem;font-weight:700;color:var(--dayora-text);width:24px;height:24px;border-radius:50%}
     .month-cell.is-today .cell-num{background:var(--dayora-primary);color:#fff}
-    .cell-events{display:flex;flex-direction:column;gap:3px;overflow:hidden;flex:1}
-    .month-event-chip{display:flex;align-items:center;gap:5px;padding:2px 6px;border-radius:6px;font-size:.72rem;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:transform 140ms,filter 140ms}
+    .cell-events{display:flex;flex-direction:column;gap:3px;overflow:hidden;flex:1;min-width:0}
+    .month-event-chip{display:flex;align-items:center;gap:5px;min-width:0;max-width:100%;padding:2px 6px;border-radius:6px;font-size:.72rem;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:transform 140ms,filter 140ms}
     .month-event-chip:hover{filter:brightness(1.1);transform:scale(1.02)}
-    .chip-time{font-size:.68rem;opacity:.9;font-weight:500}
-    .chip-title{overflow:hidden;text-overflow:ellipsis}
+    .chip-time{font-size:.68rem;opacity:.9;font-weight:500;flex-shrink:0}
+    .chip-title{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
     /* Week View */
     .week-container{border-radius:20px;padding:16px;overflow-x:auto}
@@ -109,7 +110,7 @@ const PRESET_COLORS = [
     .event-resize{position:absolute;right:4px;bottom:2px;border:0;border-radius:4px;background:#ffffff33;color:inherit;padding:0 6px}
     .week-event-card:hover{filter:brightness(1.08);transform:translateY(-1px);z-index:4}
     .we-time{font-size:.68rem;opacity:.9;font-weight:600}
-    .we-title{font-size:.78rem;font-weight:700;line-height:1.2;overflow:hidden;text-overflow:ellipsis}
+    .we-title{font-size:.78rem;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .we-task{font-size:.66rem;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
     /* Modal / Dialog */
@@ -247,7 +248,7 @@ const PRESET_COLORS = [
                     </div>
                     <div class="cell-events">
                       @for(ev of cell.events;track ev.id){
-                        <div class="month-event-chip" role="button" tabindex="0" (keydown.enter)="openEditModal(ev)" [style.background]="ev.color" (click)="$event.stopPropagation(); openEditModal(ev)">
+                        <div class="month-event-chip" role="button" tabindex="0" (keydown.enter)="openEditModal(ev)" [style.background]="ev.color" [matTooltip]="ev.title + (ev.startTime ? ' · ' + ev.startTime + (ev.endTime ? '–' + ev.endTime : '') : '')" (click)="$event.stopPropagation(); openEditModal(ev)">
                           <span class="chip-time">{{ev.startTime}}</span>
                           <span class="chip-title">{{ev.title}} @if(ev.source.kind==='TIME_BLOCK'){<span aria-label="Time block">· Block</span>}</span>
                         </div>
@@ -283,7 +284,7 @@ const PRESET_COLORS = [
                     }
 
                     @for(ev of eventsOnDate(d.dateStr);track ev.id){
-                      <div class="week-event-card" role="button" tabindex="0" (keydown.enter)="openEditModal(ev)"
+                      <div class="week-event-card" role="button" tabindex="0" (keydown.enter)="openEditModal(ev)" [matTooltip]="ev.title + (ev.startTime ? ' · ' + ev.startTime + (ev.endTime ? '–' + ev.endTime : '') : '')"
                         [draggable]="!saving() && api.online()" (dragstart)="startDrag($event,ev,false)" (dragend)="endDrag()" [style.background]="ev.color" [style.top.px]="eventTop(ev.startTime)" [style.height.px]="eventHeight(ev.startTime, ev.endTime)" (click)="$event.stopPropagation(); openEditModal(ev)">
                         <span class="we-time">{{ev.startTime}} – {{ev.endTime}}</span>
                         <span class="we-title">{{ev.title}}</span>
