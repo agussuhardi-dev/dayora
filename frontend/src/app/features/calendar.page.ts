@@ -111,6 +111,15 @@ const PRESET_COLORS = [
     .week-event-card:hover{filter:brightness(1.08);transform:translateY(-1px);z-index:4}
     .we-time{font-size:.68rem;opacity:.9;font-weight:600}
     .we-title{font-size:.78rem;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .agenda-panel{margin-top:16px;border-radius:20px;padding:16px 18px}
+    .agenda-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    .agenda-head h3{margin:0;font-size:.95rem;font-weight:700;color:var(--dayora-text)}
+    .agenda-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+    .agenda-item{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;border:1px solid var(--dayora-glass-border);background:var(--dayora-surface);cursor:pointer;transition:border-color 160ms,transform 160ms}
+    .agenda-item:hover{border-color:var(--dayora-primary);transform:translateX(2px)}
+    .agenda-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+    .agenda-meta{font-size:.78rem;font-weight:600;color:var(--dayora-muted);white-space:nowrap;min-width:130px}
+    .agenda-title{font-size:.88rem;font-weight:600;color:var(--dayora-text);line-height:1.35;word-break:break-word;flex:1}
     .we-task{font-size:.66rem;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
     /* Modal / Dialog */
@@ -301,6 +310,25 @@ const PRESET_COLORS = [
               </div>
             </div>
           }
+          <div class="agenda-panel glass-surface" aria-label="Schedule list">
+            <div class="agenda-head">
+              <h3>Schedule list</h3>
+              <span class="muted">{{agendaEvents().length}} {{agendaEvents().length === 1 ? 'item' : 'items'}}</span>
+            </div>
+            @if(agendaEvents().length){
+              <ul class="agenda-list">
+                @for(item of agendaEvents();track item.ev.id + '-' + item.dateStr){
+                  <li class="agenda-item" role="button" tabindex="0" (click)="openEditModal(item.ev)" (keydown.enter)="openEditModal(item.ev)">
+                    <span class="agenda-dot" [style.background]="item.ev.color" aria-hidden="true"></span>
+                    <span class="agenda-meta">{{item.dateStr}} · {{item.ev.startTime}}{{item.ev.endTime ? '–' + item.ev.endTime : ''}}</span>
+                    <span class="agenda-title">{{item.ev.title}}</span>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="muted" style="margin:0;font-size:.85rem">No scheduled items in this {{viewMode()}}.</p>
+            }
+          </div>
         </section>
       </div>
     </div>
@@ -409,7 +437,7 @@ const PRESET_COLORS = [
 })
 export class CalendarPage {
   viewMode = signal<'month' | 'week'>('month');
-  sidebarOpen = signal(true);
+  sidebarOpen = signal(false);
   cursorDate = signal<Date>(new Date());
   events = signal<PlannerEvent[]>([]);
 
@@ -622,6 +650,21 @@ export class CalendarPage {
   }
 
   // Month View Calculations
+  agendaEvents = computed(() => {
+    const items: { dateStr: string; ev: PlannerEvent }[] = [];
+    if (this.viewMode() === 'month') {
+      for (const cell of this.monthCells()) {
+        if (!cell.inCurrentMonth) continue;
+        for (const ev of cell.events) items.push({ dateStr: cell.dateStr, ev });
+      }
+    } else {
+      for (const day of this.weekDays()) {
+        for (const ev of this.eventsOnDate(day.dateStr)) items.push({ dateStr: day.dateStr, ev });
+      }
+    }
+    return items;
+  });
+
   monthCells = computed(() => {
     const cursor = this.cursorDate();
     const year = cursor.getFullYear();
