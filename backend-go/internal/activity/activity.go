@@ -300,12 +300,12 @@ func compactUsageEvent(ctx context.Context, tx pgx.Tx, owner, device pgtype.UUID
 		where e.owner_id=$1 and e.device_id=$2 and e.id=(
 			select p.id from activity_event p join activity_agent_receipt r
 			  on r.owner_id=p.owner_id and r.device_id=p.device_id and r.event_id=p.id
-			where p.owner_id=$1 and p.device_id=$2 and p.kind='USAGE' and p.ended_at=$8
+			where p.owner_id=$1 and p.device_id=$2 and p.kind='USAGE' and p.ended_at>=($8::timestamptz - interval '30 seconds') and p.ended_at<=$8::timestamptz
 			  and p.target_type=$4 and p.target=$5 and p.application is not distinct from $6::text
 			  and p.category=$7 and p.page_title is not distinct from $11::text and $9::timestamptz<=p.started_at+interval '24 hours'
 			  and not exists (select 1 from activity_event existing where existing.owner_id=$1
 			    and existing.device_id=$2 and existing.id=$3)
-			order by p.started_at desc,p.id limit 1
+			order by p.ended_at desc,p.started_at desc,p.id limit 1
 		)`, owner, device, e.ID, e.TargetType, e.Target, e.Application, e.Category, e.StartedAt, e.EndedAt, e.AppName, e.PageTitle)
 	return false, err == nil && tag.RowsAffected() > 0, err
 }
@@ -470,7 +470,7 @@ func (s Service) purge(w http.ResponseWriter, r *http.Request, a identity.Sessio
 			return err
 		}
 		err := tx.QueryRow(ctx, `with removed as (
-			delete from activity_event where owner_id=$1 and ($2::uuid is null or device_id=$2)
+			delete from activity_event where owner_id=$1 and ($2::uuid is null or device_id=$2::uuid)
 			  and span && tstzrange($3,$4,'[)') returning *
 		), remaining as (
 			insert into activity_event(owner_id,device_id,id,kind,target_type,target,application,category,started_at,ended_at,app_name,page_title)
