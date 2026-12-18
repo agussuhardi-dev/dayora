@@ -23,3 +23,4 @@ class WearActivity : ComponentActivity() {
         setContent { WatchApp() }
     }
 }
+

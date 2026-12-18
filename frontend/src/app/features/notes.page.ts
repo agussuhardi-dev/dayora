@@ -528,8 +528,8 @@ export class NoteDeleteDialogComponent {
 
     .notes-layout {
       display: grid;
-      grid-template-columns: minmax(280px, 1fr) minmax(0, 1.75fr);
-      gap: 18px;
+      grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
+      gap: 20px;
       align-items: start;
     }
 
@@ -686,7 +686,7 @@ export class NoteDeleteDialogComponent {
     }
     .note-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 
-    .markdown-preview {
+    .markdown-preview { max-width: 740px; line-height: 1.65;
       min-height: 240px;
       padding: 16px 18px;
       border: 1px solid var(--feature-border);

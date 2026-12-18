@@ -212,6 +212,7 @@ class FocusBlockerService:AccessibilityService(){
  }
  override fun onServiceConnected(){
   super.onServiceConnected()
+  isConnected = true
   if(::repository.isInitialized)return
   repository=Repository.get(applicationContext)
   usage=repository.activityUsage
@@ -228,12 +229,17 @@ class FocusBlockerService:AccessibilityService(){
   policyScope.launch { repository.authenticated.collect { scheduleForegroundCheck() } }
   try{PushSyncWorker.enqueue(this,false)}catch(e:Exception){android.util.Log.w("DayoraFocus","Initial sync enqueue failed",e)}
  }
+ override fun onUnbind(intent: Intent?): Boolean {
+  isConnected = false
+  return super.onUnbind(intent)
+ }
  override fun onDestroy(){
   focusPrefs(this).unregisterOnSharedPreferenceChangeListener(preferenceListener)
   if(::repository.isInitialized){
    featureUsage.foreground("","",SystemClock.elapsedRealtime(),System.currentTimeMillis())
    unregisterReceiver(screenListener)
   }
+  isConnected = false
   handler.removeCallbacksAndMessages(null);policyScope.cancel();super.onDestroy()
  }
  override fun onAccessibilityEvent(event:AccessibilityEvent){
@@ -388,9 +394,28 @@ class FocusBlockerService:AccessibilityService(){
   catch(_:Exception){performGlobalAction(GLOBAL_ACTION_HOME);Toast.makeText(this,reason?:"This app is blocked while Dayora focus is active.",Toast.LENGTH_LONG).show()}
  }
  override fun onInterrupt(){}
- companion object {fun enabled(c:Context):Boolean{
-  if(!c.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isEnabled)return false
-  val component=ComponentName(c,FocusBlockerService::class.java)
-  return Settings.Secure.getString(c.contentResolver,Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').any{ComponentName.unflattenFromString(it)==component}
- }}
+ companion object {
+  @Volatile
+  var isConnected: Boolean = false
+   private set
+
+  fun enabled(c: Context): Boolean {
+   if (isConnected) return true
+   val am = c.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+   if (am != null) {
+    val active = am.getEnabledAccessibilityServiceList(
+     android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK,
+    ).any {
+     val si = it.resolveInfo?.serviceInfo
+     si != null && si.packageName == c.packageName && si.name == FocusBlockerService::class.java.name
+    }
+    if (active) return true
+   }
+   val component = ComponentName(c, FocusBlockerService::class.java)
+   return Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+    .orEmpty()
+    .split(':')
+    .any { ComponentName.unflattenFromString(it) == component }
+  }
+ }
 }
