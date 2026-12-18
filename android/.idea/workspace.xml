@@ -9,21 +9,7 @@
     <option name="autoReloadType" value="NONE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="">
-      <change beforePath="$PROJECT_DIR$/.idea/deploymentTargetSelector.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/deploymentTargetSelector.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/misc.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/WearBridge.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/WearBridge.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/WearSettings.kt" beforeDir="false" afterPath="$PROJECT_DIR$/app/src/main/java/dev/agussuhardi/dayora/WearSettings.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/wear/build.gradle.kts" beforeDir="false" afterPath="$PROJECT_DIR$/wear/build.gradle.kts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/wear/src/main/AndroidManifest.xml" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/AndroidManifest.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/wear/src/main/java/dev/agussuhardi/dayora/WatchStore.kt" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/java/dev/agussuhardi/dayora/WatchStore.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/wear/src/main/java/dev/agussuhardi/dayora/WearActivity.kt" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/java/dev/agussuhardi/dayora/WearActivity.kt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/wear/src/main/res/values/colors.xml" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/res/values/colors.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/wear/src/main/res/values/styles.xml" beforeDir="false" afterPath="$PROJECT_DIR$/wear/src/main/res/values/styles.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../backend-go/internal/habit/counter.go" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/internal/habit/counter.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../backend-go/migrations/000004_ios_sleep.sql" beforeDir="false" afterPath="$PROJECT_DIR$/../backend-go/migrations/000004_ios_sleep.sql" afterDir="false" />
-    </list>
+    <list default="true" id="d0b5e5f4-98c4-499e-bfb1-7f1a585c865f" name="Changes" comment="" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
@@ -32,7 +18,7 @@
   <component name="ClangdSettings">
     <option name="formatViaClangd" value="false" />
   </component>
-  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[PhysicalDevice::serial=1025625377109673]" />
+  <component name="ExecutionTargetManager" SELECTED_TARGET="device_and_snapshot_combo_box_target[LocalEmulator::path=/Users/agussuhardi/.android/avd/Wear_OS_Small_Round.avd]" />
   <component name="ExternalProjectsData">
     <projectState path="$PROJECT_DIR$">
       <ProjectState />
@@ -69,7 +55,7 @@
     &quot;show.migrate.to.gradle.popup&quot;: &quot;false&quot;
   }
 }</component>
-  <component name="RunManager" selected="Android App.app">
+  <component name="RunManager" selected="Android App.wear">
     <configuration name="app" type="AndroidRunConfigurationType" factoryName="Android App" activateToolWindowBeforeRun="false">
       <module name="Dayora.app" />
       <option name="ANDROID_RUN_CONFIGURATION_SCHEMA_VERSION" value="1" />

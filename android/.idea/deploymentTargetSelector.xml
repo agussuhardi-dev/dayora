@@ -4,10 +4,10 @@
     <selectionStates>
       <SelectionState runConfigName="wear">
         <option name="selectionMode" value="DROPDOWN" />
-        <DropdownSelection timestamp="2026-12-15T02:12:45.109543Z">
+        <DropdownSelection timestamp="2026-12-15T03:47:12.173714Z">
           <Target type="DEFAULT_BOOT">
             <handle>
-              <DeviceId pluginId="LocalEmulator" identifier="path=/Users/agussuhardi/.android/avd/Pixel_4.avd" />
+              <DeviceId pluginId="PhysicalDevice" identifier="serial=52151JEAYW00RA" />
             </handle>
           </Target>
         </DropdownSelection>
@@ -15,10 +15,10 @@
       </SelectionState>
       <SelectionState runConfigName="app">
         <option name="selectionMode" value="DROPDOWN" />
-        <DropdownSelection timestamp="2026-12-15T03:22:25.886710Z">
+        <DropdownSelection timestamp="2026-12-15T03:47:04.242811Z">
           <Target type="DEFAULT_BOOT">
             <handle>
-              <DeviceId pluginId="PhysicalDevice" identifier="serial=1025625377109673" />
+              <DeviceId pluginId="PhysicalDevice" identifier="serial=52151JEAYW00RA" />
             </handle>
           </Target>
         </DropdownSelection>
